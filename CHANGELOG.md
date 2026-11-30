@@ -29,6 +29,12 @@ The whole app, as it is now (what changed in each version follows).
 - **Stopping a cue during its post-wait** no longer lets the next cue start when the wait runs out; pausing it holds the wait.
 - **A loop with a Start and no End** went back to the top of the file on each lap. It goes back to its Start.
 - When a show opens with something this version could not read as written, the window says so.
+- **QLab import, checked against workspaces made in QLab 5.6.3 for the purpose:**
+  - Timecode at 29.97 without drops (QLab's default for a timecode trigger) was not read at all; it is now, and a Timecode cue at a rate this app does not have says what the difference costs (3.6 s an hour).
+  - QLab's "30 drop" counts a true 30 frames a second with drop-frame numbers: its start times now come across as QLab shows them.
+  - A cart's cues land on the buttons they were on (QLab keeps the positions in the cart, not on the cues).
+  - An integrated fade is read from where QLab keeps it; one left as it comes (a flat line) no longer asks to be drawn again.
+  - A Fade that moved a picture along a path says so; a missing MIDI file is listed with the missing sounds.
 
 ## 0.3.0-alpha.9 · 2026-11-24
 - **USB DMX.** A universe can go out of a USB DMX interface instead of the network: an Enttec DMX USB Pro (or DMXking), or a plain Open DMX cable. Settings ▸ Integrations ▸ Light ▸ a universe ▸ USB. Written from the interfaces' specifications and not yet tried on one: if you have one, please say how it goes (Help ▸ Report a Problem).

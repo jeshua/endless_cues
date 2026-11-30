@@ -57,6 +57,8 @@ interface Made extends Omit<CueFields, 'target'> { id: string; type: CueType; ta
 type Rows = Record<string, number>[];
 
 const SILENT_DB = -60;
+/** A fader's travel, as a gain to this power (core/audio/curves.ts, measured against QLab 5.6.3). */
+const FADER_POWER = 0.36;
 /** QLab stores a level as a linear gain: 1 is 0 dB. */
 const toDb = (gain: unknown) => { const g = Number(gain); if (!(g > 0)) return SILENT_DB; return Math.max(SILENT_DB, Math.round(200 * Math.log10(g)) / 10); };
 
@@ -177,15 +179,51 @@ function pointOf(p: any): [number, number] | null {
   return null;
 }
 /**
- * An Audio cue's integrated fade (`doFade`) as a level envelope here: [[seconds into the file, dB], …].
+ * An Audio cue's integrated fade (`doFade`) as a level envelope here: [[seconds into the file, dB], …]. [] when the
+ * fade is on with nothing drawn (a flat line: the sound plays at its level throughout); null when it cannot be read.
  *
- * NOT CHECKED AGAINST A REAL WORKSPACE: none with an integrated fade was to hand when this was written. It looks
- * for a list of points under a key that names the integrated fade, reads each as (how far through the played
- * stretch, 0–1; level, a gain where 1 is the cue's own level), and gives up (null) on anything else, in which
- * case the report says the envelope must be drawn again.
+ * As QLab 5.6 saves it (read back from a workspace it made, with the fade on and as it comes): the cue's `fade` is a
+ * Fade of its own, with the main level (`entries`, row 0 column 0) going from `startValue` to `endValue` (1 to 0, as
+ * it comes) along a custom curve, `shapes.downShape` for a level going down: `shapeEntries`, points { t, v } with t
+ * how far through and v how much of the way back to the start value, along a fader's travel. As it comes that curve
+ * is flat at 1: no change. `lockFadeToCue`: the curve spans the stretch of the file the cue plays; otherwise the
+ * fade's own `duration` from the cue's start.
+ *
+ * NOT YET SEEN: a curve somebody has drawn (QLab's scripting cannot draw one), so that v is "how much of the start
+ * value is left" is read from the default alone, and the report asks for the envelope to be checked by eye. Any
+ * other form is looked for as before (a list of points under a key that names the integrated fade).
  */
 function envelopeOf(q: Archived, from: number, end: number): [number, number][] | null {
   if (!(end > from)) return null;
+  const f: Archived | null = q.fade && typeof q.fade === 'object' ? q.fade : null;
+  const shapes: Archived | null = f ? (f.shapes && typeof f.shapes === 'object' ? f.shapes : f) : null;
+  const main = f ? Object.values<Archived>(f.entries && typeof f.entries === 'object' ? f.entries : {}).find((e) => e && Number(e.row) === 0 && Number(e.column) === 0) : null;
+  if (shapes && main && Number.isFinite(Number(main.startValue)) && Number.isFinite(Number(main.endValue))) {
+    const a = Math.max(0, Number(main.startValue)), b = Math.max(0, Number(main.endValue)), down = b <= a;
+    const sh: Archived | null = shapes[down ? 'downShape' : 'upShape'] || null;
+    const type = sh ? Number(sh.type) : NaN;
+    // the curve as (how far through, how far along from a to b), on a fader: QLab's linear, its S-curve, or its points
+    let pts: [number, number][] | null = null;
+    if (type === 0) pts = [[0, 0], [1, 1]];
+    else if (type === 1) pts = Array.from({ length: 17 }, (_, i): [number, number] => [i / 16, (1 - Math.cos(Math.PI * (i / 16))) / 2]);
+    else if (sh && Array.isArray(sh.shapeEntries) && sh.shapeEntries.length >= 2) {
+      const raw = sh.shapeEntries.map((e: Archived): [number, number] => [Number(e && e.t), Number(e && e.v)]);
+      if (raw.every((p: [number, number]) => p[0] >= -0.001 && p[0] <= 1.001 && p[1] >= -0.001 && p[1] <= 1.001)) pts = raw.sort((x: [number, number], y: [number, number]) => x[0] - y[0]).map(([t, v]: [number, number]): [number, number] => [t, down ? 1 - v : v]);
+    }
+    if (pts && a > 0) {
+      const span = q.lockFadeToCue ? end - from : Math.min(end - from, secs(f!.duration) || end - from);
+      const travel = (g: number) => Math.pow(Math.max(g, 1e-3), FADER_POWER), ta = travel(a), tb = travel(b);
+      // (a straight line on a fader is not one in dB: each stretch of the curve is given a few points of its own)
+      const out: [number, number][] = [];
+      const at = (t: number, k: number): [number, number] => [Math.round((from + t * span) * 1000) / 1000, Math.round(toDb(Math.pow(ta + (tb - ta) * k, 1 / FADER_POWER) / a) * 10) / 10];
+      for (let i = 0; i < pts.length; i++) {
+        if (i) for (let n = 1; n < 4; n++) { const x = n / 4; if (Math.abs(pts[i][1] - pts[i - 1][1]) > 1e-6 && pts[i][0] > pts[i - 1][0]) out.push(at(pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * x, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * x)); }
+        out.push(at(pts[i][0], pts[i][1]));
+      }
+      if (out.every((p) => Math.abs(p[1]) < 0.05)) return [];
+      return out.filter((p, i) => !i || p[0] > out[i - 1][0]);
+    }
+  }
   for (const [key, v] of Object.entries(q)) {
     if (!/integratedfade|fadeenvelope|fadecurve|fadepoints/i.test(key) || !v || typeof v !== 'object') continue;
     const list = Array.isArray(v) ? v : Array.isArray(v.points) ? v.points : Array.isArray(v.curve) ? v.curve : null;
@@ -300,23 +338,33 @@ function styleOf(styled: Archived, seenFonts: unknown) {
   return { fields, said: said.join(', '), mixed: Array.isArray(runs) && runs.length > 1 };
 }
 
-/** QLab's ticks: an F53Timecode keeps its time as frames over its frames counted a second (30 for 29.97 drop frame)
- *  in 48 million ticks a second: 01:00:00:00 is 3600 × 48 million at any rate, 10:00:00;00 at 29.97 drop 35964 ×. */
+/**
+ * QLab's ticks: an F53Timecode keeps its time in 48 million ticks a second of real time. A rate at video speed
+ * (`F53FramerateVideoSpeed`: 29.97 and 23.976, which count their frames 0.1% slower than their number says) takes
+ * 3603.6 s to count to 01:00:00:00, and that is what the file holds: 172,972,800,000 ticks, read back from a
+ * workspace QLab 5.6 saved at 29.97 without drops. A rate not at video speed counts as its number says:
+ * 01:00:00:00 is 3600 × 48 million. QLab's "30 drop" is not at video speed either: it counts a true 30 frames a second
+ * and numbers them as drop frame does, so an hour of the clock is 01:00:03;18 (asked of QLab 5.6.3: a Timecode cue at
+ * 30 drop starting 3600 s in says 1:00:03;18, at 36000 s 10:00:36;00, at 61.5 s 0:01:01;17).
+ */
 const TICKS = 48e6;
-/** An F53Timecode's frame rate as one of ours, or null for one this has not (23.976, 24.975, 29.97 counted without drops). */
-function rateOfF53(t: Archived | null | undefined): timecode.Rate | null {
+/** An F53Timecode's frame rate: the one of ours it is counted in, and, for one this app does not have, what it was
+ *  (`was`) and how this app's runs beside it (`here`): 23.976, 24.975 and 29.97 without drops are numbered the same
+ *  and run 0.1% slower than ours; QLab's 30 with drop-frame numbers runs 0.1% faster than our 29.97 drop. */
+function rateOfF53(t: Archived | null | undefined): { rate: timecode.Rate; slow: boolean; was: string; here: 'faster' | 'slower' | '' } | null {
   const r = t && t.F53TimecodeFramerate;
   if (!r || typeof r !== 'object') return null;
   const fps = Number(r.F53FramerateFramesPerSecond), drop = !!r.F53FramerateDropFrame, slow = !!r.F53FramerateVideoSpeed;
-  if (fps === 30 && drop) return '29.97df';
-  if (slow) return null;
-  return fps === 24 ? '24' : fps === 25 ? '25' : fps === 30 && !drop ? '30' : null;
+  if (fps === 30 && drop) return { rate: '29.97df', slow, was: slow ? '' : '30 with drop-frame numbers', here: slow ? '' : 'slower' };
+  if (drop || ![24, 25, 30].includes(fps)) return null;
+  return { rate: String(fps) as timecode.Rate, slow, was: slow ? `${(fps / 1.001).toFixed(fps === 30 ? 2 : 3)}${fps === 30 ? ' without drops' : ''}` : '', here: slow ? 'faster' : '' };
 }
 /** An F53Timecode as text at its own rate ("01:02:03:04", a ; before the frames when it drops), or null. */
 function timecodeText(t: Archived | null | undefined): string | null {
-  const rate = rateOfF53(t), ticks = Number(t && t.F53TimecodeCommonTicks);
-  if (!rate || !Number.isFinite(ticks) || ticks < 0) return null;
-  return timecode.format(timecode.fromFrames(Math.round((ticks / TICKS) * timecode.rateOf(rate).fps), rate), rate);
+  const r = rateOfF53(t), ticks = Number(t && t.F53TimecodeCommonTicks);
+  if (!r || !Number.isFinite(ticks) || ticks < 0) return null;
+  const frames = (ticks / TICKS) * timecode.rateOf(r.rate).fps * (r.slow ? 1000 / 1001 : 1);
+  return timecode.format(timecode.fromFrames(Math.round(frames), r.rate), r.rate);
 }
 /** A wall-clock trigger as ours ("19:30", "19:30:15 mon tue"), or null when it is not one (no day ticked, or a mode
  *  other than the time of day, 0, the only one seen). */
@@ -343,11 +391,12 @@ function fadeScope(q: Archived, cue: Made) {
  */
 function timecodeOf(q: Archived) {
   const out: { timecode: string; fps: '24' | '25' | '29.97df' | '30'; output: 'mtc' | 'ltc'; channel?: number; duration?: number } = { timecode: '01:00:00:00', fps: '30', output: 'mtc' }, unsure: string[] = [];
+  let was = '', here = '';      // a rate this app does not have (29.97 without drops, QLab's 30 with drop-frame numbers): the cue counts the same frames 0.1% faster or slower
   const st = q.startTimecode, p2 = (n: unknown) => String(Math.max(0, Math.round(Number(n) || 0))).padStart(2, '0');
   const f53 = st && typeof st === 'object' && 'F53TimecodeCommonTicks' in st;
   if (f53) {
     const rate = rateOfF53(st), start = timecodeText(st);
-    if (rate) out.fps = rate; else unsure.push('its frame rate');
+    if (rate) { out.fps = rate.rate; was = rate.was; here = rate.here; } else unsure.push('its frame rate');
     if (start) out.timecode = start; else unsure.push('its start time');
   }
   const parts = Array.isArray(st) && st.length >= 4 ? st.slice(0, 4)
@@ -360,7 +409,7 @@ function timecodeOf(q: Archived) {
   if (Number(q.outputType) === 1 || /ltc/i.test(text(q.outputType))) { out.output = 'ltc'; out.channel = Math.max(1, Math.round(Number(q.LTCChannel) || 0) + 1); }
   if (secs(q.duration)) out.duration = secs(q.duration);
   if (timecode.whyNot(timecode.parse(out.timecode), out.fps)) { out.timecode = timecode.format(timecode.parse('01:00:00:00')!, out.fps); unsure.push('its start time'); }
-  return { cue: out, unsure: [...new Set(unsure)] };
+  return { cue: out, unsure: [...new Set(unsure)], was, here };
 }
 
 function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
@@ -552,7 +601,8 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
       if (q.doFade) {
         // its integrated fade: the level drawn over the stretch of the file it plays
         const env = envelopeOf(q, cue.from || 0, cue.cutAt || len);
-        if (env) { cue.envelope = env; note(q, 'its integrated fade envelope came across as a level envelope: check it on the waveform (Time & Loops)'); }
+        if (env && !env.length) note(q, 'had its integrated fade on with nothing drawn (a flat line): it plays at its level throughout, as it did');
+        else if (env) { cue.envelope = env; note(q, 'its integrated fade envelope came across as a level envelope: check it on the waveform (Time & Loops)'); }
         else note(q, 'had an integrated fade envelope, which was not in a form this reads: draw it on the waveform (Time & Loops ▸ Draw a level envelope)');
       }
       if ((q.effects || []).length) note(q, `had ${q.effects.length} audio effect${q.effects.length === 1 ? '' : 's'}: not carried over`);
@@ -591,6 +641,8 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
       if (q.doTranslation) { if (num(q.translationX) !== null) cue.x = Math.round(num(q.translationX)! * 100) / 100; if (num(q.translationY) !== null) cue.y = Math.round(num(q.translationY)! * 100) / 100; }
       if (q.doScale && num(q.scaleX)! > 0) { cue.scale = Math.round(num(q.scaleX)! * 1000) / 1000; if (num(q.scaleY) !== null && Math.abs(num(q.scaleY)! - num(q.scaleX)!) > 0.001) note(q, 'faded the scale differently across and down: one scale is kept'); }
       if (q.doRotation && num(q.rotation) !== null) { cue.rotation = Math.round(num(q.rotation)! * 100) / 100; if (Number(q.rotationType)) note(q, 'rotated about another axis than the screen’s: here it turns flat on the stage'); }
+      // (a 2D fade, as QLab 5.6 saves it: `fadeType` 2 on the cue, its path under the fade. Here a picture goes straight to where the fade ends.)
+      if (Number(q.fadeType) === 2 && pictured) note(q, 'moved its picture along a drawn path: here it goes straight to where the fade ends');
       if (pictured && !main) delete cue.db;      // (it moves the picture, not the sound: its level stays)
       if (q.targetMode) note(q, 'targeted an output patch or audio map: not carried over');
       const t = targetCue(q);
@@ -701,7 +753,7 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
     } else if (type === 'TimecodeCue') {
       const t = timecodeOf(q);
       cue = common(q, { id, type: 'timecode', ...t.cue });
-      note(q, `was a Timecode cue: it is one here too (${t.cue.output === 'ltc' ? `LTC on output ${t.cue.channel}` : 'MTC'} from ${t.cue.timecode} at ${t.cue.fps}). Check it${t.unsure.length ? `: ${t.unsure.join(' and ')} could not be read and ${t.unsure.length === 1 ? 'is' : 'are'} as a new cue has ${t.unsure.length === 1 ? 'it' : 'them'}` : ' against the workspace'}`);
+      note(q, `was a Timecode cue: it is one here too (${t.cue.output === 'ltc' ? `LTC on output ${t.cue.channel}` : 'MTC'} from ${t.cue.timecode} at ${t.cue.fps}). Check it${t.unsure.length ? `: ${t.unsure.join(' and ')} could not be read and ${t.unsure.length === 1 ? 'is' : 'are'} as a new cue has ${t.unsure.length === 1 ? 'it' : 'them'}` : ' against the workspace'}${t.was ? `. Its rate was ${t.was}, which this app does not have: it counts the same frames at ${t.cue.fps === '29.97df' ? '29.97 drop' : t.cue.fps} here, 0.1% ${t.here}, so it ${t.here === 'faster' ? 'gains' : 'loses'} 3.6 s an hour on what QLab sent` : ''}`);
     } else if (type === 'MIDIFileCue' && fileOf(q)) {
       cue = common(q, { id, type: 'midifile', file: fileOf(q) });
       { const rate = Number(q.playbackRate ?? q.rate); if (rate > 0 && Math.abs(rate - 1) > 0.0001) cue.rate = Math.round(rate * 1000) / 1000; }      // (QLab 5.6 saves it as playbackRate)
@@ -736,7 +788,16 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
     const cues = (l.cues || []).map(convert) as Cue[];   // (a target not kept is taken off below, before the show is read)
     // a cue cart: the grid's size, and each cue on the button it was on (a position this cannot read takes the first free button)
     const isCart = l.groupMode === 5;
-    if (isCart) (l.cues || []).forEach((q: Archived, i: number) => { const p = cartCell(q.cartPosition); if (p && cues[i]) cues[i].cell = `${p[0]},${p[1]}`; });
+    // A cart's buttons, as QLab 5.6 saves them: the cart's own `cart`, a dictionary from "row x column" (counted from 1:
+    // "2x3") to the cue on that button. (A position kept on the cue itself is read too, should a version write one.)
+    if (isCart) {
+      const at = new Map<unknown, [number, number]>();
+      for (const [k, q] of Object.entries<Archived>(l.cart && typeof l.cart === 'object' ? l.cart : {})) {
+        const m = /^\s*(\d+)\s*x\s*(\d+)\s*$/i.exec(k), p = m ? cart.parseCell([Number(m[1]), Number(m[2])]) : null;
+        if (p && q && typeof q === 'object') { at.set(q, p); if (q.uniqueID) at.set(q.uniqueID, p); }
+      }
+      (l.cues || []).forEach((q: Archived, i: number) => { const p = at.get(q) || at.get(q && q.uniqueID) || cartCell(q.cartPosition); if (p && cues[i]) cues[i].cell = `${p[0]},${p[1]}`; });
+    }
     doc.lists.push({ id: show.newId('list'), name: unique, ...(isCart ? { cart: cart.cleanCart({ rows: l.cartRows, columns: l.cartColumns })! } : {}), cues });
   }
   if (!doc.lists.length) doc.lists.push({ id: show.newId('list'), name: 'Main', cues: [] });
@@ -750,7 +811,8 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
   const r = show.normalise(doc);
   let cues = 0; show.walk(r.doc, () => cues++);
   const missing: string[] = [];
-  show.walk(r.doc, (c: Cue) => { if ((c.type === 'audio' || c.type === 'video') && c.file && !fs.existsSync(c.file) && !missing.includes(c.file)) missing.push(c.file); });
+  // (every cue with a file: a sound, a video or picture, a MIDI file)
+  show.walk(r.doc, (c: Cue) => { if (typeof c.file === 'string' && c.file && !fs.existsSync(c.file) && !missing.includes(c.file)) missing.push(c.file); });
   const version = text(root.QLabShortVersionString);
   const report = {
     source: file ? path.basename(file) : '', qlabVersion: version, title, endAtFileEnd,
@@ -763,8 +825,9 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
   return { doc: r.doc, report };
 }
 
-/** Where a cue sat in a QLab cart: [row, column] counted from 1, as QLab's own /cartPosition gives it (0: not placed).
- *  QLab writes it as a pair; a point written as text ("{2, 3}") or as { row, column } is read too. */
+/** A position in a cart kept on a cue: [row, column] counted from 1, as QLab's own /cartPosition gives it (0: not
+ *  placed). QLab 5.6 does not save one (the cart holds its buttons: see where this is called); a pair, a point
+ *  written as text ("{2, 3}") or { row, column } is read in case another version does. */
 function cartCell(v: any) {
   if (v && typeof v === 'object' && !Array.isArray(v) && !('row' in v)) v = [v.x ?? v.X, v.y ?? v.Y];
   return cart.parseCell(Array.isArray(v) ? v.map(Number) : v);
@@ -780,7 +843,7 @@ function summarise(issues: ImportIssue[], missing: string[], cues: number) {
   }
   const lines = [...groups.values()].sort((a, b) => b.cues.length - a.cues.length)
     .map((g) => (g.cues.length === 1 ? `${g.cues[0]}: ${g.why}.` : `${g.cues.length} cues (${g.cues.slice(0, 3).join('; ')}${g.cues.length > 3 ? '…' : ''}): ${g.why}.`));
-  if (missing.length) lines.push(`${missing.length} sound file${missing.length === 1 ? ' is' : 's are'} not where the workspace says (${missing.slice(0, 3).map((f) => path.basename(f)).join(', ')}${missing.length > 3 ? '…' : ''}).`);
+  if (missing.length) lines.push(`${missing.length} file${missing.length === 1 ? ' is' : 's are'} not where the workspace says (${missing.slice(0, 3).map((f) => path.basename(f)).join(', ')}${missing.length > 3 ? '…' : ''}).`);
   if (!lines.length) lines.push(`All ${cues} cues came across as they were.`);
   return lines;
 }
@@ -788,6 +851,6 @@ function summarise(issues: ImportIssue[], missing: string[], cues: number) {
 /** Whether a file looks like a QLab workspace (by its name). */
 const isQlabFile = (p: unknown) => /\.qlab[45](backup)?$/i.test(String(p || ''));
 
-export { envelopeOf, importQlab, isQlabFile, toDb, midiText, timecodeOf, panOfMatrix };
+export { envelopeOf, importQlab, isQlabFile, toDb, midiText, timecodeOf, timecodeText, panOfMatrix };
 
 export type QlabImport = ReturnType<typeof importQlab>;

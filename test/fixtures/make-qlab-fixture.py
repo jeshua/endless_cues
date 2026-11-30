@@ -47,8 +47,9 @@ midi_cues = [
 ]
 entered = group('G-EN', '23', 'Phone call', 1, [cue('MemoCue', 'EN-1', '', 'ring', continueMode=1), cue('MemoCue', 'EN-2', '', 'answer')])
 main = group('L-MAIN', '', 'Main Cue List', 0, [rain, storm, out, osc, dim, video, wait, playlist] + controls + midi_cues + [entered])
-cart = group('L-CART', '', 'Stings', 5, [audio('A-STING', 'S1', 'Sting', '/shows/demo/audio/sting.wav', cartPosition=[2, 3]),
-                                         audio('A-STING2', 'S2', 'Sting 2', '/shows/demo/audio/sting2.wav')], cartRows=2, cartColumns=3)
+# (a cart as QLab 5.6.3 saves one: its buttons are its own `cart`, "row x column" counted from 1 -> the cue there)
+sting = audio('A-STING', 'S1', 'Sting', '/shows/demo/audio/sting.wav')
+cart = group('L-CART', '', 'Stings', 5, [sting, audio('A-STING2', 'S2', 'Sting 2', '/shows/demo/audio/sting2.wav')], cartRows=2, cartColumns=3, cart={'2x3': sting})
 root_group = group('[root group of cue lists]', '', '', 3, [main, cart])
 
 settings = {
