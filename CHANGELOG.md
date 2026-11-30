@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+
+## 0.3.0-alpha.14 · 2026-11-30
 - **Fixed: a value being typed into a sound-design knob's box was put back to the old one** whenever the window drew again before Enter (while a sound played, or on a slow computer just after turning the knob).
 - **An interface unplugged on Windows, on the native engine: a quarter of a second of silence, not two and a half.** Found with a MOTU M6's cable pulled under a playing sound: Windows says the device has gone some 2.6 s after it stops, and goes on calling it the default meanwhile. The engine now takes a device that has stopped asking for sound for 250 ms to have failed, moves to another output (not the one Windows still names the default, nor the same interface's other outputs), and listens to Windows for devices coming and going, as it does on a Mac.
 - The native engine's test scripts run on Windows, against any interface with a digital loopback input.
