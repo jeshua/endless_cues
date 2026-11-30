@@ -94,6 +94,17 @@ export function sequencing({ SILENT_DB }: { SILENT_DB: number }) {
     devamp(key: string): 'let go' | 'disarmed' | 'armed' | 'last pass' | null {
       const r = this.running.get(key);
       if (!r) return null;
+      // (a loop from its Start to its file's end is a whole-file loop that goes round from its Start: like one, it
+      // finishes this pass and ends; let go as a section is, it would play to the end and go round from the top)
+      if (r.region && r.region.lap && r.loop) {
+        const p = this.positionOf(r);
+        r.loop = false; r.region = null; r.from = p; r.startedAt = r.pausedAt != null ? r.pausedAt : this.clock.now();
+        this.audio.setLoop && this.audio.setLoop(key, false);
+        this.audio.setRegion && this.audio.setRegion(key, null, null);
+        this.scheduleTail(key);
+        this.log(`  ↳ ${(this.byId.get(key) || {}).name || key}: last pass`);
+        return 'last pass';
+      }
       if (r.region || r.loopTo) return this.holdOrLetGo(key, 'let go');
       if (!r.loop) return null;
       r.loop = false;

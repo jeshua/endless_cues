@@ -970,7 +970,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
     const r = this.running.get(id);
     const c: Partial<EngineCue> = this.byId.get(id) || {};
     // the section a music cue left it looping (`loopTo`), or the cue's own start to end
-    const own = c.loop && !c.picture ? this.loopEndOf(c) : 0;      // (its own start to its end, or to its file's end)
+    // (its own start to its end, or to its file's end: that one only while it still loops whole, which a devamp ends)
+    const own = c.loop && !c.picture && (Number(c.cutAt) > 0 || (r && r.loop)) ? this.loopEndOf(c) : 0;
     const v: Span | null = (r && r.loopTo) || (own > 0 ? { start: Number(c.from) || 0, end: own, ...(Number(c.cutAt) > 0 ? {} : { lap: true }) } : null);
     if (!r || !v || r.region || !r.exact || this.held) return;
     if (this.positionOf(r) >= v.end - 0.05) {
@@ -1145,6 +1146,9 @@ class CueEngine extends EventEmitter<EngineEvents> {
   holdOrLetGo(id: string, only: 'let go' | null = null) {
     const r = this.running.get(id);
     if (!r) return null;
+    // (its own lap from its Start to its file's end is not a held section: let go, it finishes this pass and ends, as a
+    // loop of the whole file does; the hold key does nothing to it, as it does nothing to one)
+    if (r.region && r.region.lap && r.loop) return only === 'let go' ? this.devamp(id) : null;
     if (r.region && this.holdingIn(r)) return this.toggleHold(id, { start: r.region.start, end: r.region.end }, true);
     if (r.loopTo) return only === 'let go' ? this.toggleHold(id, { start: r.loopTo.start, end: r.loopTo.end }, true) : null;
     if (only === 'let go') return null;
@@ -1769,7 +1773,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
         // when the loop ends"), so what comes out of a vamp lands on the bar
         const next = cue.startNext ? this.nextOf(cue.id) : null;
         // a track going round a section (or about to): the Devamp lets it go, and it plays on after this pass
-        const g = r.region || r.loopTo;
+        // (not its own lap from its Start to its file's end: that is a whole-file loop, which finishes this pass and ends)
+        const g = (r.region && !(r.region.lap && r.loop) ? r.region : null) || r.loopTo;
         if (g) {
           const left = (g.end - this.positionOf(r)) / this.rateOf(r);   // (measured before it is let go: this pass ends at the section's end, sooner or later by the sound's rate)
           this.holdOrLetGo(cue.target!, 'let go');

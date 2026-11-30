@@ -568,3 +568,23 @@ test('a video looping from a Start is skipped back to it as each lap ends', () =
   assert.equal(r.audio.calls.filter((c) => c[0] === 'seek').length, 2, 'and again at the end of the next lap');
   assert.ok(r.engine.running.has(s.id('v')), 'it never stops');
 });
+
+test('a devamp on a loop that goes round from its Start: this lap is its last, and it is not taken round again', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'bed.wav', loop: true, from: 12 } },
+    { op: 'cue.add', ref: 'd', cue: { type: 'devamp', number: '2', target: '@a' } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.setDuration('bed.wav', 60);
+  r.engine.go(); r.engine.setExact(s.id('a'), true);
+  r.advance(50);                                   // two seconds into its second lap
+  r.engine.go();                                   // the devamp
+  const after = r.audio.calls.slice(r.audio.calls.findIndex((c) => c[0] === 'setRegion') + 1).filter((c) => c[0] === 'setLoop' || c[0] === 'setRegion').map((c) => c.slice(0, 3));
+  assert.deepEqual(after, [['setLoop', s.id('a'), false], ['setRegion', s.id('a'), null]], 'neither the whole-file loop nor the lap is left on');
+  const at = () => (r.engine.active().find((x) => x.id === s.id('a')) as SoundLine).elapsed;
+  assert.ok(Math.abs(at() - 14) < 0.01, `it is where it was (${at()})`);
+  r.engine.setExact(s.id('a'), true);              // told again that it is decoded: it is not armed again
+  r.engine.seek(s.id('a'), 20);
+  assert.equal(r.audio.calls.filter((c) => c[0] === 'setRegion' && c[2] != null).length, 1, 'only the lap it started with');
+  assert.ok(r.logs.some((l) => /last pass/.test(l)));
+});
