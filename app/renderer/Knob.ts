@@ -109,8 +109,10 @@ export function ParamKnob({ p, value, pending = false, disabled = false, id, onC
       title=${`${p.label}: drag or scroll (Shift: finer). Double-click: ${format(p, p.def).text} ${format(p, p.def).unit}`.trim()}
       onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onWheel=${wheel} onKeyDown=${key}
       onDblClick=${() => { if (!disabled && p.def !== undefined) done(p.def); }} />
+    ${/* (the box is given its text once, as it opens: given it at every drawing, what was being typed was put back
+      to the old value whenever the window drew again, as it does while a sound plays or after a slow edit) */ ''}
     ${typing
-      ? html`<input class="pk-input mono" data-knob-input=${id} value=${f.text} ref=${(el: HTMLInputElement | null) => { if (el && !el.dataset.held) { el.dataset.held = '1'; el.focus(); el.select(); } }}
+      ? html`<input class="pk-input mono" data-knob-input=${id} ref=${(el: HTMLInputElement | null) => { if (el && !el.dataset.held) { el.dataset.held = '1'; el.value = f.text; el.focus(); el.select(); } }}
           onBlur=${(e: FocusEvent) => typed((e.target as HTMLInputElement).value)}
           onKeyDown=${(e: KeyboardEvent & { target: HTMLInputElement }) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } if (e.key === 'Escape') { e.target.value = f.text; setTyping(false); } }} />`
       : html`<div class="pk-val mono" data-knob-value=${id} title="Double-click to type a value" onDblClick=${() => { if (!disabled) setTyping(true); }}>${f.text}<span class="pk-unit">${f.unit}</span></div>`}

@@ -191,6 +191,12 @@ async function soundChecks({ host, check, timed = check, until, sleep, page, sho
     await page(`document.querySelector('[data-knob-value="highpass.hz"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await until(() => page(`!!document.querySelector('[data-knob-input="highpass.hz"]')`), 4000);
   }
+  // (typed, then the window drawn again before the box is left, as a playing sound or a late edit draws it: what was
+  // typed is still in the box)
+  await page(`(() => { const i = document.querySelector('[data-knob-input="highpass.hz"]'); i.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '300'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  edit([{ op: 'cue.set', id: sd1, props: { notes: 'drawn again' } }]);
+  await page<number>(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`);
+  check('a value being typed into a knob’s box is still there when the window draws again', await page<string>(`(document.querySelector('[data-knob-input="highpass.hz"]') || {}).value`) === '300', await page(`(document.querySelector('[data-knob-input="highpass.hz"]') || {}).value`));
   await typeIn('[data-knob-input="highpass.hz"]', '300');
   await leave('[data-knob-input="highpass.hz"]');
   check('a value typed into a knob’s box is kept', await until(() => ((cueNow(sd1).chain || {}).highpass || {}).hz === 300, 3000), cueNow(sd1).chain);
