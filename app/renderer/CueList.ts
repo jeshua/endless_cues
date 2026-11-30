@@ -9,6 +9,18 @@ import type { Problem } from './Sections.js';
 import type { Change } from '../../core/show/diff';
 import type { Pending } from './app.js';
 
+/**
+ * A long list draws only the rows near what is on screen. A show of two thousand cues drawn whole is two thousand
+ * table rows made again at every change of the state: on a computer with no graphics card that was seconds a frame.
+ * Up to LONG rows nothing changes: every row is drawn. Past it, the rows above and below the window (and a margin of
+ * NEAR pixels either side) are stood in for by two empty rows of their height, so the scroll bar, and where every
+ * row is, stay as they were. Zoomed out, the whole show is on screen and every row is drawn again.
+ */
+const LONG = 300, NEAR = 800;
+/** The list's way of bringing a row into view by its id, for whoever cannot find a row that is not drawn (the
+ *  section strip): set by the list on screen, null with none. Returns whether it did. */
+export const listScroll: { toRow: ((id: string, block: 'start' | 'center' | 'nearest') => boolean) | null } = { toRow: null };
+
 /** A cell being typed in place in the list. */
 export interface Editing { id: string; field: string }
 type TimeField = 'preWait' | 'postWait' | 'duration';
@@ -48,8 +60,44 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
   const dragged = useRef<string | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
 
+  // ── a long list: only the rows near the window are drawn (LONG, above) ──
+  // how tall a row and a heading are (measured from the rows drawn: the stylesheet's sizes, the row size chosen)
+  // (begun at the stylesheet's own sizes, so a long show is never drawn whole even once, and put right by measuring)
+  const [pitch, setPitch] = useState<{ row: number; sec: number }>(() => { const row = ({ compact: 22, large: 38 } as Record<string, number>)[rowSize] || 30; return { row, sec: row + 8 }; });
+  const [view, setView] = useState({ top: 0, h: 0 });
+  const viewAt = useRef({ top: 0, h: 0 });
+  const long = rows.length > LONG;
+  // where each row starts, below the table's head (a prefix sum of the heights)
+  const tops = useMemo(() => {
+    const t = new Float64Array(rows.length + 1);
+    if (long && pitch.row > 0) for (let i = 0; i < rows.length; i++) t[i + 1] = t[i] + (rows[i].heading ? pitch.sec || pitch.row + 8 : pitch.row);
+    return t;
+  }, [rows, pitch, long]);
+  const headH = () => { const h = wrap.current && wrap.current.querySelector<HTMLElement>('thead'); return h ? h.offsetHeight : 24; };
+  const look = (force = false) => {
+    const el = wrap.current; if (!el) return;
+    const next = { top: el.scrollTop, h: el.clientHeight };
+    // (drawn again only when the window has moved a good part of the margin, or changed its height)
+    if (!force && Math.abs(next.top - viewAt.current.top) < NEAR / 3 && next.h === viewAt.current.h) return;
+    viewAt.current = next; setView(next);
+  };
+  /** A row brought into view by its place in the list, drawn or not. False: this list is not a long one (the row is there to be found). */
+  const toRow = (id: string, block: 'start' | 'center' | 'nearest') => {
+    const el = wrap.current, i = rows.findIndex((r) => r.cue.id === id);
+    if (!el || !windowedRef.current || i < 0) return false;
+    const top = tops[i], h = tops[i + 1] - tops[i], vh = el.clientHeight - headH();
+    if (block === 'start') el.scrollTop = top;
+    else if (block === 'center') el.scrollTop = Math.max(0, top - (vh - h) / 2);
+    else if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + h > el.scrollTop + vh) el.scrollTop = top + h - vh;
+    look(true);
+    return true;
+  };
+  const windowedRef = useRef(false);
+
   // keep the playhead in view when it moves
   useEffect(() => {
+    if (e.playhead && toRow(e.playhead, 'nearest')) return;
     const el = wrap.current && wrap.current.querySelector('tr.head');
     if (el) el.scrollIntoView({ block: 'nearest' });
   }, [e.playhead]);
@@ -58,9 +106,12 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
   // list, and flashes for a moment so the eye lands on it (zoomed out too)
   const [found, setFound] = useState<{ id: string; n: number } | null>(null);
   useEffect(() => {
-    const el = revealed && wrap.current && wrap.current.querySelector('tr.sel');
-    if (!el) return undefined;
-    el.scrollIntoView({ block: 'center' });
+    if (!revealed) return undefined;
+    if (!(sel[0] && toRow(sel[0], 'center'))) {
+      const el = wrap.current && wrap.current.querySelector('tr.sel');
+      if (!el) return undefined;
+      el.scrollIntoView({ block: 'center' });
+    }
     setFound({ id: sel[0], n: revealed });
     const t = setTimeout(() => setFound(null), 900);
     return () => clearTimeout(t);
@@ -72,6 +123,42 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
   // zoomed out: the whole show in the window; a click there zooms back in at that place (and selects nothing)
   const zoom = useListZoom(wrap, { dir: s.show && s.show.dir, rowSize, rows });
   if (zoomRef) zoomRef.current = zoom;
+
+  // the rows drawn: all of them, or (a long list, not zoomed out, its rows measured) those near the window
+  const windowed = long && !zoom.zoomed && pitch.row > 0;
+  windowedRef.current = windowed;
+  let first = 0, last = rows.length;
+  if (windowed) {
+    const from = view.top - NEAR, to = view.top + (view.h || 900) + NEAR;
+    // (the last row that starts at or before `from`; the first that starts after `to`)
+    let lo = 0, hi = rows.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (tops[m + 1] <= from) lo = m + 1; else hi = m; }
+    first = lo;
+    hi = rows.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (tops[m] <= to) lo = m + 1; else hi = m; }
+    last = Math.max(first + 1, lo);
+  }
+  const shown = windowed ? rows.slice(first, last) : rows;
+  const padTop = windowed ? tops[first] : 0, padBottom = windowed ? tops[rows.length] - tops[last] : 0;
+  // the height of a row and of a heading, read from the rows drawn (again when the row size or the zoom changes)
+  useLayoutEffect(() => {
+    const el = wrap.current; if (!el || !long || zoom.zoomed) return;
+    const r = el.querySelector('tbody tr[data-cue]'), sec = el.querySelector('tbody tr.section');
+    const row = r ? r.getBoundingClientRect().height : 0, sh = sec ? sec.getBoundingClientRect().height : 0;
+    if (row > 0 && (Math.abs(row - pitch.row) > 0.01 || (sh > 0 && Math.abs(sh - pitch.sec) > 0.01))) setPitch({ row, sec: sh > 0 ? sh : pitch.sec });
+  });
+  // the window watched: a scroll, and a change of the list's own height
+  useEffect(() => {
+    const el = wrap.current; if (!el || !long) return undefined;
+    let due = 0;
+    const on = () => { if (!due) due = requestAnimationFrame(() => { due = 0; look(); }); };
+    el.addEventListener('scroll', on, { passive: true });
+    const ro = new ResizeObserver(() => look(true));
+    ro.observe(el);
+    look(true);
+    return () => { el.removeEventListener('scroll', on); ro.disconnect(); cancelAnimationFrame(due); };
+  }, [long]);
+  useEffect(() => { listScroll.toRow = toRow; return () => { if (listScroll.toRow === toRow) listScroll.toRow = null; }; });
 
   // the cues related to the selected one: the cue it is aimed at, and the cues aimed at it
   const one = sel.length === 1 && byId.get(sel[0]) ? byId.get(sel[0])!.cue : null;
@@ -181,6 +268,10 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
     edit([{ op: 'cue.move', ids, ...(d.where === 'into' ? { parent: d.id } : { [d.where]: d.id }) }], 'move');
   };
 
+  // (the columns on screen: a spacer row spanning more than there are would make columns of its own, beside the
+  // rows, where nothing can be clicked or picked up)
+  const span = 9 - (['target', 'preWait', 'duration', 'postWait'] as const).filter((k) => !cols[k]).length;
+
   return html`<div ref=${wrap} class=${cx('list', filesOver && 'dropping', rowSize && rowSize !== 'normal' && `rows-${rowSize}`, zoom.zoomed && 'zoomed', zoom.overview && 'overview',
       !cols.target && 'no-target', !cols.preWait && 'no-pre', !cols.duration && 'no-dur', !cols.postWait && 'no-post')} tabindex="-1"
       onDragOver=${(ev: DragEvent) => { if (editMode && ev.dataTransfer!.types.includes('Files')) { ev.preventDefault(); setFilesOver(true); } else if (editMode && ev.dataTransfer!.types.includes('application/x-ec-type')) ev.preventDefault(); }}
@@ -194,11 +285,12 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
           title=${keys(zoom.zoomed ? 'Back to normal size (⌘=, or pinch)' : 'The whole show (⌘−, or pinch)')}>${zoom.zoomed ? '+' : '−'}</button></th>
       </tr></thead>
       <tbody>
-        ${rows.map((row) => {
+        ${padTop > 0 ? html`<tr key="pad-top" class="pad" aria-hidden="true" style=${`height:${padTop}px`}><td colspan=${span}></td></tr>` : null}
+        ${shown.map((row) => {
           const c = row.cue, id = c.id;
           // a section: a heading across the whole row; a plain click folds it (and selects it, so it can be renamed)
           if (row.heading) {
-            return html`<${SectionRow} key=${id} span=${9 - ['target', 'preWait', 'duration', 'postWait'].filter((k) => !cols[k as keyof Tidy.Columns]).length} row=${row} sec=${secs.find((x) => x.cue.id === id)} byId=${byId} shut=${collapsed} sel=${sel} s=${s} labels=${s.labels} problems=${problems}
+            return html`<${SectionRow} key=${id} span=${span} row=${row} sec=${secs.find((x) => x.cue.id === id)} byId=${byId} shut=${collapsed} sel=${sel} s=${s} labels=${s.labels} problems=${problems}
               editing=${editing && editing.id === id && editing.field === 'name'}
               nameCell=${html`<${Inline} value=${c.name || ''} onDone=${(v: string | null) => commit(id, 'name', v)} />`}
               chain=${chainLine(marks.get(id))}
@@ -264,6 +356,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
               ${pct > 0 ? html`<span class=${cx('progress', a!.kind === 'wait' && 'wait')} style=${`width:${pct}%`}></span>` : null}</td>
           </tr>`;
         })}
+        ${padBottom > 0 ? html`<tr key="pad-bottom" class="pad" aria-hidden="true" style=${`height:${padBottom}px`}><td colspan=${span}></td></tr>` : null}
       </tbody>
     </table>
     ${rows.length === 0 && html`<div class="empty"><div><b>No cues yet</b>${editMode ? 'Drop sound files here.' : 'Switch to Edit to add some.'}</div></div>`}

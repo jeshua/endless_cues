@@ -111,13 +111,15 @@ pub struct Bus {
     pub shared: Arc<BusShared>,
     l: Box<[f32; BLOCK]>,
     r: Box<[f32; BLOCK]>,
+    /// its fader's gain at each frame of this block (worked out once, for the bus and for any sound of its own outputs)
+    g: Box<[f32; BLOCK]>,
 }
 
 impl Bus {
     pub fn new(db: f64) -> Self {
         let mut fader = Glide::new(1.0);
         fader.to_db(db, 0.0, 48000.0);
-        Bus { fader, pair: Some(0), shared: Arc::new(BusShared::default()), l: Box::new([0.0; BLOCK]), r: Box::new([0.0; BLOCK]) }
+        Bus { fader, pair: Some(0), shared: Arc::new(BusShared::default()), l: Box::new([0.0; BLOCK]), r: Box::new([0.0; BLOCK]), g: Box::new([1.0; BLOCK]) }
     }
 }
 
@@ -397,6 +399,12 @@ impl Mixer {
             p.l[..n].fill(0.0);
             p.r[..n].fill(0.0);
         }
+        // each bus's fader, for this block
+        for b in &mut self.buses {
+            for k in 0..n {
+                b.g[k] = b.fader.tick() as f32;
+            }
+        }
         // the voices, each into its bus (or its pair)
         let mut i = 0;
         while i < self.voices.len() {
@@ -406,6 +414,26 @@ impl Mixer {
                 let mut bin = Return(&mut self.tx);
                 self.voices[i].render(&mut self.vl[..n], &mut self.vr[..n], self.sr, present_ns, self.frame, &mut bin)
             };
+            // outputs of its own: each of its channels into the outputs its row names, by its bus's fader, and not
+            // into its bus's pair (an output the device has not got gets nothing)
+            if let (Some(own), Out::Bus(b)) = (self.voices[i].own, self.voices[i].out) {
+                if b < self.buses.len() {
+                    for &(src, out, gain) in &own.map[..own.n] {
+                        let (p, right) = ((out / 2) as usize, out % 2 == 1);
+                        if p >= npairs {
+                            continue;
+                        }
+                        let from = if src == 0 { &self.vl } else { &self.vr };
+                        let to = if right { &mut self.pairs[p].r } else { &mut self.pairs[p].l };
+                        let g = &self.buses[b].g;
+                        for k in 0..n {
+                            to[k] += from[k] * g[k] * gain;
+                        }
+                    }
+                }
+                self.vl[..n].fill(0.0);
+                self.vr[..n].fill(0.0);
+            }
             let (dl, dr) = match self.voices[i].out {
                 Out::Bus(b) if b < self.buses.len() => {
                     let b = &mut *self.buses[b];
@@ -438,7 +466,7 @@ impl Mixer {
         for b in &mut self.buses {
             let mut peak = 0f32;
             for k in 0..n {
-                let g = b.fader.tick() as f32;
+                let g = b.g[k];
                 b.l[k] *= g;
                 b.r[k] *= g;
                 peak = peak.max(b.l[k].abs()).max(b.r[k].abs());

@@ -58,7 +58,7 @@ error is a log line (`[native]`).
 | A test's capture | `--capture FILE.wav` | Off unless given. Every buffer handed to the device, written to a 32-bit float WAV (a new file at each change of rate or outputs), each buffer's moment beside it (`FILE.blocks.csv`) and each command as it was taken (`FILE.cmds.jsonl`). Through a ring and a writer thread: the callback copies and never waits. |
 
 Not done yet (each says so by `operror`, and the sound plays without it): sound design (`design`,
-`sweep`, `ir`, a `play`'s `own.chain`/`own.eq`), a sound's outputs of its own (`own.outputs`), the ducker (`ducker`,
+`sweep`, `ir`, a `play`'s `own.chain`/`own.eq`), outputs of its own for a sound of more than two channels (`own.outputs` with more than two rows; one or two rows are done: each channel into the outputs its row names, by its bus's fader and not into its bus's pair, an output the device has not got getting nothing), the ducker (`ducker`,
 `duck`), sends (`fx`), the monitor feed, lines over a sound other than Volume and Pan
 (`automation`), microphones, recording, LTC in and out, keep-pitch rate. While the native engine is chosen, the audio
 window still runs for what is not sound: MIDI (Web MIDI), and reading a file's peaks and samples for the waveform and

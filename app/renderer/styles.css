@@ -278,6 +278,9 @@ input.bad { border-color: var(--danger); }
 .list th.r, .list td.r { text-align: right; }
 .list tbody tr { height: var(--row); border-bottom: 1px solid var(--line-soft); position: relative; }
 .list tbody tr:hover { background: color-mix(in srgb, var(--bg-2) 70%, transparent); }
+/* a long list: the rows not drawn, above and below the window, stood in for by one row of their height (CueList.ts) */
+.list tbody tr.pad, .list tbody tr.pad:hover { border: 0; background: none; pointer-events: none; }
+.list tbody tr.pad td { padding: 0; }
 .list td { padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list tr.sel { background: var(--accent-wash); }
 .list tr.sel:hover { background: color-mix(in srgb, var(--accent) 22%, var(--bg-1)); }

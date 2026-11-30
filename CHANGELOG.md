@@ -24,6 +24,13 @@ The whole app, as it is now (what changed in each version follows).
 - **An interface unplugged on Windows, on the native engine: a quarter of a second of silence, not two and a half.** Found with a MOTU M6's cable pulled under a playing sound: Windows says the device has gone some 2.6 s after it stops, and goes on calling it the default meanwhile. The engine now takes a device that has stopped asking for sound for 250 ms to have failed, moves to another output (not the one Windows still names the default, nor the same interface's other outputs), and listens to Windows for devices coming and going, as it does on a Mac.
 - The native engine's test scripts run on Windows, against any interface with a digital loopback input.
 
+## 0.3.0-alpha.13 · 2026-11-30
+- **Fixed: in a long show (past 300 rows) a cue could not be dragged by most of its row** when a column was hidden (a show with no pre-waits, say): the row answered only along its left part. New in alpha.12, which only the test channel was given.
+
+## 0.3.0-alpha.12 · 2026-11-30
+- **A long show is drawn faster.** Past 300 rows the cue list draws only the rows near what is on screen (the scroll bar and every row's place stay as they were; zoomed out, the whole show is drawn as before). With 2,000 cues a change is on screen in a fifth of the time it took.
+- **The native audio engine sends a cue to outputs of its own** (the inspector's Own outputs), for a sound of one or two channels. On a Mac this is the way to an interface's outputs past the first pair without changing the system's speaker configuration.
+
 ## 0.3.0-alpha.11 · 2026-11-30
 - **Choosing an output device could send the show straight back to the default.** Found on a real interface: as the output changes, the browser's audio pauses for a moment, and the app took that for the device failing ("… has gone"). It could also leave the sound stopped while saying it was running. Fixed.
 - **An interface unplugged mid-show**, tried for the first time with a real one (its USB cable pulled under a playing sound, on both engines): the sound carries on from the computer's own output, and goes back to the interface as soon as it returns. (alpha.10 waited until nothing was playing, which left a long cue on the computer's speakers; that wait is now kept for a cable that drops out twice in a minute.) A second message from the pulled device no longer replaces the notice that says where the sound went.

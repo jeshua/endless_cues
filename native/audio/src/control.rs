@@ -8,7 +8,7 @@ use crate::params::SHAPE_MAX;
 use crate::pcm::{self, path_of, Pcm};
 use crate::shared::{now_ns, BusShared, Meters, VoiceShared, MAX_OUT};
 use crate::stream::{self, StreamInfo};
-use crate::voice::{BufHead, Head, Into, Lanes, Out, StreamHead, Voice};
+use crate::voice::{BufHead, Head, Into, Lanes, Out, Own, StreamHead, Voice, OWN_MAX};
 use crossbeam_channel::Sender;
 use rtrb::{Consumer, Producer};
 use serde_json::{json, Map, Value};
@@ -546,13 +546,31 @@ impl Control {
         let path = path_of(&file);
         let own = c.get("own").filter(|o| o.is_object());
         let mut out = None;
+        let mut own_outs: Option<Own> = None;
         if let Some(o) = own {
             let has = |k: &str| o.get(k).is_some_and(|v| !v.is_null() && v.as_object().map(|m| !m.is_empty()).unwrap_or(true));
             if has("chain") || has("eq") {
                 self.not_yet("design", key, "sound design (it plays without it)");
             }
-            if o.get("outputs").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
-                self.not_yet("outputs", key, "a sound's outputs of its own (it plays on its bus)");
+            // outputs of its own: a row a channel, each an output's number (from 1) to its level in dB. A sound of
+            // more than two channels is not sent this way yet (it plays on its bus, and that is said).
+            if let Some(rows) = o.get("outputs").and_then(Value::as_array).filter(|a| !a.is_empty()) {
+                if rows.len() > 2 {
+                    self.not_yet("outputs", key, "outputs of its own for a sound of more than two channels (it plays on its bus)");
+                } else {
+                    let mut m = Own { n: 0, map: [(0, 0, 0.0); OWN_MAX] };
+                    for (src, row) in rows.iter().enumerate() {
+                        for (out_n, db) in row.as_object().into_iter().flatten() {
+                            let (Ok(at), Some(db)) = (out_n.parse::<usize>(), db.as_f64()) else { continue };
+                            if at < 1 || at > MAX_OUT || db <= -60.0 || m.n >= OWN_MAX {
+                                continue;
+                            }
+                            m.map[m.n] = (src as u8, (at - 1) as u8, to_lin(db) as f32);
+                            m.n += 1;
+                        }
+                    }
+                    own_outs = Some(m);
+                }
             }
             if let Some(a) = num(o, "audition").filter(|a| *a >= 1.0) {
                 let k = ((a - 1.0) / 2.0).floor() as usize;
@@ -597,7 +615,11 @@ impl Control {
                 }
             }
         };
-        let voice = Voice::new(id, head, gain_db, rate, lanes, out);
+        let mut voice = Voice::new(id, head, gain_db, rate, lanes, out);
+        // (a sound auditioned goes to the audition pair alone: its own outputs are for the show)
+        if matches!(out, Out::Bus(_)) {
+            voice.own = own_outs;
+        }
         let shared = voice.shared.clone();
         self.send(Msg::Play(Box::new(voice)));
         if kind == Kind::Buf || exact {

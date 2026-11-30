@@ -90,8 +90,9 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     // (EC_SMOKE_NATIVE: a part that reads the audio window's own state may throw on the native engine, whose sound the
     // window is not making: said as a failure of that part, and the run goes on to the next)
     const part = async (name: string, fn: () => Promise<unknown>) => {
-      if (process.env.EC_SMOKE_NATIVE !== '1') { await fn(); return; }
-      try { await fn(); } catch (err) { check(`${name} ran to its end on the native engine`, false, String((err as Error).message || err)); }
+      // (a part that throws is one failure, named, and the parts after it are still run: on a slow computer a press on
+      // something not drawn yet used to end the whole run there, with everything after it never checked)
+      try { await fn(); } catch (err) { check(`${name} ran to its end${process.env.EC_SMOKE_NATIVE === '1' ? ' on the native engine' : ''}`, false, String((err as Error).message || err)); }
     };
     const soundingKeys = async (): Promise<string[]> => (onNative() ? Object.keys(snap().cueLevels || {}) : host.audioWindow()!.webContents.executeJavaScript('[...voices.keys()]', true));
     const audioVoices = async () => (onNative() ? (await soundingKeys()).length : host.audioWindow()!.webContents.executeJavaScript('voices.size', true));
