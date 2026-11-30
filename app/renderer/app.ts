@@ -1,6 +1,6 @@
 // Endless Cues — the window. A view of the show host (app/main/host.ts): it sends commands and draws the state it is pushed.
 import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber } from './lib.js';
-import { CueList, NEXT_CONTINUE, HAS_DURATION } from './CueList.js';
+import { CueList, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
 import { SectionStrip, foldAll } from './Sections.js';
 import { Inspector } from './Inspector.js';
 import { Sidebar, Playing } from './Sidebar.js';
@@ -579,7 +579,8 @@ function App() {
   // the section strip: a click brings that heading to the top of the list, and selects it
   const goSection = (id: string) => {
     setView('cues'); setSel([id]);
-    setTimeout(() => { const el = document.querySelector(`tr[data-section="${id}"]`); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
+    // (a long list draws only the rows near its window: it is asked for the row by its place; a short one has it to be found)
+    setTimeout(() => { if (listScroll.toRow && listScroll.toRow(id, 'start')) return; const el = document.querySelector(`tr[data-section="${id}"]`); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
   };
   const goToTarget = () => {
     const st = ref.current, x = st.sel.length === 1 ? st.byId.get(st.sel[0]) : null;
