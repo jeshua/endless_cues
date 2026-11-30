@@ -1147,9 +1147,12 @@ async function devices() {
 // change is under way, and for half a second after, a state that is not "running" is kept back; if the context is
 // still not running when that time is up, it is said then.
 let switching = 0;
+let stalledSaid = false;     // the context's clock was found stopped, and said (the look is at the end of this file)
 async function sink({ id, fallback }: Cmd<'sink'>) {
   switching++;
-  setTimeout(() => { switching--; if (!switching && ctx.state !== 'running') window.cueAudio.report({ type: 'ctx', state: ctx.state }); }, 1500);
+  stalledSaid = false;        // (a new output: a clock that is still stopped on it is to be said again)
+  // (`late`: this is what the change left behind, not the pause the change itself makes: the host is to act on it)
+  setTimeout(() => { switching--; if (!switching && ctx.state !== 'running') window.cueAudio.report({ type: 'ctx', state: ctx.state, late: true }); }, 1500);
   try {
     await ctx.setSinkId(!id || id === 'default' ? '' : id);
     // (a context whose device went away under it is suspended: on its new device it runs again)
@@ -1600,12 +1603,12 @@ ctx.addEventListener('statechange', () => { if (switching && ctx.state !== 'runn
 // a row with no time gone by (a computer waking from sleep gives one such look, not three), and said again when the
 // clock moves. Only said: the host tells the operator, and moves nothing by itself on this alone.
 if (!SILENT) {
-  let lookedAt = performance.now(), was = ctx.currentTime, still = 0, said = false;
+  let lookedAt = performance.now(), was = ctx.currentTime, still = 0;
   setInterval(() => {
     const now = performance.now(), t = ctx.currentTime;
     if (ctx.state !== 'running' || switching) still = 0;
-    else if (t - was > 0.05) { still = 0; if (said) { said = false; window.cueAudio.report({ type: 'ctx', state: 'moving' }); } }
-    else if (now - lookedAt >= 900 && ++still >= 3 && !said) { said = true; window.cueAudio.report({ type: 'ctx', state: 'stalled' }); }
+    else if (t - was > 0.05) { still = 0; if (stalledSaid) { stalledSaid = false; window.cueAudio.report({ type: 'ctx', state: 'moving' }); } }
+    else if (now - lookedAt >= 900 && ++still >= 3 && !stalledSaid) { stalledSaid = true; window.cueAudio.report({ type: 'ctx', state: 'stalled' }); }
     lookedAt = now; was = t;
   }, 1000);
 }

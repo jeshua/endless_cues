@@ -144,6 +144,7 @@ fn run(args: &[String]) -> i32 {
             Ok(In::Events(list)) => list.into_iter().for_each(|e| control.emit(e)),
             Ok(In::StreamFailed { id, key, detail }) => control.stream_failed(id, key, detail),
             Ok(In::DeviceError(e)) => control.device_error(e),
+            Ok(In::StreamInvalid) => control.stream_invalid(),
             Ok(In::DevicesChanged(default_moved)) => control.devices_changed(default_moved),
             Ok(In::Quit) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}

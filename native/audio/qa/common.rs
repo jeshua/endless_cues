@@ -340,7 +340,7 @@ pub struct Recorder {
 pub fn record(name: &str) -> Recorder {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
-    let dev = host.input_devices().unwrap().find(|d| ec_audio::device::name_of(d).is_some_and(|n| n == name)).expect("the input");
+    let dev = host.input_devices().unwrap().find(|d| ec_audio::device::id_of(d).is_some_and(|n| n == name)).expect("the input");
     let cfg = dev.default_input_config().unwrap();
     assert_eq!(cfg.sample_format(), cpal::SampleFormat::F32);
     let channels = cfg.channels() as usize;

@@ -34,6 +34,8 @@ pub enum In {
         detail: String,
     },
     DeviceError(String),
+    /// the stream must be made again on the device it was on (the device's rate was changed under it)
+    StreamInvalid,
     /// the computer's devices changed (true: its default output did)
     DevicesChanged(bool),
     Quit,
@@ -879,6 +881,16 @@ impl Control {
             self.stop(&key);
             self.emit(json!({ "type": "error", "key": key, "url": file, "detail": detail }));
         }
+    }
+
+    /// The stream is no longer good and the device is still there: opened again on the same device, the sounds kept.
+    pub fn stream_invalid(&mut self) {
+        eprintln!("[native] the output's stream must be made again (its device was changed under it): opening it again");
+        let id = (self.device != "default").then(|| self.device.clone());
+        if let Err(e) = self.open(id.as_deref()) {
+            self.device_error(e);
+        }
+        self.devices();
     }
 
     pub fn device_error(&mut self, detail: String) {

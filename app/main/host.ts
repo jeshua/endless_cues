@@ -234,7 +234,7 @@ export type AudioEvent =
   | { type: 'rec'; rate: number; at?: number; pcm: ArrayBufferView }
   | { type: 'recording'; rate: number }
   | { type: 'operror'; op: string; key?: string; detail?: string }
-  | { type: 'ctx'; state?: string; error?: unknown }
+  | { type: 'ctx'; state?: string; error?: unknown; late?: unknown }
   | { type: 'level'; monitor?: number | null; db?: number; channels: Meter[] | null; buses: Record<string, number>; outs?: number[]; ducking?: boolean; ducked?: string[]; limiting?: boolean; voices: number; cues?: Record<string, number>; xruns?: number; starved?: number; load?: number }
   | { type: 'pcm'; file: string; samples: Float32Array; rate: number; error?: undefined }
   | { type: 'pcm'; file: string; samples: null; rate?: number; error: string }
@@ -498,7 +498,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
    *  this device seems not to have, and it seems to have two, the way to the rest is said. */
   function moreOutputsHint(): string[] {
     if (process.platform !== 'darwin' || router.status().using !== 'webaudio' || state.outputs > 2 || !lost().length) return [];
-    return ['If this interface has more than two outputs, macOS is giving the app its first pair only: in Audio MIDI Setup, select it and set Configure Speakers to more than stereo; or choose the Native engine (Settings ▸ Audio), which opens every output.'];
+    return ['If this interface has more than two outputs, macOS is giving the app its first pair only: in Audio MIDI Setup, select it and set Configure Speakers to more than stereo; or choose the Native engine (Settings ▸ Audio), which opens every output'];
   }
   /** What this device cannot play of the show's routing (silent, and said), worked out once per change. */
   function lost() {
@@ -1098,7 +1098,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         // taken for the new output failing too, opened it a second time, and put "The sound output stopped" over the
         // notice that said where the sound had gone. A state that is not an error, just after a change was asked for, is
         // that change.)
-        if (!ev.error && (ev.state === 'suspended' || ev.state === 'interrupted') && Date.now() - sinkAskedAt < 2000) break;
+        if (!ev.error && !ev.late && (ev.state === 'suspended' || ev.state === 'interrupted') && Date.now() - sinkAskedAt < 2000) break;
         if (ev.error || ev.state === 'suspended' || ev.state === 'interrupted') {
           // the chosen device gone: the show moves to the system default (and back when it returns); already on the default: it is opened again
           const moved = !smoke && watchOutput({ type: 'failed' });
@@ -1130,6 +1130,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   // ── the output device, watched (core/audio/device-watch.ts decides; this carries it out and says so) ──
   let outWatch: WatchState = { wanted: null, fallback: null };
+  let revivedAt = 0;                   // when an output that had stopped was last opened again (tried again every ten seconds, not at every message that it is still stopped)
   let sinkAskedAt = 0;                 // when the output was last asked to change (by the watcher or the operator)
   const sinkTo = (id: string) => { sinkAskedAt = Date.now(); if (smoke) onAudioEvent({ type: 'sink', id, ok: true, fallback: true }); else audioCmd({ op: 'sink', id, fallback: true }); };      // (a test run opens no device, ever)
   let backTo: { id: string; label: string } | null = null;      // the chosen output, back while sound was playing: gone back to when nothing is
@@ -1164,7 +1165,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         sinkTo(a.id!);
         notice(`${name} is back: playing on it again.`, 8000);
       }
-    } else if (a.do === 'revive') { sinkAskedAt = Date.now(); if (!smoke) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
+    } else if (a.do === 'revive') { if (Date.now() - revivedAt < 10000) return false; revivedAt = sinkAskedAt = Date.now(); if (!smoke) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
     schedulePush();
     return true;
   }

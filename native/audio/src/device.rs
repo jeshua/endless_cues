@@ -90,9 +90,50 @@ pub fn run_silent(mut mixer: Mixer, block: usize) {
         .expect("the silent clock's thread");
 }
 
-/// A device's name, as a person knows it (and as the host names the one it wants).
+/// A device's name, as a person knows it.
 pub fn name_of(d: &cpal::Device) -> Option<String> {
     d.description().ok().map(|x| x.name().to_string())
+}
+
+/// What a device is found by (and what the host keeps of the one it wants). On macOS and Windows its name. On
+/// Linux (ALSA) a card's name is shared by every way into it (hw:, plughw:, front:, surround51:, dmix:), so there it
+/// is the pcm's own id, which is what told them apart before.
+pub fn id_of(d: &cpal::Device) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        d.id().ok().map(|i| i.id().to_string())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        name_of(d)
+    }
+}
+
+/// What a device is called in a list: its name, and on Linux its id beside it (the name alone is the card's).
+fn label_of(d: &cpal::Device) -> Option<String> {
+    let id = id_of(d)?;
+    match name_of(d) {
+        Some(n) if n != id => Some(format!("{n} ({id})")),
+        _ => Some(id),
+    }
+}
+
+/// What a stream's error is to the engine. The library reports more than a device that has gone: a buffer missed
+/// (which the engine counts itself, from the device's clock), a stream the system moved to another route by
+/// itself, a priority it was refused. None of those is the device failing: taken for one, a single late buffer
+/// would move a show off the interface it was on. A stream that must be made again (its device's rate was changed
+/// under it) is made again on the same device.
+fn on_error(e: cpal::Error, errors: &Sender<In>) {
+    use cpal::ErrorKind::*;
+    match e.kind() {
+        Xrun | DeviceChanged | RealtimeDenied => {}
+        StreamInvalidated => {
+            let _ = errors.send(In::StreamInvalid);
+        }
+        _ => {
+            let _ = errors.send(In::DeviceError(e.to_string()));
+        }
+    }
 }
 
 /// The real device.
@@ -134,7 +175,7 @@ impl CpalOut {
                 .host
                 .output_devices()
                 .map_err(|e| e.to_string())?
-                .find(|d| name_of(d).is_some_and(|n| n == name))
+                .find(|d| id_of(d).is_some_and(|n| n == name))
                 .ok_or_else(|| format!("there is no output named {name}")),
         }
     }
@@ -296,9 +337,7 @@ fn build_f32(device: &cpal::Device, config: &cpal::StreamConfig, mut slot: Slot,
         .build_output_stream(
             config.clone(),
             cb,
-            move |e| {
-                let _ = errors.send(In::DeviceError(e.to_string()));
-            },
+            move |e| on_error(e, &errors),
             None,
         )
         .map_err(|e| e.to_string())
@@ -337,9 +376,7 @@ where
         .build_output_stream(
             config.clone(),
             cb,
-            move |e| {
-                let _ = errors.send(In::DeviceError(e.to_string()));
-            },
+            move |e| on_error(e, &errors),
             None,
         )
         .map_err(|e| e.to_string())
@@ -353,12 +390,12 @@ impl Output for CpalOut {
             let mut list = vec![json!({ "id": "default", "label": "System default" })];
             if let Ok(devs) = host.output_devices() {
                 for d in devs {
-                    if let Some(n) = name_of(&d) {
-                        list.push(json!({ "id": n, "label": n }));
+                    if let (Some(id), Some(label)) = (id_of(&d), label_of(&d)) {
+                        list.push(json!({ "id": id, "label": label }));
                     }
                 }
             }
-            let inputs: Vec<String> = host.input_devices().map(|ds| ds.filter_map(|d| name_of(&d)).collect()).unwrap_or_default();
+            let inputs: Vec<String> = host.input_devices().map(|ds| ds.filter_map(|d| id_of(&d)).collect()).unwrap_or_default();
             json!({ "list": list, "inputs": inputs, "current": current })
         })
     }

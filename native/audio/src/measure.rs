@@ -63,7 +63,7 @@ fn listen(name: &str, threshold: f32, mut record: Option<crate::capture::Capture
     let dev = host
         .input_devices()
         .map_err(|e| e.to_string())?
-        .find(|d| crate::device::name_of(d).is_some_and(|n| n == name))
+        .find(|d| crate::device::id_of(d).is_some_and(|n| n == name))
         .ok_or_else(|| format!("there is no input named {name}"))?;
     let cfg = dev.default_input_config().map_err(|e| e.to_string())?;
     if cfg.sample_format() != cpal::SampleFormat::F32 {
