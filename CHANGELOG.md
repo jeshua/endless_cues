@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+
+## 0.3.0-alpha.10 · 2026-11-30
 - **A save that failed could look like a save.** If the show could not be written (a full disk, a drive unplugged), quitting went ahead as if it had been. Now the show stays open, says why in plain words, and keeps its changes.
 - **A new or imported show is safe before it is saved.** A show that is not in a folder yet is kept in the background as you work, and comes back the next time the app starts if it stopped without the show being saved. New, Open and Import now ask before replacing a show with unsaved work, and warn if cues are running.
 - **A damaged show file is not the end.** If a show's file cannot be read, the app offers its last saved version (or backup) in its place, with the changes made since, and keeps the damaged file beside it.
