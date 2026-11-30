@@ -157,8 +157,10 @@ test('a show with no folder is journalled whole while it has a cue, and the jour
   assert.equal(back.unkept, true, 'not dirty (nothing was changed since), and still in no folder');
   d.dropJournal();
   assert.equal(fs.existsSync(file), false);
+  d.dropJournal();
+  // not left after all (the quit did not happen), and worked on again: journalled again from that edit
   d.edit([{ op: 'cue.set', id: '#1', props: { name: 'Again' } }]);
-  assert.equal(fs.existsSync(file), false, 'left on purpose: it writes no more');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).lists[0].cues[0].name, 'Again');
 });
 
 test('an imported show is journalled from the start, and a show somebody else left in that file is never deleted by an empty one', () => {
@@ -286,4 +288,20 @@ test('Save As from a show with no folder: sounds named by where they are come in
   const r = collect(doc, { from: null, to });
   assert.deepEqual(r.ops, [{ op: 'cue.set', id: doc.lists[0].cues[0].id, props: { file: 'media/a.wav' } }]);
   assert.equal(collectedText({ ops: [], copied: 0, bytes: 0, missing: [] }), '');
+});
+
+test('a rescue that cannot be written leaves the folder as it was: the unreadable file still there, and the changes journalled', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const dir = path.join(tmp('broken3'), 'C.ecshow');
+  const d = ShowDocument.open(dir);
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '1', name: 'Saved' } }]);
+  d.save();
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '2', name: 'Pending' } }]);
+  const file = path.join(dir, 'show.json');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').slice(0, 40));
+  fs.chmodSync(dir, 0o555);                                  // (the disk is still full: nothing can be written)
+  try { assert.throws(() => ShowDocument.open(dir, { rescue: true })); } finally { fs.chmodSync(dir, 0o755); }
+  assert.equal(fs.readFileSync(file, 'utf8').length, 40, 'the show file is where it was, not moved away');
+  assert.ok(fs.existsSync(path.join(dir, 'show.unsaved.json')), 'and the journal with it');
+  const back = ShowDocument.open(dir, { rescue: true });     // and once it can be written, the rescue goes through whole
+  assert.deepEqual(back.doc.lists[0].cues.map((c) => c.name), ['Saved', 'Pending']);
 });

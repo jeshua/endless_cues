@@ -210,6 +210,8 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
   function terminate(list: OutUniverse[]) {
     for (const u of list) {
       if (u.protocol !== 'sacn' || u.address == null || !seq.has(u.id)) continue;
+      // (its named network has gone: nothing of it leaves by another one, not even this)
+      if (!u.host && localOf(u.iface) === null) { seq.delete(u.id); continue; }
       for (let i = 0; i < 3; i++) {
         const n = (seq.get(u.id)! + 1) & 0xff; seq.set(u.id, n);
         const packet = sacn.dataPacket({ universe: u.address, cid, sequence: n, data: Buffer.alloc(0), name, terminated: true });

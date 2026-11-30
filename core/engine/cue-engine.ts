@@ -152,6 +152,8 @@ export interface Running {
   ended?: number;
   prev?: Pick<Running, 'from' | 'startedAt' | 'region' | 'loopTo'> | null;
   tail?: Timer | null;
+  /** seconds of the clock it had been heard for when its place was last counted afresh (a lap armed late) */
+  heard?: number;
   counting?: Timer | null;
   region?: Span | null;
   loopTo?: Span | null;
@@ -992,6 +994,13 @@ class CueEngine extends EventEmitter<EngineEvents> {
       r.loopTo = moved;
       return this.armVamp(id);
     }
+    // (a lap armed only after the sound had gone round the whole file, decoded or measured late: it is where the file's
+    // own loop has it, and is counted from there; what was heard before is kept for a fade timed by time played)
+    if (v.lap && this.straight(r) >= v.end) {
+      const now = this.clock.now(), p = this.positionOf(r);
+      if (r.pausedAt == null) r.heard = (r.heard || 0) + (now - r.startedAt);
+      r.from = p; r.startedAt = r.pausedAt != null ? r.pausedAt : now;
+    }
     r.region = { start: v.start, end: v.end, index: -1, ...(Number(v.count) > 1 ? { count: v.count } : {}), ...(v.lap ? { lap: true } : {}) };
     this.audio.setRegion && this.audio.setRegion(id, v.start, v.end);
     this.scheduleCount(id);
@@ -1253,6 +1262,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     // a video that loops Start–End cannot do it to the sample (it is not decoded): it is skipped back at its End.
     // With a Start and no End it is skipped back just before its file ends (were the skip late, the file's own loop
     // takes it to 0:00 and the skip brings it to its Start from there: it never stops).
+    // (A Video cue has no `fadeAt`: a fade timed by time played is a sound's, and is not lost to this skipping back.)
     const lap = cue && cue.picture && cue.loop ? (cut > 0 ? cut : this.loopEndOf(cue) > 0 ? this.loopEndOf(cue) - 0.15 : 0) : 0;
     if (cue && lap > 0) {
       if (r.pausedAt != null || r.ended != null) return;
@@ -1272,7 +1282,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     // (e.g. a siren heard for 30 s, then gone).
     if (r.loop && !(Number(cue.fadeAt) > 0)) return;
     const k = this.rateOf(r);                                 // (the fade's own length is seconds of the clock; places in the file are not)
-    const at = r.loop ? this.clock.now() - r.startedAt : this.straight(r);   // seconds in
+    const at = r.loop ? (r.heard || 0) + this.clock.now() - r.startedAt : this.straight(r);   // seconds in
     // fadeAt: the fade starts that far in (and the sound stops when it lands);
     // otherwise it starts so as to land on the file's last sample.
     const early = Number(cue.fadeAt) > 0 && (r.loop || !(dur > 0) || cue.fadeAt! + secs * k < dur);
@@ -1284,7 +1294,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
       const cur = this.running.get(id);
       if (cur !== r) return;
       r.tail = null;
-      if (r.region) return;
+      if (r.region && !r.region.lap) return;                  // (held in a section meanwhile; its own lap from its Start is the loop itself)
       this.fadeAudio(id, SILENT_DB, length, early || ends, `tail:${id}`, cue.fadeOutShape);
       this.changed();
     }, startIn * 1000);

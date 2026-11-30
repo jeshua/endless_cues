@@ -355,7 +355,11 @@ export interface HostOptions {
 }
 
 function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke = false, net = false, assistant = null, trash = null, screen = null, userDir = null, nativeBinary = null, spawnNative = spawnChild }: HostOptions) {
-  let document = new ShowDocument();
+  // A show with no folder yet is journalled whole in this computer's settings folder (core/show/document.ts), and
+  // offered back the next time the app starts if it never reached a folder: a crash, or a power cut, in the first
+  // hour of work on a new or an imported show loses nothing. (The show the app starts on is one such.)
+  const untitledJournal = userDir ? path.join(userDir, 'untitled.unsaved.json') : null;
+  let document = new ShowDocument({ journalFile: untitledJournal });
   let clip: ReturnType<typeof clipboard.take> | null = null;     // the cue clipboard: kept here, not with the show, so a paste can land in another show
   let rev = 0;                      // bumps whenever the document changes
   let audioWin: Win | null = null;
@@ -1944,10 +1948,6 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   /** A show made here (new, imported, from a template): this computer's. */
   function madeHere() { away = false; holdOut(); }
-  // A show with no folder yet is journalled whole in this computer's settings folder (core/show/document.ts), and
-  // offered back the next time the app starts if it never reached a folder: a crash, or a power cut, in the first
-  // hour of work on a new or an imported show loses nothing.
-  const untitledJournal = userDir ? path.join(userDir, 'untitled.unsaved.json') : null;
   function untitled(doc?: ShowDoc) { const d = new ShowDocument({ doc, journalFile: untitledJournal }); bind(d); d.journal(); saveConfig({ lastShow: null }); return d; }
   function openUntitled() { madeHere(); untitled(); }
   /** At the start of the app: the show that was in no folder when it last stopped, back as it was. False when there is none. */

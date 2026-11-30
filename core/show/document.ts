@@ -155,7 +155,9 @@ class ShowDocument extends EventEmitter {
       if (why) {
         const found = ShowDocument.rescueFor(showDir);
         if (!rescue || !found) throw new ShowUnreadable(why, found);
-        fs.renameSync(file, `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+        // (copied aside, not moved: were the write below to fail too, the folder would have no show file at all, and
+        // the next opening would take it for a new show's and write an empty one over what is left)
+        fs.copyFileSync(file, `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`);
         d.rescued = found.label;
         // (not write(): the journal beside the show, the changes since that version, is read below and must stay)
         versions.atomicWrite(file, show.stringify(found.doc), { durable: true });
@@ -206,13 +208,12 @@ class ShowDocument extends EventEmitter {
     } catch { /* a journal that cannot be written must not stop an edit */ }
   }
 
-  /** A show with no folder is being left on purpose (saved somewhere, or not wanted): its journal goes, and it writes no more. */
+  /** A show with no folder is being left on purpose (saved somewhere, or not wanted): its journal goes. Were it not
+   *  left after all (a quit that did not happen) and edited again, it is journalled again from that edit. */
   dropJournal() {
-    const file = this.journalFile;
-    this.journalFile = null;
-    if (!file || !this.journalOwned) return;
+    if (!this.journalFile || !this.journalOwned) return;
     this.journalOwned = false;
-    try { fs.unlinkSync(file); } catch { /* already gone */ }
+    try { fs.unlinkSync(this.journalFile); } catch { /* already gone */ }
   }
 
   /** Whether closing this show now would lose something: pending changes, or a show with cues that is in no folder yet. */

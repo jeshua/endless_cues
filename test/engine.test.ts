@@ -588,3 +588,40 @@ test('a devamp on a loop that goes round from its Start: this lap is its last, a
   assert.equal(r.audio.calls.filter((c) => c[0] === 'setRegion' && c[2] != null).length, 1, 'only the lap it started with');
   assert.ok(r.logs.some((l) => /last pass/.test(l)));
 });
+
+test('a loop from its Start still fades out after its time played (fadeAt)', () => {
+  const s = build([{ op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'siren.wav', loop: true, from: 10, fadeOut: 3, fadeAt: 30 } }]);
+  const r = rig(s.doc);
+  r.engine.setDuration('siren.wav', 20);
+  r.engine.go(); r.engine.setExact(s.id('a'), true);      // decoded just after its GO, as it is in the app: the lap is armed after the fade was timed
+  assert.ok(r.audio.calls.some((c) => c[0] === 'setRegion' && c[1] === s.id('a') && c[2] === 10), 'it goes round from its Start');
+  const fades = () => r.audio.calls.filter((c) => c[0] === 'fade' && c[1] === s.id('a') && c[2] <= -60);
+  r.advance(29);
+  assert.equal(fades().length, 0, 'not yet');
+  r.advance(2);
+  assert.deepEqual(fades().map((c) => c[3]), [3], 'it fades out over 3 s once it has been heard for 30');
+  r.advance(4);
+  assert.ok(!r.engine.running.has(s.id('a')), 'and is gone when the fade lands');
+  // …and after a pause and a resume, which time the fade again with the lap already armed
+  const r2 = rig(s.doc);
+  r2.engine.setDuration('siren.wav', 20);
+  r2.engine.go(); r2.engine.setExact(s.id('a'), true);
+  r2.advance(5); r2.engine.pause(s.id('a')); r2.advance(60); r2.engine.resume(s.id('a'));
+  r2.advance(26);
+  assert.equal(r2.audio.calls.filter((c) => c[0] === 'fade' && c[1] === s.id('a') && c[2] <= -60).length, 1, 'the fade comes after 30 s played, the pause not counted');
+});
+
+test('a lap armed only after the sound had gone round the whole file: it is where the file’s own loop has it', () => {
+  const s = build([{ op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'bed.wav', loop: true, from: 12 } }]);
+  const r = rig(s.doc);
+  r.engine.setDuration('bed.wav', 60);
+  r.engine.go();
+  r.advance(50);                                    // streamed: 12 + 50 = 62, so the file's own loop has it at 2
+  const at = () => (r.engine.active().find((x) => x.id === s.id('a')) as SoundLine).elapsed;
+  assert.ok(Math.abs(at() - 2) < 0.01, `${at()}`);
+  r.engine.setExact(s.id('a'), true);               // decoded only now
+  assert.ok(Math.abs(at() - 2) < 0.01, `still at 2, not moved by its Start (${at()})`);
+  r.advance(58);                                    // to the end of the file: from here on it goes round from 12
+  r.advance(3);
+  assert.ok(Math.abs(at() - 15) < 0.01, `${at()}`);
+});
