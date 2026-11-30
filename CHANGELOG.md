@@ -21,6 +21,7 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **Fixed: in a long show (past 300 rows) a cue could not be dragged by most of its row** when a column was hidden (a show with no pre-waits, say): the row answered only along its left part. New in alpha.12, which only the test channel was given.
 
 ## 0.3.0-alpha.12 · 2026-11-30
 - **A long show is drawn faster.** Past 300 rows the cue list draws only the rows near what is on screen (the scroll bar and every row's place stay as they were; zoomed out, the whole show is drawn as before). With 2,000 cues a change is on screen in a fifth of the time it took.

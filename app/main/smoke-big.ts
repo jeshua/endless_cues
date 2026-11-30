@@ -63,6 +63,13 @@ async function run({ host, check, until, page, log }: Pick<Smoke, 'host' | 'chec
   const sixth = snap().doc.lists[0].cues.filter((c) => c.type === 'section')[5];
   await page(`(() => { const b = [...document.querySelectorAll('[data-section-strip] button')].find((x) => /Part 6/.test(x.textContent)); if (b) b.click(); return !!b; })()`);
   check('a section far down the list, gone to from the strip, is drawn at the top of the list', await until(() => page<boolean>(`(() => { const l = document.querySelector('.list'), r = l.querySelector('tr[data-section="${sixth.id}"]'); if (!r) return false; const top = r.getBoundingClientRect().top - l.getBoundingClientRect().top; return top >= 0 && top < 80; })()`), 4000));
+  // the spacer rows above and below make no columns of their own: with some columns hidden (a show that uses no
+  // pre-wait), every part of a row's width is still the row (found by hand: a cue could not be picked up by its name)
+  const hit = await page<{ hidden: number; rows: number; misses: number }>(`(() => { const l = document.querySelector('.list'), b = l.getBoundingClientRect();
+    const rs = [...l.querySelectorAll('tbody tr[data-cue]')].filter((r) => { const q = r.getBoundingClientRect(); return q.top > b.top + 40 && q.bottom < b.bottom - 10; });
+    let misses = 0; for (const r of rs) { const q = r.getBoundingClientRect(); for (const f of [0.1, 0.35, 0.6, 0.85, 0.97]) { const e = document.elementFromPoint(b.left + (l.clientWidth - 2) * f, (q.top + q.bottom) / 2); if (!e || e.closest('tr') !== r) misses++; } }
+    return { hidden: ['no-target', 'no-pre', 'no-dur', 'no-post'].filter((k) => l.classList.contains(k)).length, rows: rs.length, misses }; })()`);
+  check('in a long list with columns hidden, a row is the whole width of the list (it can be picked up anywhere along it)', hit.hidden > 0 && hit.rows > 5 && hit.misses === 0, hit);
   // an edit far from the window changes the show and not what is drawn
   const frames = async () => { const t = Date.now(); await page<number>(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))`); return Date.now() - t; };
   host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: '#1700', props: { name: 'Renamed, off screen' } }], label: 'rename' });

@@ -268,6 +268,10 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
     edit([{ op: 'cue.move', ids, ...(d.where === 'into' ? { parent: d.id } : { [d.where]: d.id }) }], 'move');
   };
 
+  // (the columns on screen: a spacer row spanning more than there are would make columns of its own, beside the
+  // rows, where nothing can be clicked or picked up)
+  const span = 9 - (['target', 'preWait', 'duration', 'postWait'] as const).filter((k) => !cols[k]).length;
+
   return html`<div ref=${wrap} class=${cx('list', filesOver && 'dropping', rowSize && rowSize !== 'normal' && `rows-${rowSize}`, zoom.zoomed && 'zoomed', zoom.overview && 'overview',
       !cols.target && 'no-target', !cols.preWait && 'no-pre', !cols.duration && 'no-dur', !cols.postWait && 'no-post')} tabindex="-1"
       onDragOver=${(ev: DragEvent) => { if (editMode && ev.dataTransfer!.types.includes('Files')) { ev.preventDefault(); setFilesOver(true); } else if (editMode && ev.dataTransfer!.types.includes('application/x-ec-type')) ev.preventDefault(); }}
@@ -281,12 +285,12 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
           title=${keys(zoom.zoomed ? 'Back to normal size (⌘=, or pinch)' : 'The whole show (⌘−, or pinch)')}>${zoom.zoomed ? '+' : '−'}</button></th>
       </tr></thead>
       <tbody>
-        ${padTop > 0 ? html`<tr key="pad-top" class="pad" aria-hidden="true" style=${`height:${padTop}px`}><td colspan="9"></td></tr>` : null}
+        ${padTop > 0 ? html`<tr key="pad-top" class="pad" aria-hidden="true" style=${`height:${padTop}px`}><td colspan=${span}></td></tr>` : null}
         ${shown.map((row) => {
           const c = row.cue, id = c.id;
           // a section: a heading across the whole row; a plain click folds it (and selects it, so it can be renamed)
           if (row.heading) {
-            return html`<${SectionRow} key=${id} span=${9 - ['target', 'preWait', 'duration', 'postWait'].filter((k) => !cols[k as keyof Tidy.Columns]).length} row=${row} sec=${secs.find((x) => x.cue.id === id)} byId=${byId} shut=${collapsed} sel=${sel} s=${s} labels=${s.labels} problems=${problems}
+            return html`<${SectionRow} key=${id} span=${span} row=${row} sec=${secs.find((x) => x.cue.id === id)} byId=${byId} shut=${collapsed} sel=${sel} s=${s} labels=${s.labels} problems=${problems}
               editing=${editing && editing.id === id && editing.field === 'name'}
               nameCell=${html`<${Inline} value=${c.name || ''} onDone=${(v: string | null) => commit(id, 'name', v)} />`}
               chain=${chainLine(marks.get(id))}
@@ -352,7 +356,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
               ${pct > 0 ? html`<span class=${cx('progress', a!.kind === 'wait' && 'wait')} style=${`width:${pct}%`}></span>` : null}</td>
           </tr>`;
         })}
-        ${padBottom > 0 ? html`<tr key="pad-bottom" class="pad" aria-hidden="true" style=${`height:${padBottom}px`}><td colspan="9"></td></tr>` : null}
+        ${padBottom > 0 ? html`<tr key="pad-bottom" class="pad" aria-hidden="true" style=${`height:${padBottom}px`}><td colspan=${span}></td></tr>` : null}
       </tbody>
     </table>
     ${rows.length === 0 && html`<div class="empty"><div><b>No cues yet</b>${editMode ? 'Drop sound files here.' : 'Switch to Edit to add some.'}</div></div>`}
