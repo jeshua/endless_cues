@@ -88,17 +88,34 @@ function toWav(b: unknown) {
   return null;
 }
 
+/** Copies nothing has asked for in a month are let go, once a sitting (a copy is as big as the sound it is of). */
+const pruned = new Set<string>(), used = new Set<string>();
+function prune(cacheDir: string, { days = 30, now = Date.now() }: { days?: number; now?: number } = {}) {
+  if (pruned.has(cacheDir)) return;
+  pruned.add(cacheDir);
+  let names: string[] = [];
+  try { names = fs.readdirSync(cacheDir); } catch { return; }
+  for (const n of names) {
+    if (!/^[0-9a-f]{20}\.wav(\.part)?$/.test(n)) continue;
+    const f = path.join(cacheDir, n);
+    try { const st = fs.statSync(f); if (now - Math.max(st.atimeMs, st.mtimeMs) > days * 86400e3) fs.unlinkSync(f); } catch { /* another time */ }
+  }
+}
+
 function wavCopyOf(file: string, cacheDir: string) {
   if (!file || !NEEDS_COPY.test(file)) return file;
   const st = fs.statSync(file);
   const name = `${crypto.createHash('sha1').update(`${path.resolve(file)}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 20)}.wav`;
   const copy = path.join(cacheDir, name);
-  if (fs.existsSync(copy)) return copy;
+  // (asked for: its date says so, the first time each sitting, so a copy in use is never taken for one that is not)
+  if (fs.existsSync(copy)) { if (!used.has(copy)) { used.add(copy); try { const t = new Date(); fs.utimesSync(copy, t, t); } catch { /* read-only: its age is as it is */ } } return copy; }
+  prune(cacheDir);
   const wav = toWav(fs.readFileSync(file));
   if (!wav) return file;
   fs.mkdirSync(cacheDir, { recursive: true });
   fs.writeFileSync(`${copy}.part`, wav);
   fs.renameSync(`${copy}.part`, copy);                // (never a half-written copy under the name it is found by)
+  used.add(copy);
   return copy;
 }
 

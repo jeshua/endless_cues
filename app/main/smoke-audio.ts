@@ -152,6 +152,28 @@ async function audioDepth({ host, win, check, timed = check, until, page, sleep,
   check('the chosen output going away moves the show to the default output, and says so', snap().mixer.fallback && snap().mixer.fallback!.label === 'Smoke Interface' && snap().mixer.device === 'default' && /has gone/.test(snap().notice), [snap().mixer.fallback, snap().mixer.device, snap().notice]);
   host.audioEvent({ type: 'devices', list: [builtIn, iface], inputs: [], current: 'default' });
   check('…and its return moves it back', !snap().mixer.fallback && snap().mixer.device === iface.id && /is back/.test(snap().notice), [snap().mixer.fallback, snap().mixer.device, snap().notice]);
+  // with sound playing, opening the output again would be a gap in it: the return waits until nothing is playing
+  host.audioEvent({ type: 'devices', list: [builtIn], inputs: [], current: 'default' });
+  host.cmd({ op: 'fire', number: 'AD6' });
+  await until(() => host.isSounding(), 3000);
+  host.audioEvent({ type: 'devices', list: [builtIn, iface], inputs: [], current: 'default' });
+  check('back while a sound is playing, the show stays where it is, and says why', host.isSounding() && snap().mixer.device === 'default' && /is back\. Playing stays on this computer’s output until nothing is playing/.test(snap().notice), [snap().mixer.device, snap().notice]);
+  host.cmd({ op: 'panic', hard: true });
+  check('…and goes back as soon as nothing is', await until(() => !host.isSounding() && snap().mixer.device === iface.id && /is back: playing on it again/.test(snap().notice), 3000), [snap().mixer.device, snap().notice]);
+  // …and one that went again while it waited is not gone back to
+  host.audioEvent({ type: 'devices', list: [builtIn], inputs: [], current: 'default' });
+  host.cmd({ op: 'fire', number: 'AD6' });
+  await until(() => host.isSounding(), 3000);
+  host.audioEvent({ type: 'devices', list: [builtIn, iface], inputs: [], current: 'default' });
+  host.audioEvent({ type: 'devices', list: [builtIn], inputs: [], current: 'default' });
+  host.cmd({ op: 'panic', hard: true });
+  await until(() => !host.isSounding(), 3000);
+  check('an output that came back and went again while a sound played is not gone back to', snap().mixer.device === 'default' && !!snap().mixer.fallback, [snap().mixer.device, snap().mixer.fallback]);
+  // an output whose clock has stopped with no error: said, and the show is not moved on that alone
+  host.audioEvent({ type: 'ctx', state: 'stalled' });
+  check('an output that stops taking sound without an error is said in the window, and nothing is moved', /has stopped taking sound/.test(snap().notice) && snap().mixer.device === 'default', [snap().notice, snap().mixer.device]);
+  host.audioEvent({ type: 'ctx', state: 'moving' });
+  check('…and so is its taking sound again', /is taking sound again/.test(snap().notice), snap().notice);
   host.cmd({ op: 'device', id: 'default' });
 
   // ── the waveform a sound is edited on: handles, a drawn region, zoom, the envelope, ⇧I ⇧O ─────────────────

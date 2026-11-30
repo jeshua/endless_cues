@@ -94,7 +94,8 @@ export interface AudioEvents {
   'tc-in': { frame: { tc: TC; rate: Rate }; at: number };
   'dmx-usb': { id: number; state: 'open' | 'failed' | 'lost'; detail?: string };
   operror: { op: string; key: string; detail: string };
-  ctx: { state: AudioContextState; error?: true };
+  // (`stalled`: it says it is running and its clock has stopped, a dead output that gave no error; `moving`: its clock goes again)
+  ctx: { state: AudioContextState | 'stalled' | 'moving'; error?: true };
   level: { monitor: number | null; ducking: boolean; ducked: string[]; db: number; channels: { peak: number; rms: number }[]; buses: Record<string, number>; outs: number[];
     cues: Record<string, number>; voices: number; limiting: boolean;
     /** the native engine's (docs/specs/18-native-audio.md): buffers the device played that it never filled, since it

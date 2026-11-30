@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import * as dgram from 'dgram';
 import * as artnet from '../core/light/artnet';
 import * as sacn from '../core/light/sacn';
+import { sendWhy } from '../core/net/why';
 import * as usb from '../core/light/usb';
 import { createLightOutput, broadcastAddresses, cidFor, USB_RETRY_MS } from '../core/light/output';
 import * as patchLib from '../core/light/patch';
@@ -493,4 +494,10 @@ test('a universe that names its network: sACN multicast leaves by that network�
   assert.equal(to('239.255.0.1').length, 1);
   assert.equal(out.status().universes.find((u) => u.id === 1)!.error, '');
   out.close();
+});
+
+test('“no route to host” says where to look on a Mac, where it is usually the Local Network permission', () => {
+  assert.equal(sendWhy({ code: 'EHOSTUNREACH', message: 'send EHOSTUNREACH 10.0.0.9:6454' }, '10.0.0.9', 'darwin'), '10.0.0.9 cannot be reached from this computer (if it is on this network, allow Endless Cues in System Settings ▸ Privacy & Security ▸ Local Network)');
+  assert.equal(sendWhy({ code: 'ENETUNREACH' }, '10.0.0.9', 'win32'), '10.0.0.9 cannot be reached from this computer');
+  assert.equal(sendWhy({ code: 'EMSGSIZE', message: 'message too long' }, '10.0.0.9', 'darwin'), 'message too long');
 });

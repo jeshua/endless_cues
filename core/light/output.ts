@@ -41,6 +41,7 @@ import * as artnet from './artnet';
 import * as sacn from './sacn';
 import { enttecProFrame, openDmxFrame, kindOf } from './usb';
 import type { UsbKind } from './usb';
+import { sendWhy } from '../net/why';
 
 /** A universe as the output sends it (one with an address). A USB one has a kind of interface and a port instead. */
 /** `iface`: the network a universe's broadcast (Art-Net) or multicast (sACN) leaves by, as an interface's name (en0) or its address; '': the system chooses. */
@@ -287,7 +288,7 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
         if (!to.length) { fail(u, 'this computer is on no network to broadcast on'); continue; }
         if (!sock) continue;
         for (const address of to) {
-          try { sock.send(packet, port, address, (err: ErrnoError | null) => { if (err) fail(u, err.code === 'EHOSTUNREACH' || err.code === 'ENETUNREACH' ? `${address} cannot be reached from this computer` : err.message); else if (s.error) { s.error = ''; changed(); } }); }
+          try { sock.send(packet, port, address, (err: ErrnoError | null) => { if (err) fail(u, sendWhy(err, address)); else if (s.error) { s.error = ''; changed(); } }); }
           catch (err) { fail(u, (err as Error).message); }
         }
       }

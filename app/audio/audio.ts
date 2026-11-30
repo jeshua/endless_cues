@@ -1586,6 +1586,20 @@ navigator.mediaDevices.addEventListener('devicechange', devices);
 // The host hears both.
 ctx.addEventListener('error', () => { window.cueAudio.report({ type: 'ctx', state: ctx.state, error: true }); devices(); });
 ctx.addEventListener('statechange', () => window.cueAudio.report({ type: 'ctx', state: ctx.state }));
+// An output that has died and says nothing (seen on other programs' logs of a real unplug: the error comes once, or
+// not at all): the context is "running" and its clock has stopped. Looked at once a second; said after three looks in
+// a row with no time gone by (a computer waking from sleep gives one such look, not three), and said again when the
+// clock moves. Only said: the host tells the operator, and moves nothing by itself on this alone.
+if (!SILENT) {
+  let lookedAt = performance.now(), was = ctx.currentTime, still = 0, said = false;
+  setInterval(() => {
+    const now = performance.now(), t = ctx.currentTime;
+    if (ctx.state !== 'running') still = 0;
+    else if (t - was > 0.05) { still = 0; if (said) { said = false; window.cueAudio.report({ type: 'ctx', state: 'moving' }); } }
+    else if (now - lookedAt >= 900 && ++still >= 3 && !said) { said = true; window.cueAudio.report({ type: 'ctx', state: 'stalled' }); }
+    lookedAt = now; was = t;
+  }, 1000);
+}
 
 // Each output's own level (a pair's meter cannot tell its left from its right, and a sound may go to one of them):
 // read where the pair's meter is, before its master, and said only when it changes.

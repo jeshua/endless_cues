@@ -35,6 +35,7 @@ import * as raw from './raw';
 import { DEVICES } from './devices';
 import type { OscMessage } from './osc';
 import type { DeviceAlive, Destination, Patch } from '../show/types';
+import { sendWhy } from './why';
 
 /** A patch as the hub keeps it: one of the show's, or a device of its rig (`isDevice`, with how it is known to be there). */
 export type HubPatch = Patch & { isDevice?: boolean; alive?: DeviceAlive; format?: string; resend?: number };
@@ -317,7 +318,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
               if (c.state !== 'connected' || !c.sock) throw new Error(`${dests.length > 1 ? '' : `${patch!.name} is `}not connected${s.error && dests.length === 1 ? ` (${s.error})` : ''}`);
               c.sock.write(isOsc ? osc.frame(packet, d.framing) : packet);       // (text and bytes go as they are: the device's own protocol says where one ends)
             } else {
-              udpFor(d).send(packet, Number(d.port), d.host, (err: Error | null) => { if (err) { fail(`${where}${err.message}`); changed(); } });
+              udpFor(d).send(packet, Number(d.port), d.host, (err: Error | null) => { if (err) { fail(`${where}${sendWhy(err, d.host)}`); changed(); } });
             }
           } catch (err) { failed = true; fail(`${where}${(err as Error).message}`); }
         });
@@ -335,7 +336,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       try {
         if (!host || !(Number(port) > 0)) throw new Error('no address or port');
         const { packet } = raw.packetFor(text, 'osc');
-        if (!dryRun) { ensureUdp(); udp!.send(packet, Number(port), String(host), (err: Error | null) => { if (err) { entry.ok = false; entry.why = err.message; changed(); } }); }
+        if (!dryRun) { ensureUdp(); udp!.send(packet, Number(port), String(host), (err: Error | null) => { if (err) { entry.ok = false; entry.why = sendWhy(err, String(host)); changed(); } }); }
       } catch (err) { entry.ok = false; entry.why = (err as Error).message; }
       if (!quiet) note(entry);
       return entry;

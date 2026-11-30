@@ -30,6 +30,11 @@ The whole app, as it is now (what changed in each version follows).
 - **A loop with a Start and no End** went back to the top of the file on each lap. It goes back to its Start.
 - When a show opens with something this version could not read as written, the window says so.
 - **Lighting on a computer with two networks.** A universe can name the network it leaves by (Settings ▸ Integrations ▸ Light ▸ a universe ▸ Leaves by). Before, sACN went out by whichever network the system chose, which with Wi-Fi and a wired lighting network could be the wrong one. If the named network is unplugged, nothing is sent by another one, and the universe says so.
+- **An output that came back mid-song no longer interrupts it.** When a lost sound interface returns while something is playing, the show stays where it is until nothing is playing, then goes back (or choose it in Settings ▸ Audio to move at once).
+- **A sound output that stops without an error is noticed** and said in the window. Nothing is moved on that alone.
+- **A long sound's waveform no longer holds up the cue after it.** Waveforms and tempo files are read in the background; before, a long WAV was read in one go just as it started playing.
+- AIFF and CAF sounds: their playable copies are kept in the app's own folder, where the system does not clear them away under a show left running for days.
+- On a Mac, "cannot be reached" for a light universe or a network patch now says to check the Local Network permission.
 - **QLab import, checked against workspaces made in QLab 5.6.3 for the purpose:**
   - Timecode at 29.97 without drops (QLab's default for a timecode trigger) was not read at all; it is now, and a Timecode cue at a rate this app does not have says what the difference costs (3.6 s an hour).
   - QLab's "30 drop" counts a true 30 frames a second with drop-frame numbers: its start times now come across as QLab shows them.

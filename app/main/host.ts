@@ -19,7 +19,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import { CueEngine } from '../../core/engine/cue-engine';
-import { wavPeaks } from '../../core/engine/waveform';
+import { wavPeaks, wavPeaksLater } from '../../core/engine/waveform';
 import * as show from '../../core/show/show';
 import { ShowDocument } from '../../core/show/document';
 import * as cueTypes from '../../core/show/cue-types';
@@ -473,7 +473,11 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const c: Partial<EngineCue> = engine.byId.get(key) || {};
     if (!file || c.picture || !duckKeys.has(c.bus ?? '')) return undefined;
     if (speechOf.has(file)) return speechOf.get(file);
-    const p = peaksFor(file, true), secs = engine.durations.get(file) ?? 0;
+    let p = peaksFor(file, true);
+    const secs = engine.durations.get(file) ?? 0;
+    // (a voice whose waveform is still being read as it is GOne, which readVoices is there to prevent: ducking ahead of
+    // its words needs it now, so this once it is read in one go, as every waveform used to be)
+    if (p === 'pending') { const abs = playPath(file); const now = abs && /\.wav$/i.test(abs) ? wavPeaks(abs, PEAK_DETAIL) : null; if (now) { peaks.set(`${file}|${PEAK_DETAIL}`, now); p = now; } }
     if (!p || p === 'pending' || !p.rms || !(secs > 0)) return undefined;
     const spans = kinds.speechSpans(p.rms, secs);
     speechOf.set(file, spans);
@@ -530,10 +534,13 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   // The file the sound is read from: the show's own, but for AIFF and CAF (which Chromium cannot read), a WAV copy
   // of the same samples made beside the system's temporary files (core/audio/pcm-container.ts).
   const copyFails = new Map<string, string>();      // a file that could not be copied -> why (said once)
+  // (kept in this computer's settings folder, not the system's temporary one, which a system clears of files a few
+  // days old: a show computer left running would find a copy gone and make it again at the GO)
+  const copiesDir = userDir ? path.join(userDir, 'audio-copies') : path.join(os.tmpdir(), 'endless-cues-audio');
   function playPath(file: string | undefined) {
     const abs = document.resolveFile(file);
     if (!abs || copyFails.has(abs)) return abs;
-    try { return wavCopyOf(abs, path.join(os.tmpdir(), 'endless-cues-audio')); }
+    try { return wavCopyOf(abs, copiesDir); }
     catch (err) { copyFails.set(abs, (err as Error).message); log(`[audio] ${file}: ${(err as Error).message}`); return abs; }
   }
   const fileUrl = (file: string | undefined) => { const abs = playPath(file); return abs ? pathToFileURL(abs).href : ''; };
@@ -643,7 +650,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   if (overrides.dmx) lighting.hold(true);
   /** What goes out, held or let go: OSC (and the devices) and DMX, for a rehearsal or for a show from elsewhere. */
   function holdOut() { hub.hold(heldNet()); lighting.hold(!!overrides.dmx || away); }
-  engine.on('change', () => { schedulePush(); decodeAhead(); });
+  engine.on('change', () => { schedulePush(); decodeAhead(); returnWhenQuiet(); });
 
   // ── timecode and MIDI files: played out against the engine's clock (core/timecode/transport.ts) ──
   // MIDI that must leave on time is handed to the audio window stamped with when it is due, as a time both
@@ -1071,6 +1078,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // the output going away under the show (an interface unplugged): said at once, where the operator is looking
       case 'ctx':
         log(`[audio] context ${ev.error ? 'ERROR (the output failed)' : ev.state}`);
+        // (its clock has stopped though it says it is running: a dead output that gave no error. Said, and nothing moved:
+        // on this alone the show is not taken off the output the operator chose.)
+        if (ev.state === 'stalled') { state.deviceOk = false; state.deviceDetail = 'the output has stopped taking sound'; showLog.add('warning', 'The sound output has stopped taking sound.'); notice('The sound output has stopped taking sound. If nothing is heard, choose the output again in Settings ▸ Audio.', 20000); schedulePush(); break; }
+        if (ev.state === 'moving') { if (state.deviceDetail === 'the output has stopped taking sound') { state.deviceOk = true; state.deviceDetail = ''; showLog.add('show', 'The sound output is taking sound again.'); notice('The sound output is taking sound again.', 6000); schedulePush(); } break; }
         if (ev.error || ev.state === 'suspended' || ev.state === 'interrupted') {
           // the chosen device gone: the show moves to the system default (and back when it returns); already on the default: it is opened again
           const moved = !smoke && watchOutput({ type: 'failed' });
@@ -1103,20 +1114,38 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   // ── the output device, watched (core/audio/device-watch.ts decides; this carries it out and says so) ──
   let outWatch: WatchState = { wanted: null, fallback: null };
   const sinkTo = (id: string) => { if (smoke) onAudioEvent({ type: 'sink', id, ok: true, fallback: true }); else audioCmd({ op: 'sink', id, fallback: true }); };      // (a test run opens no device, ever)
+  let backTo: { id: string; label: string } | null = null;      // the chosen output, back while sound was playing: gone back to when nothing is
+  function returnWhenQuiet() {
+    if (!backTo || engine.running.size) return;
+    const to = backTo; backTo = null;
+    log(`[audio] nothing is playing: the show returns to ${to.label}`);
+    sinkTo(to.id);
+    notice(`${to.label} is back: playing on it again.`, 8000);
+  }
   function watchOutput(event: WatchEvent) {
+    if (event.type === 'chosen') backTo = null;
     const r = deviceWatch.step(outWatch, event);
     outWatch = r.state;
     const a = r.action;
     if (!a) return false;
     const name = a.label || 'The chosen output';
     if (a.do === 'fallback') {
+      backTo = null;
       log(`[audio] ${name} is gone: on the system default output until it returns`);
       sinkTo('default');
       notice(`${name} has gone: playing on this computer’s output until it is back. Restart anything that stopped.`, 15000);
     } else if (a.do === 'return') {
-      log(`[audio] ${name} is back: the show returns to it`);
-      sinkTo(a.id!);
-      notice(`${name} is back: playing on it again.`, 8000);
+      // Opening an output again is a gap in whatever is playing, and a cable that is going comes and goes: with sound
+      // playing, the move waits until nothing is (returnWhenQuiet), and the operator may make it sooner.
+      if (engine.running.size) {
+        backTo = { id: a.id!, label: name };
+        log(`[audio] ${name} is back: the show returns to it when nothing is playing`);
+        notice(`${name} is back. Playing stays on this computer’s output until nothing is playing, so the sound is not interrupted; to move now, choose it in Settings ▸ Audio.`, 15000);
+      } else {
+        log(`[audio] ${name} is back: the show returns to it`);
+        sinkTo(a.id!);
+        notice(`${name} is back: playing on it again.`, 8000);
+      }
     } else if (a.do === 'revive') { if (!smoke) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
     schedulePush();
     return true;
@@ -1136,7 +1165,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const waiting = tempoWaits.get(file) || [];
       waiting.push(resolve); tempoWaits.set(file, waiting);
       if (waiting.length > 1) return;
-      try { audioCmd({ op: 'pcm', file, bytes: fs.readFileSync(abs) }); } catch { settleTempo(file, null); return; }
+      fs.promises.readFile(abs).then((bytes) => audioCmd({ op: 'pcm', file, bytes })).catch(() => settleTempo(file, null));
       setTimeout(() => { if (tempoWaits.has(file)) { tempoWaits.delete(file); for (const done of waiting) done(null); } }, 90000);
     });
   }
@@ -1148,7 +1177,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const waiting = pcmWaits.get(file) || [];
       waiting.push(resolve); pcmWaits.set(file, waiting);
       if (waiting.length > 1) return;
-      try { audioCmd({ op: 'pcm', file, bytes: fs.readFileSync(abs) }); } catch { pcmWaits.delete(file); resolve(null); return; }
+      fs.promises.readFile(abs).then((bytes) => audioCmd({ op: 'pcm', file, bytes })).catch(() => { if (pcmWaits.get(file) === waiting) { pcmWaits.delete(file); for (const done of waiting) done(null); } });
       setTimeout(() => { if (pcmWaits.get(file) === waiting) { pcmWaits.delete(file); for (const done of waiting) done(null); } }, 90000);
     });
   }
@@ -1196,10 +1225,13 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (peaks.has(key)) return peaks.get(key);
     const abs = playPath(file);
     if (!abs || !fs.existsSync(abs) || mediaKind(file)) { peaks.set(key, null); return null; }      // (a video is not read whole to draw its sound)
-    const wav = /\.wav$/i.test(abs) ? wavPeaks(abs, bins) : null;
-    if (wav) { peaks.set(key, wav); return wav; }
-    peaks.set(key, 'pending');     // anything else: the audio window decodes it
-    try { audioCmd({ op: 'peaks', file, bins, bytes: fs.readFileSync(abs) }); } catch { peaks.set(key, null); }
+    // Neither a WAV (read here, a piece at a time) nor anything else (decoded by the audio window) is read in one go
+    // on this thread: a waveform is first wanted just as its sound starts, and the cue engine's timers run here.
+    peaks.set(key, 'pending');
+    const decode = () => fs.promises.readFile(abs).then((bytes) => { if (peaks.get(key) === 'pending') audioCmd({ op: 'peaks', file, bins, bytes }); })
+      .catch(() => { if (peaks.get(key) === 'pending') { peaks.set(key, null); schedulePush(); } });
+    if (/\.wav$/i.test(abs)) wavPeaksLater(abs, bins).then((wav) => { if (peaks.get(key) !== 'pending') return; if (wav) { peaks.set(key, wav); schedulePush(); } else decode(); });
+    else decode();
     return 'pending';
   }
 
@@ -1562,6 +1594,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         return { engine: want, when };
       }
       case 'device': {
+        backTo = null;                 // (the operator has chosen: nothing is waiting to be gone back to)
         outWatch = deviceWatch.step(outWatch, { type: 'chosen', id: c.id, label: (state.devices.find((d) => d.id === c.id) || {}).label || c.label || '' }).state;
         if (smoke) { state.device = c.id || 'default'; break; }      // (a test run opens no device: the choice is only noted)
         audioCmd({ op: 'sink', id: c.id });

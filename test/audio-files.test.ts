@@ -5,7 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { toWav, wavCopyOf } from '../core/audio/pcm-container';
-import { wavPeaks } from '../core/engine/waveform';
+import { wavPeaks, wavPeaksLater } from '../core/engine/waveform';
 import * as watch from '../core/audio/device-watch';
 
 /** 80-bit extended, for an AIFF's sample rate. */
@@ -113,4 +113,27 @@ test('a device not there when the app starts is waited for; choosing another end
   assert.equal(r.action!.do, 'return');
   r = watch.step(watch.step(chosen(), { type: 'refused' }).state, { type: 'chosen', id: 'default' });
   assert.equal(watch.step(r.state, { type: 'devices', list: [built, iface] }).action, null);
+});
+
+test('a waveform read a piece at a time is the same waveform, and the thread is given back between pieces', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ec-peaks-'));
+  const file = path.join(dir, 'long.wav');
+  // 16-bit stereo, 48 kHz, 40 s: 7.7 MB, so several pieces of a megabyte
+  const frames = 48000 * 40, data = Buffer.alloc(frames * 4);
+  for (let i = 0; i < frames; i++) { const v = Math.round(Math.sin(i / 37) * 20000 * (i / frames)); data.writeInt16LE(v, i * 4); data.writeInt16LE(-v, i * 4 + 2); }
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0, 'latin1'); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8, 'latin1'); head.write('fmt ', 12, 'latin1'); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(2, 22); head.writeUInt32LE(48000, 24); head.writeUInt32LE(48000 * 4, 28); head.writeUInt16LE(4, 32); head.writeUInt16LE(16, 34);
+  head.write('data', 36, 'latin1'); head.writeUInt32LE(data.length, 40);
+  fs.writeFileSync(file, Buffer.concat([head, data]));
+  let ticks = 0;
+  const timer = setInterval(() => { ticks++; }, 0);
+  const later = await wavPeaksLater(file, 200);
+  clearInterval(timer);
+  assert.deepEqual(later, wavPeaks(file, 200));
+  assert.ok(later!.peaks[199] > later!.peaks[10], 'it gets louder, as the file does');
+  assert.ok(ticks >= 3, `other work ran while it was read (${ticks} turns)`);
+  assert.equal(await wavPeaksLater(path.join(dir, 'none.wav'), 200), null, 'a file that is not there is null, as before');
+  fs.writeFileSync(path.join(dir, 'not.wav'), 'not a wav at all');
+  assert.equal(await wavPeaksLater(path.join(dir, 'not.wav'), 200), null);
 });
