@@ -546,6 +546,19 @@ test('the web remote: a level per bus and Load to Time, as clean host commands; 
   m.start({ port, key: 'k', control: false });
   await sleep(40);
   assert.equal(await post({ op: 'master', db: 0 }), 403, 'a view only: nothing at all');
+  // a phone left on the page when the remote is switched off: its connection is closed with the server, which would
+  // otherwise stay open, and keep its port, for as long as the phone did
+  const held = await fetch(`http://127.0.0.1:${port}/events?k=k`);
+  const reader = held.body!.getReader();
+  await reader.read();
+  m.stop();
+  const ended = await Promise.race([reader.read().then((r) => r.done, () => true), sleep(1500).then(() => 'still open')]);
+  assert.equal(ended, true, 'the open page’s connection ended when the remote stopped');
+  await assert.rejects(fetch(`http://127.0.0.1:${port}/?k=k`), 'and nothing answers on its port');
+  // …and started again at once on the same port, it serves
+  m.start({ port, key: 'k', control: true });
+  await sleep(450);
+  assert.equal(await post({ op: 'go' }), 200);
   m.stop();
 });
 

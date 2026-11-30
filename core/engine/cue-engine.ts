@@ -2589,15 +2589,22 @@ class CueEngine extends EventEmitter<EngineEvents> {
   }
 
   snapshot() {
+    // The top-level cues with something going on under them, and those with something paused: worked out once from
+    // what is running, waiting and fading (isLive and isPaused asked of every cue in turn is every cue times every
+    // sound: 30 ms a look on a show of two thousand cues with a great many sounds going).
+    const live = new Set<string>(), paused = new Set<string>();
+    for (const [k, r] of this.running) { const t = this.topOf(k); live.add(t); if (r.pausedAt != null) paused.add(t); }
+    for (const [k, w] of this.waits) { const t = this.topOf(k); live.add(t); if (w.pausedAt != null) paused.add(t); }
+    for (const [k, f] of this.fades) { live.add(this.topOf(k)); live.add(this.topOf(f.target)); }
     return {
       // (each list's own playhead, and how many of its cues have something going on: a list runs on while another is on screen)
-      lists: this.lists.map((l) => ({ name: l.name, count: l.cues.length, playhead: this.heads.get(l.name) ?? null, live: l.cues.filter((c) => this.isLive(c.id)).length })),
+      lists: this.lists.map((l) => ({ name: l.name, count: l.cues.length, playhead: this.heads.get(l.name) ?? null, live: l.cues.filter((c) => live.has(c.id)).length })),
       listName: this.listName,
       cues: this.top(),
       playhead: this.playhead,
       skipLights: this.skipLights,
-      live: this.top().filter((c) => this.isLive(c.id)).map((c) => c.id),
-      paused: this.top().filter((c) => this.isPaused(c.id)).map((c) => c.id),
+      live: this.top().filter((c) => live.has(c.id)).map((c) => c.id),
+      paused: this.top().filter((c) => paused.has(c.id)).map((c) => c.id),
       disarmed: [...this.disarmed],
       played: [...this.played].filter((id) => this.byId.has(id)),
       showStartedAt: this.showStartedAt,

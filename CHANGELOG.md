@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **The web remote lets go of its port when it is switched off.** A phone left on the page kept the server open; switched on again, the remote could not have its port back. Every connection is now closed with it.
+- A busy show's state is worked out faster (which cues have something going on was asked of every cue in turn).
 
 ## 0.3.0-alpha.10 · 2026-11-30
 - **A save that failed could look like a save.** If the show could not be written (a full disk, a drive unplugged), quitting went ahead as if it had been. Now the show stays open, says why in plain words, and keeps its changes.

@@ -625,3 +625,22 @@ test('a lap armed only after the sound had gone round the whole file: it is wher
   r.advance(3);
   assert.ok(Math.abs(at() - 15) < 0.01, `${at()}`);
 });
+
+test('the snapshot’s live and paused cues are what isLive and isPaused say of each cue', () => {
+  const s = basic();
+  const r = rig(s.doc);
+  const same = (why: string) => {
+    const snap = r.engine.snapshot(), top = r.engine.top();
+    assert.deepEqual(snap.live, top.filter((c) => r.engine.isLive(c.id)).map((c) => c.id), `live, ${why}`);
+    assert.deepEqual(snap.paused, top.filter((c) => r.engine.isPaused(c.id)).map((c) => c.id), `paused, ${why}`);
+    assert.deepEqual(snap.lists.map((l) => l.live), r.engine.lists.map((l) => l.cues.filter((c) => r.engine.isLive(c.id)).length), `each list's count, ${why}`);
+  };
+  same('nothing going');
+  r.engine.go(); same('a sound');
+  r.engine.go(); r.advance(1); same('a fade on it, filed under the Fade cue with the sound as its target');
+  r.engine.go(); same('a group: a sound, and a message in its pre-wait');
+  r.engine.pause(s.id('g')); same('the group paused');
+  r.engine.resume(); r.engine.go(); same('a Wait');
+  r.advance(30); same('later');
+  r.engine.panic(); r.advance(10); same('after a panic');
+});

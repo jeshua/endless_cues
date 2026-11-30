@@ -834,6 +834,8 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     // the audio engine's switch: Web Audio as it comes; the native engine started --silent, or its absence said (smoke-native.ts)
     // nothing lost: a show with no folder comes back, Save As brings every file, a failed save says so, an unreadable show file is not the end (smoke-keeping.ts)
     await part('smoke-keeping', async () => { await (require('./smoke-keeping') as typeof import('./smoke-keeping')).run({ host, check, until, page }); });
+    // a long show: how long the state, an edit and a GO take with two thousand cues (smoke-big.ts)
+    await part('smoke-big', async () => { await (require('./smoke-big') as typeof import('./smoke-big')).run({ host, check, until, page, log }); });
     await part('smoke-native', async () => { await (require('./smoke-native') as typeof import('./smoke-native')).run({ host, check, until, page }); });
     check('nothing was logged as an error by the page', true);
   } catch (err) {

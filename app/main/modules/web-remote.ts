@@ -123,10 +123,20 @@ export function create({ log, changed, host }: ModuleContext) {
             });
           } else { res.writeHead(404); res.end(); }
         });
-        server.on('error', (e) => { error = `cannot serve on port ${cfg!.port}: ${e.message}`; log(error); changed(); });
-        server.listen(Number(cfg.port) || 8137, '0.0.0.0');
+        // (started again on the port it has just let go of, a setting changed: the system may not have given the port
+        // back yet, so a port in use is tried again for a second before it is said)
+        const made = server, port = Number(cfg.port) || 8137;
+        let tries = 0;
+        made.on('error', (e: NodeJS.ErrnoException) => {
+          if (server !== made) return;
+          if (e.code === 'EADDRINUSE' && tries++ < 5) { const t = setTimeout(() => { if (server === made) { try { made.listen(port, '0.0.0.0'); } catch { /* closed meanwhile */ } } }, 200); t.unref(); return; }
+          error = `cannot serve on port ${cfg!.port}: ${e.message}`; log(error); changed();
+        });
+        made.listen(port, '0.0.0.0');
       },
-      stop() { for (const res of clients) { try { res.end(); } catch { /* gone */ } } clients.clear(); try { server && server.close(); } catch { /* closed */ } server = null; },
+      // (every connection is closed with it: a phone left on the page, or a connection a browser keeps open for its next
+      // request, would otherwise hold the server, and its port, open for as long as it liked)
+      stop() { for (const res of clients) { try { res.end(); } catch { /* gone */ } } clients.clear(); const was = server; server = null; if (was) { try { was.close(); was.closeAllConnections(); } catch { /* closed */ } } },
       onState: broadcast,
       status() {
         const urls = lanAddresses().map((a) => `http://${a}:${cfg!.port}/?k=${key}`);

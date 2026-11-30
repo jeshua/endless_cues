@@ -78,6 +78,7 @@ async function editing({ host, check, until, page, sleep, cue, edit }: Pick<Smok
   await page(pointer('[data-markers]', [['pointerdown', fx(1.5), 0.5], ['pointermove', fx(1.6), 0.5], ['pointermove', fx(1.7), 0.5], ['pointerup', fx(1.7), 0.5]])); edit(1);
   check('a drag on the marker strip makes a marker where it is let go', await until(() => marks().length === m0 + 1 && marks().some((m) => Math.abs(m.at - 1.7) < 0.06), 2000), marks());
   const flag = () => page(`[...document.querySelectorAll('[data-mflag]')].findIndex((el) => el.textContent.includes('Marker'))`);
+  await until(async () => Number(await flag()) >= 0, 3000);       // (the marker is in the show before its flag is drawn: a slow computer was asked to drag a flag that was not there yet)
   const fi = await flag();
   await page(pointer(`[data-mflag="${fi}"]`, [['pointerdown', fx(1.7) + 0.003, 0.5], ['pointermove', fx(1.2), 0.5], ['pointermove', fx(0.9) + 0.003, 0.5], ['pointerup', fx(0.9) + 0.003, 0.5]])); edit(1);
   check('a marker dragged along the strip moves there', await until(() => marks().some((m) => /Marker/.test(m.name) && Math.abs(m.at - 0.9) < 0.07), 2000), marks());
