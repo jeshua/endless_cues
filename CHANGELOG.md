@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+
+## 0.3.0-alpha.12 · 2026-11-30
 - **A long show is drawn faster.** Past 300 rows the cue list draws only the rows near what is on screen (the scroll bar and every row's place stay as they were; zoomed out, the whole show is drawn as before). With 2,000 cues a change is on screen in a fifth of the time it took.
 - **The native audio engine sends a cue to outputs of its own** (the inspector's Own outputs), for a sound of one or two channels. On a Mac this is the way to an interface's outputs past the first pair without changing the system's speaker configuration.
 
