@@ -11,6 +11,14 @@
  *
  * Pending edits are not lost to a crash: they are journalled beside the show
  * (show.unsaved.json) and offered back, still unsaved, the next time it opens.
+ * A show with no folder yet (new, imported, from a template) is journalled whole
+ * in the file its maker names (`journalFile`: this computer's settings folder),
+ * for as long as it has a cue in it.
+ *
+ * A show file that cannot be read (cut short by a full disk or a power cut) is
+ * never a dead end while the folder holds a saved version or a timed backup:
+ * `open` says so (ShowUnreadable, with what there is), and with `rescue` opens
+ * that in its place, the unreadable file kept beside it under another name.
  *
  * A proposal is a batch of ops shown as a diff before anyone accepts it — the
  * assistant never edits a show directly, it proposes; accepting is one
@@ -31,6 +39,7 @@ import * as show from './show';
 import { applyOps } from './ops';
 import { diffShows, describe, summary } from './diff';
 import * as versions from './versions';
+import * as backups from './backups';
 import * as showFiles from './files';
 import type { ShowDoc } from './types';
 import type { Op } from './ops';
@@ -61,7 +70,21 @@ export interface Edited { made: string[]; refs?: Record<string, string>; changed
 /** What 'change' is emitted with. */
 export interface DocChange { doc: ShowDoc; reason: string }
 
+/** What a show folder holds that could be opened in place of a show file that cannot be read. */
+export interface Rescue { from: 'version' | 'backup'; label: string; doc: ShowDoc }
+
+/** The show file is there and cannot be read. `rescue`: what the folder has to open in its place (null: nothing). */
+export class ShowUnreadable extends Error {
+  rescue: Rescue | null;
+  constructor(why: string, rescue: Rescue | null) {
+    super(`The show file cannot be read (${why}).`);
+    this.name = 'ShowUnreadable';
+    this.rescue = rescue;
+  }
+}
+
 const UNDO_MAX = 200;
+const hasCues = (doc: ShowDoc) => doc.lists.some((l) => l.cues.length > 0);
 
 class ShowDocument extends EventEmitter {
   showDir: string | null;
@@ -77,9 +100,12 @@ class ShowDocument extends EventEmitter {
   recovered: boolean;
   made: boolean;
   localOnly: boolean;
+  journalFile: string | null;
+  journalOwned: boolean;
+  rescued: string | null;
   pendingCache: { doc: ShowDoc; saved: ShowDoc; changes: Change[] } | null;
 
-  constructor({ showDir = null, doc = null }: { showDir?: string | null; doc?: unknown } = {}) {
+  constructor({ showDir = null, doc = null, journalFile = null }: { showDir?: string | null; doc?: unknown; journalFile?: string | null } = {}) {
     super();
     this.showDir = showDir;
     this.warnings = [];
@@ -94,18 +120,48 @@ class ShowDocument extends EventEmitter {
     this.recovered = false;   // opened with unsaved changes from last time
     this.made = false;        // open() made this show (its folder had none): it was made on this computer
     this.localOnly = false;   // a show from another computer, not turned on yet: a file on another computer's share is not opened (trust.ts)
+    this.journalFile = showDir ? null : journalFile;   // a show with no folder: where it is journalled (null: nowhere)
+    this.journalOwned = false;                          // that file is this show's (written by it, or read back into it)
+    this.rescued = null;      // its show file could not be read: what was opened in its place ("the version saved …")
     this.pendingCache = null;
   }
 
   static filePath(showDir: string) { return path.join(showDir, 'show.json'); }
   static journalPath(showDir: string) { return path.join(showDir, 'show.unsaved.json'); }
 
-  /** Open a show folder (made if it is not there). */
-  static open(showDir: string, { title }: { title?: string } = {}) {
+  /** The newest thing in a show folder that can be read as a show: its last saved version, else its last timed backup. */
+  static rescueFor(showDir: string): Rescue | null {
+    for (const v of versions.list(showDir).slice().reverse()) {
+      try { return { from: 'version', label: `the version saved ${v.at.slice(0, 16).replace('T', ' ')} (${v.id})`, doc: versions.read(showDir, v.id).doc }; } catch { /* that one is gone too: the one before */ }
+    }
+    for (const b of backups.list(backups.dirOf(showDir))) {
+      try { return { from: 'backup', label: `the backup taken ${b.day} ${b.time}`, doc: backups.read(backups.dirOf(showDir), b.name) }; } catch { /* the one before */ }
+    }
+    return null;
+  }
+
+  /**
+   * Open a show folder (made if it is not there). A show file that is there and cannot be read throws
+   * ShowUnreadable; with `rescue`, what the folder has in its place is opened instead and written as the show file,
+   * the unreadable one kept beside it (show.json.unreadable-<time>).
+   */
+  static open(showDir: string, { title, rescue = false }: { title?: string; rescue?: boolean } = {}) {
     const d = new ShowDocument({ showDir });
     const file = ShowDocument.filePath(showDir);
     if (fs.existsSync(file)) {
-      const r = show.normalise(JSON.parse(fs.readFileSync(file, 'utf8')));
+      let raw: unknown, why = '';
+      try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) why = 'it is not a show'; }
+      catch (err) { why = err instanceof SyntaxError ? (fs.statSync(file).size ? 'it is cut short or damaged' : 'it is empty') : (err as Error).message; }
+      if (why) {
+        const found = ShowDocument.rescueFor(showDir);
+        if (!rescue || !found) throw new ShowUnreadable(why, found);
+        fs.renameSync(file, `${file}.unreadable-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+        d.rescued = found.label;
+        // (not write(): the journal beside the show, the changes since that version, is read below and must stay)
+        versions.atomicWrite(file, show.stringify(found.doc), { durable: true });
+        raw = JSON.parse(show.stringify(found.doc));
+      }
+      const r = show.normalise(raw);
       d.doc = d.saved = r.doc; d.warnings = r.warnings;
       // unsaved changes from a session that ended without saving or discarding them
       try {
@@ -128,21 +184,39 @@ class ShowDocument extends EventEmitter {
   write() {
     if (!this.showDir) return;
     fs.mkdirSync(this.showDir, { recursive: true });
-    versions.atomicWrite(ShowDocument.filePath(this.showDir), show.stringify(this.doc));
+    versions.atomicWrite(ShowDocument.filePath(this.showDir), show.stringify(this.doc), { durable: true });
     this.saved = this.doc;
     this.journal();
   }
 
-  /** The crash journal: the working document while it differs from the saved one, nothing otherwise. */
+  /**
+   * The crash journal: the working document while it differs from the saved one, nothing otherwise. A show with no
+   * folder has nothing saved to differ from: it is journalled whole (in `journalFile`) while it has a cue in it.
+   */
   journal() {
     this.pendingCache = null;
-    if (!this.showDir) return;
-    const file = ShowDocument.journalPath(this.showDir);
+    const file = this.showDir ? ShowDocument.journalPath(this.showDir) : this.journalFile;
+    if (!file) return;
     try {
-      if (this.dirty) versions.atomicWrite(file, show.stringify(this.doc));
-      else if (fs.existsSync(file)) fs.unlinkSync(file);
+      if (this.showDir ? this.dirty : hasCues(this.doc)) {
+        if (!this.showDir) fs.mkdirSync(path.dirname(file), { recursive: true });
+        versions.atomicWrite(file, show.stringify(this.doc));
+        this.journalOwned = true;
+      } else if ((this.showDir || this.journalOwned) && fs.existsSync(file)) fs.unlinkSync(file);
     } catch { /* a journal that cannot be written must not stop an edit */ }
   }
+
+  /** A show with no folder is being left on purpose (saved somewhere, or not wanted): its journal goes, and it writes no more. */
+  dropJournal() {
+    const file = this.journalFile;
+    this.journalFile = null;
+    if (!file || !this.journalOwned) return;
+    this.journalOwned = false;
+    try { fs.unlinkSync(file); } catch { /* already gone */ }
+  }
+
+  /** Whether closing this show now would lose something: pending changes, or a show with cues that is in no folder yet. */
+  get unkept() { return this.dirty || (!this.showDir && hasCues(this.doc)); }
 
   /** Whether anything is pending. */
   get dirty() { return this.doc !== this.saved && show.stringify(this.doc) !== show.stringify(this.saved); }

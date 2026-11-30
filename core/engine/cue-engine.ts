@@ -121,7 +121,7 @@ export interface EngineList { id?: string; name: string; cues: EngineCue[] }
 export interface EngineDoc { format: string; version?: number; lists: EngineList[] }
 
 /** A stretch of a sound's file, in seconds: a section it goes round, or a hold armed on it. */
-export interface Span { start: number; end: number; count?: number; free?: boolean; bars?: number; index?: number; debug?: boolean; hold?: boolean }
+export interface Span { start: number; end: number; count?: number; free?: boolean; bars?: number; index?: number; debug?: boolean; hold?: boolean; lap?: boolean }
 
 /** A timer from the engine's clock: only ever handed back to it. */
 export type Timer = unknown;
@@ -166,7 +166,8 @@ export interface Running {
 }
 
 /** A pre-wait (or a continue's post-wait) counting down: `waits`, by cue id. */
-export interface Wait { timer: Timer; startedAt: number; total: number; pausedAt?: number | null; run?: () => void; post?: boolean }
+/** `from`: the cue whose post-wait this is (the wait is filed under the cue it will fire, and belongs to the one before). */
+export interface Wait { timer: Timer; startedAt: number; total: number; pausedAt?: number | null; run?: () => void; post?: boolean; from?: string }
 
 /** Anything else with a time of its own: a fade, a Wait cue, a script, a faded network value, timecode or a MIDI
  *  file, the app's lights: `fades`, by its own key. `done` is called when it has run its time. */
@@ -481,6 +482,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
     for (const c of this.byId.values()) if (c.file === file && c.tempo) this.gridFromTempo(c);
     for (const [id, r] of this.running) if (r.file === file && !r.tail && !this.fades.has(`tail:${id}`)) this.scheduleTail(id);
     for (const [id, r] of this.running) if (r.file === file && !r.region && !r.loopTo) this.armCounted(id);     // a play count needs the length
+    // a sound with a Start, looping, whose length was not known when it started: it goes round from its Start from now on
+    for (const [id, r] of this.running) if (r.file === file && r.loop && !r.region && !r.loopTo && !r.live) this.armVamp(id);
     for (const gid of this.playlists.keys()) this.planCrossfade(gid);
     this.changed();
   }
@@ -603,7 +606,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     const own = this.waits.get(cue.id);                        // its own wait (an onBeat / bar GO): the next comes when it lands
     const post = (Number(cue.postWait) > 0 ? Number(cue.postWait) : 0) + (own && !cue.autoFollow ? own.total : 0);
     if (cue.autoFollow) { this.following.set(cue.id, { next: next.id, post, advance }); return; }
-    this.chain(next, post, 'auto-continue', advance);
+    this.chain(next, post, 'auto-continue', advance, cue.id);
   }
 
   /** Start a cue as a trigger, a Start cue or a remote does (QLab's "start"): it fires and its sequence runs
@@ -618,8 +621,10 @@ class CueEngine extends EventEmitter<EngineEvents> {
     return true;
   }
 
-  /** Fire `next` (and whatever continues from it) after `post` s; the wait shows in Active Cues. */
-  chain(next: EngineCue, post: number, why: string, advance = true) {
+  /** Fire `next` (and whatever continues from it) after `post` s; the wait shows in Active Cues. `from`: the cue
+   *  whose post-wait it is: stopped (by the operator or a Stop cue) while it waits, the next cue does not fire; paused,
+   *  the wait is held with it. */
+  chain(next: EngineCue, post: number, why: string, advance = true, from?: string) {
     const run = () => {
       this.log(`  ↳ ${why} ${next.number || next.id} ${next.name}`);
       this.autoFiring = true;
@@ -630,7 +635,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (!(post > 0)) { run(); return; }
     this.cancelWait(next.id);
     const timer = this.clock.setTimeout(() => { this.waits.delete(next.id); run(); }, post * 1000);
-    this.waits.set(next.id, { timer, startedAt: this.clock.now(), total: post, run, post: true });
+    this.waits.set(next.id, { timer, startedAt: this.clock.now(), total: post, run, post: true, ...(from ? { from } : {}) });
   }
 
   /** Auto-follow: a cue that has finished fires the one after it. */
@@ -642,9 +647,24 @@ class CueEngine extends EventEmitter<EngineEvents> {
         if (this.isLive(id)) continue;
         this.following.delete(id);
         const next = this.byId.get(f.next);
-        if (next) this.chain(next, f.post, 'auto-follow', f.advance !== false);
+        if (next) this.chain(next, f.post, 'auto-follow', f.advance !== false, id);
       }
     } finally { this.checkingFollow = false; }
+  }
+
+  /**
+   * The host: whatever was making the sound is gone (the audio window died, the native engine stopped, the engine
+   * was changed). What was playing is not playing any more, and it did not play out: nothing that waited for one of
+   * those sounds to finish (an auto-follow, a playlist's next song, a move on its beat) happens by itself.
+   */
+  audioLost() {
+    const gone = [...this.running.keys()];
+    if (!gone.length) return;
+    for (const id of [...this.following.keys()]) if (gone.some((k) => k === id || this.isInside(k, id))) this.following.delete(id);
+    for (const gid of [...this.playlists.keys()]) if (gone.some((k) => this.isInside(k, gid))) this.endPlaylist(gid);
+    for (const id of gone) this.stopAudio(id);
+    this.log(`AUDIO LOST: ${gone.length} sound${gone.length === 1 ? '' : 's'} cut off; nothing follows from ${gone.length === 1 ? 'it' : 'them'}`);
+    this.changed();
   }
 
   /** Esc: everything out over PANIC_FADE; a second Esc soon after stops dead. */
@@ -681,7 +701,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.log(id == null ? 'PAUSE ALL' : `PAUSE ${id}`);
     const mine = (x: string) => id == null || x === id || this.isInside(x, id);
     for (const [k, w] of this.waits) {
-      if (!mine(k) || w.pausedAt != null) continue;
+      if (!(mine(k) || (w.from && mine(w.from))) || w.pausedAt != null) continue;      // (its own post-wait is held with it)
       this.clock.clearTimeout(w.timer); w.pausedAt = now;
     }
     for (const [k, f] of this.fades) {
@@ -715,7 +735,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
       if (!this.fades.has(`tail:${k}`)) this.scheduleTail(k);
     }
     for (const [k, w] of this.waits) {
-      if (!mine(k) || w.pausedAt == null) continue;
+      if (!(mine(k) || (w.from && mine(w.from))) || w.pausedAt == null) continue;
       const left = w.total - (w.pausedAt - w.startedAt);
       w.startedAt += now - w.pausedAt; w.pausedAt = null;
       const cue = this.byId.get(k);
@@ -930,13 +950,28 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.changed();
   }
 
+  /**
+   * Where a looping sound goes round: at its End, or, with a Start and no End, at the end of its file (so it goes
+   * round from its Start, never from 0:00). 0: it loops whole, from the top, which is also what a sound with a Start
+   * does until its length has been measured.
+   */
+  loopEndOf(c: Partial<EngineCue>): number {
+    const cut = Number(c.cutAt);
+    if (cut > 0) return cut;
+    const from = Number(c.from) || 0;
+    if (!c.loop || !(from > 0)) return 0;
+    const dur = this.durations.get(c.file!) || 0;
+    return dur > from + 0.2 ? dur : 0;
+  }
+
   /** An audio cue with a start (`from`), an end (`cutAt`) and `loop`: it loops there, to the sample.
    *  Needs the track decoded; if it is not, it just plays on (decoded later, setExact comes back here). */
   armVamp(id: string): void {
     const r = this.running.get(id);
     const c: Partial<EngineCue> = this.byId.get(id) || {};
     // the section a music cue left it looping (`loopTo`), or the cue's own start to end
-    const v: Span | null = (r && r.loopTo) || (c.loop && Number(c.cutAt) > 0 ? { start: Number(c.from) || 0, end: Number(c.cutAt) } : null);
+    const own = c.loop && !c.picture ? this.loopEndOf(c) : 0;      // (its own start to its end, or to its file's end)
+    const v: Span | null = (r && r.loopTo) || (own > 0 ? { start: Number(c.from) || 0, end: own, ...(Number(c.cutAt) > 0 ? {} : { lap: true }) } : null);
     if (!r || !v || r.region || !r.exact || this.held) return;
     if (this.positionOf(r) >= v.end - 0.05) {
       if (v !== r.loopTo) return;                     // the cue's own start to end, passed: it plays on
@@ -956,7 +991,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
       r.loopTo = moved;
       return this.armVamp(id);
     }
-    r.region = { start: v.start, end: v.end, index: -1, ...(Number(v.count) > 1 ? { count: v.count } : {}) };
+    r.region = { start: v.start, end: v.end, index: -1, ...(Number(v.count) > 1 ? { count: v.count } : {}), ...(v.lap ? { lap: true } : {}) };
     this.audio.setRegion && this.audio.setRegion(id, v.start, v.end);
     this.scheduleCount(id);
   }
@@ -1211,13 +1246,16 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (!cue) return;                                         // (gone from the list: nothing more of its own to schedule)
     const cut = cue && Number(cue.cutAt);
     const secs = cue && Number(cue.fadeOut);
-    // a video that loops Start–End cannot do it to the sample (it is not decoded): it is skipped back at its End
-    if (cue && cue.picture && cue.loop && cut > 0) {
+    // a video that loops Start–End cannot do it to the sample (it is not decoded): it is skipped back at its End.
+    // With a Start and no End it is skipped back just before its file ends (were the skip late, the file's own loop
+    // takes it to 0:00 and the skip brings it to its Start from there: it never stops).
+    const lap = cue && cue.picture && cue.loop ? (cut > 0 ? cut : this.loopEndOf(cue) > 0 ? this.loopEndOf(cue) - 0.15 : 0) : 0;
+    if (cue && lap > 0) {
       if (r.pausedAt != null || r.ended != null) return;
       r.tail = this.clock.setTimeout(() => {
         r.tail = null;
         if (this.running.get(id) === r) this.seek(id, Number(cue.from) || 0);
-      }, Math.max(0.05, (cut - this.positionOf(r)) / this.rateOf(r)) * 1000);      // (seconds of its file, at the rate it plays)
+      }, Math.max(0.05, (lap - this.positionOf(r)) / this.rateOf(r)) * 1000);      // (seconds of its file, at the rate it plays)
       return;
     }
     // an end time (`cutAt`): it stops there, to the sample. With a fade out too, the fade lands there instead.
@@ -1225,7 +1263,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (ends && !(secs > 0)) { this.scheduleCut(id, r, cut); return; }
     const dur = ends ? cut : this.durations.get(r.file) || 0;
     if (!(secs > 0) || r.pausedAt != null) return;
-    if (r.region) return;                                     // going round a section: letting go looks again
+    if (r.region && !r.region.lap) return;                    // going round a section: letting go looks again (its own lap from its Start is the loop itself)
     // A loop never reaches its end: it fades only at its fadeAt, counted in time played
     // (e.g. a siren heard for 30 s, then gone).
     if (r.loop && !(Number(cue.fadeAt) > 0)) return;
@@ -1590,7 +1628,10 @@ class CueEngine extends EventEmitter<EngineEvents> {
         const from = this.loadAt.get(cue.id) || (offset > 0 ? (Number(cue.from) || 0) + offset : 0) || Number(cue.from) || 0;    // `from`: starts this far into its file
         this.loadAt.delete(cue.id);
         const db = this.lim(Number(cue.gainDb) || 0);
-        const whole = !!cue.loop && !(Number(cue.cutAt) > 0);            // with an end, it loops from its start to its end (armVamp)
+        // with an end, it loops from its start to its end (armVamp). With a start and no end it loops as a whole file
+        // does, and goes round from its start: a sound by a section held from its start to its file's end (armVamp, once
+        // it is decoded), a video by being skipped back as each lap ends (scheduleTail).
+        const whole = !!cue.loop && !(Number(cue.cutAt) > 0);
         // How fast it plays: its own `rate`. Keeping its pitch (the cue's `preservePitch`) is the stretcher of a
         // streamed sound, which a decoded one does not have: such a sound is never decoded, so it has no sample-exact loops.
         const rate = clampRate(cue.rate);
@@ -2230,6 +2271,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (!cue) return;
     this.endPlaylist(id);
     this.cancelWait(id);
+    // (stopped on purpose: the cue it would have started when its post-wait ran out does not start)
+    if (soft) for (const [k, w] of [...this.waits]) if (w.post && w.from === id) { this.cancelWait(k); this.log(`  ↳ ${k} will not follow: ${id} was stopped in its post-wait`); }
     for (const k of [id, `hold:${id}`]) if (this.fades.has(k)) { this.clock.clearTimeout(this.fades.get(k)!.timer); this.fades.delete(k); }
     // (`soft`: a Stop cue or the operator's stop; a sound on a bus that fades its stops goes out over that time: sound-kinds.ts)
     if (cue.type === 'audio' || cue.type === 'mic' || cue.type === 'picture') { if (!(soft && this.softStop(id))) this.stopAudio(id); }

@@ -27,10 +27,22 @@ export interface VersionEntry { id: string; at: string; note: string; author: st
 const dirOf = (showDir: string) => path.join(showDir, 'versions');
 const indexPath = (showDir: string) => path.join(dirOf(showDir), 'index.json');
 
-function atomicWrite(file: string, text: string) {
+/**
+ * A file written whole or not at all: beside itself under another name, then renamed over the old one.
+ * `durable` (the show file, a version): the bytes are asked onto the disk before the rename, so a power cut just
+ * after a save leaves the old file or the new one, never an empty one. (The journal, written at every edit, is not:
+ * the wait would be felt, and the saved show is still there under it.)
+ */
+function atomicWrite(file: string, text: string, { durable = false }: { durable?: boolean } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
+  try {
+    if (durable) { const fd = fs.openSync(tmp, 'w'); try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
+    else fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch { /* never made */ }
+    throw err;
+  }
 }
 
 function list(showDir: string): VersionEntry[] {
@@ -50,10 +62,10 @@ function save(showDir: string, doc: ShowDoc, { note = '', author = 'you', now = 
   const last = all[all.length - 1];
   if (last && last.hash === hash) return { ...last, same: true };
   const blob = path.join(dirOf(showDir), `${hash}.json`);
-  if (!fs.existsSync(blob)) atomicWrite(blob, show.stringify(doc));
+  if (!fs.existsSync(blob)) atomicWrite(blob, show.stringify(doc), { durable: true });
   const entry: VersionEntry = { id: `v${all.length + 1}`, at: new Date(now).toISOString(), note: String(note || '').slice(0, 300), author, hash, cues: countCues(doc) };
   all.push(entry);
-  atomicWrite(indexPath(showDir), JSON.stringify(all, null, 2) + '\n');
+  atomicWrite(indexPath(showDir), JSON.stringify(all, null, 2) + '\n', { durable: true });
   return entry;
 }
 

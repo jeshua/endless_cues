@@ -452,3 +452,119 @@ test('fade and stop others on any cue: a sound takes out what was playing; a Fad
   assert.deepEqual([...r.engine.running.keys()], [s.id('c')]);
   assert.equal(r.engine.running.get(s.id('c'))!.db, -10);
 });
+
+// ── nothing fires by itself that the operator did not mean ────────────────────
+
+test('a cue stopped in its post-wait does not start the next one; left alone, it does', () => {
+  const made = () => build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'a.wav', continue: 'auto-continue', postWait: 10 } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'audio', number: '2', file: 'b.wav' } },
+    { op: 'cue.add', ref: 'x', cue: { type: 'stop', number: '9', target: '@a' } },
+  ]);
+  // left alone
+  let s = made(), r = rig(s.doc);
+  r.engine.go(); r.advance(11);
+  assert.ok(r.audio.playing.has(s.id('b')), '2 comes in when the post-wait runs out');
+  // the operator's stop (Active Cues)
+  s = made(); r = rig(s.doc);
+  r.engine.go(); r.advance(4);
+  r.engine.stopCue(s.id('a'));
+  r.advance(20);
+  assert.ok(!r.audio.playing.has(s.id('b')), 'stopped on purpose: 2 does not come in by itself');
+  assert.equal(r.engine.active().length, 0, 'and nothing is left waiting in Active Cues');
+  assert.ok(r.logs.some((l) => /will not follow/.test(l)), 'the log says why');
+  // a Stop cue aimed at it
+  s = made(); r = rig(s.doc);
+  r.engine.go(); r.advance(4);
+  r.engine.start(s.id('x'));
+  r.advance(20);
+  assert.ok(!r.audio.playing.has(s.id('b')));
+  // and 2 is still a cue of its own
+  r.engine.start(s.id('b'));
+  assert.ok(r.audio.playing.has(s.id('b')));
+});
+
+test('a cue paused in its post-wait holds the wait with it', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'a.wav', continue: 'auto-continue', postWait: 10 } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'audio', number: '2', file: 'b.wav' } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.go(); r.advance(4);
+  r.engine.pause(s.id('a'));
+  r.advance(30);
+  assert.ok(!r.audio.playing.has(s.id('b')), 'held: half a minute paused is not ten seconds waited');
+  r.engine.resume(s.id('a'));
+  r.advance(5.9);
+  assert.ok(!r.audio.playing.has(s.id('b')));
+  r.advance(0.2);
+  assert.ok(r.audio.playing.has(s.id('b')), 'the six seconds that were left');
+});
+
+test('sound that is lost is not sound that finished: no auto-follow, no next song, and the next GO works', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'a.wav', continue: 'auto-follow' } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'audio', number: '2', file: 'b.wav' } },
+    { op: 'cue.add', ref: 'pl', cue: { type: 'group', number: '3', mode: 'playlist', children: [{ type: 'audio', ref: 'p1', file: 'p1.wav' }, { type: 'audio', ref: 'p2', file: 'p2.wav' }] } },
+    { op: 'cue.add', ref: 'w', cue: { type: 'wait', number: '4', duration: 5, continue: 'auto-follow' } },
+    { op: 'cue.add', ref: 'c', cue: { type: 'audio', number: '5', file: 'c.wav' } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.go();                                   // 1, with 2 to follow it
+  r.engine.start(s.id('pl'));                      // a playlist on its first song
+  r.engine.start(s.id('w'));                       // a Wait with 5 to follow: nothing to do with the sound
+  assert.ok(r.audio.playing.has(s.id('a')) && r.audio.playing.has(s.id('p1')));
+  const before = r.audio.calls.filter((c) => c[0] === 'play').length;
+  r.engine.audioLost();                            // the audio window died
+  r.advance(1);
+  assert.equal(r.audio.calls.filter((c) => c[0] === 'play').length, before, 'nothing started by itself: not 2, not the second song');
+  assert.ok(!r.engine.running.size, 'nothing is shown as playing');
+  assert.ok(r.logs.some((l) => /AUDIO LOST: 2 sounds cut off/.test(l)));
+  r.advance(5);
+  assert.ok(r.audio.playing.has(s.id('c')), 'what did not wait for a sound goes on: the Wait ran out and 5 followed');
+  r.engine.jumpTo('2'); r.engine.go();
+  assert.ok(r.audio.playing.has(s.id('b')), 'and the next GO plays');
+  r.engine.audioLost(); r.engine.audioLost();      // with nothing more to lose, nothing happens
+});
+
+test('a loop with a Start and no End goes round from its Start, not from the top of its file', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'bed.wav', loop: true, from: 12 } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'audio', number: '2', file: 'top.wav', loop: true } },
+    { op: 'cue.add', ref: 'c', cue: { type: 'audio', number: '3', file: 'late.wav', loop: true, from: 5 } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.setDuration('bed.wav', 60); r.engine.setDuration('top.wav', 60);
+  r.engine.go(); r.engine.setExact(s.id('a'), true);
+  r.engine.go(); r.engine.setExact(s.id('b'), true);
+  const regions = () => r.audio.calls.filter((c) => c[0] === 'setRegion').map((c) => c.slice(1));
+  assert.deepEqual(regions(), [[s.id('a'), 12, 60]], 'from its Start to the end of its file, to the sample; a loop with no Start is left to loop whole');
+  assert.equal(r.audio.calls.find((c) => c[0] === 'play' && c[1] === s.id('a'))![2].loop, true, 'still a loop to the audio side, so a sound not decoded yet goes round all the same');
+  r.advance(50);                                    // 12 + 50 = 62: two seconds into its second lap
+  const at = (id: string) => (r.engine.active().find((x) => x.id === id) as SoundLine).elapsed;
+  assert.ok(Math.abs(at(s.id('a')) - 14) < 0.01, `the second lap began at 12, so it is at 14 (${at(s.id('a'))})`);
+  assert.ok(Math.abs(at(s.id('b')) - 50) < 0.01, 'the whole-file loop is where it was');
+  r.advance(58);                                    // 108 s in: two laps of 48 s, and twelve seconds of the third
+  assert.ok(Math.abs(at(s.id('a')) - 24) < 0.01, `and the third lap too (${at(s.id('a'))})`);
+  // a length measured only after the sound has started: from its Start from then on
+  r.engine.go(); r.engine.setExact(s.id('c'), true);
+  assert.equal(regions().length, 1, 'length not known: nothing to go round yet');
+  r.engine.setDuration('late.wav', 30);
+  assert.deepEqual(regions()[1], [s.id('c'), 5, 30]);
+});
+
+test('a video looping from a Start is skipped back to it as each lap ends', () => {
+  const s = build([{ op: 'cue.add', ref: 'v', cue: { type: 'video', number: '1', file: 'clip.mp4', loop: true, from: 4 } }]);
+  const stage: unknown[][] = [];
+  const r = rig(s.doc, { video: { seek: (...a: unknown[]) => { stage.push(['seek', ...a]); } } });
+  r.engine.setDuration('clip.mp4', 20);
+  r.engine.go();
+  r.advance(15.5);
+  assert.equal(r.audio.calls.filter((c) => c[0] === 'seek').length, 0, 'not yet');
+  r.advance(0.5);                                   // 4 + 15.85 = the file's end less 0.15 s
+  assert.deepEqual(r.audio.calls.filter((c) => c[0] === 'seek').map((c) => c.slice(1)), [[s.id('v'), 4]]);
+  assert.ok(stage.some((a) => a[0] === 'seek' && a[2] === 4), 'its picture with it');
+  r.advance(16);
+  assert.equal(r.audio.calls.filter((c) => c[0] === 'seek').length, 2, 'and again at the end of the next lap');
+  assert.ok(r.engine.running.has(s.id('v')), 'it never stops');
+});

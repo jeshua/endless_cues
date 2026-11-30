@@ -137,3 +137,153 @@ test('an output held back sends nothing and says so in the monitor', () => {
   assert.deepEqual(hub.monitor().filter((x) => x.dir === 'out').map((x) => [x.text, x.ok]), [['/cue/1/fire', true], ['/cue/2/fire', false], ['/cue/3/fire', true]]);
   hub.close();
 });
+
+// ── what a crash, a full disk or a power cut must not take ────────────────────
+
+test('a show with no folder is journalled whole while it has a cue, and the journal goes when it is left on purpose', () => {
+  const file = path.join(tmp('untitled'), 'settings', 'untitled.unsaved.json');
+  const d = new ShowDocument({ journalFile: file });
+  d.journal();
+  assert.equal(fs.existsSync(file), false, 'an empty new show is not worth a file');
+  assert.equal(d.unkept, false);
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '1', name: 'Places' } }]);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).lists[0].cues[0].name, 'Places', 'the whole show, as it is now');
+  assert.equal(d.unkept, true, 'a show with a cue and no folder would be lost by closing it');
+  d.edit([{ op: 'cue.set', id: '#1', props: { name: 'Beginners' } }]);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).lists[0].cues[0].name, 'Beginners');
+  // read back after a crash: the same show
+  const back = new ShowDocument({ doc: JSON.parse(fs.readFileSync(file, 'utf8')), journalFile: file });
+  assert.equal(show.stringify(back.doc), show.stringify(d.doc));
+  assert.equal(back.unkept, true, 'not dirty (nothing was changed since), and still in no folder');
+  d.dropJournal();
+  assert.equal(fs.existsSync(file), false);
+  d.edit([{ op: 'cue.set', id: '#1', props: { name: 'Again' } }]);
+  assert.equal(fs.existsSync(file), false, 'left on purpose: it writes no more');
+});
+
+test('an imported show is journalled from the start, and a show somebody else left in that file is never deleted by an empty one', () => {
+  const file = path.join(tmp('untitled2'), 'untitled.unsaved.json');
+  const imported = new ShowDocument({ doc: sample(), journalFile: file });
+  imported.journal();
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).lists[0].cues.length, 2);
+  // the next start of the app: a new, empty show does not own that file
+  const empty = new ShowDocument({ journalFile: file });
+  empty.journal(); empty.dropJournal();
+  assert.equal(fs.existsSync(file), true, 'still there to be offered back');
+});
+
+test('a show in a folder: unkept is its pending changes, and its journal is beside it as before', () => {
+  const dir = path.join(tmp('kept'), 'A.ecshow');
+  const d = ShowDocument.open(dir);
+  assert.equal(d.unkept, false);
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '1' } }]);
+  assert.equal(d.unkept, true);
+  assert.ok(fs.existsSync(path.join(dir, 'show.unsaved.json')));
+  d.save();
+  assert.equal(d.unkept, false);
+  assert.equal(fs.existsSync(path.join(dir, 'show.unsaved.json')), false);
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.endsWith('.tmp')), [], 'no half-written file is left behind');
+});
+
+test('a save that cannot be written throws, leaves the old show file whole and the changes still pending', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const dir = path.join(tmp('full'), 'A.ecshow');
+  const d = ShowDocument.open(dir);
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '1', name: 'One' } }]);
+  d.save();
+  const before = fs.readFileSync(path.join(dir, 'show.json'), 'utf8');
+  d.edit([{ op: 'cue.set', id: '#1', props: { name: 'Two' } }]);
+  fs.chmodSync(dir, 0o555);                                  // (a folder nothing can be written into: a drive gone read-only)
+  try {
+    assert.throws(() => d.save());
+    assert.equal(d.dirty, true, 'still pending: nothing claims to be saved');
+    assert.equal(fs.readFileSync(path.join(dir, 'show.json'), 'utf8'), before);
+  } finally { fs.chmodSync(dir, 0o755); }
+  d.save();
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'show.json'), 'utf8')).lists[0].cues[0].name, 'Two');
+});
+
+test('a show file that cannot be read is not a dead end: its last version opens in its place, and the changes since come back', () => {
+  const dir = path.join(tmp('broken'), 'A.ecshow');
+  const d = ShowDocument.open(dir);
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '1', name: 'Saved' } }]);
+  d.save();
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '2', name: 'Pending' } }]);       // journalled, not saved
+  const file = path.join(dir, 'show.json');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').slice(0, 40));                   // cut short, as a full disk leaves it
+  let err: unknown;
+  try { ShowDocument.open(dir); } catch (e) { err = e; }
+  assert.equal((err as Error).name, 'ShowUnreadable');
+  assert.match((err as Error).message, /cut short or damaged/);
+  assert.match((err as { rescue: { label: string } }).rescue.label, /^the version saved .* \(v1\)$/);
+  assert.equal(fs.readFileSync(file, 'utf8').length, 40, 'nothing is touched until somebody says so');
+  const back = ShowDocument.open(dir, { rescue: true });
+  assert.match(back.rescued!, /^the version saved/);
+  assert.deepEqual(back.doc.lists[0].cues.map((c) => c.name), ['Saved', 'Pending']);
+  assert.equal(back.recovered, true, 'the changes since that version are back, still unsaved');
+  assert.deepEqual(back.saved.lists[0].cues.map((c) => c.name), ['Saved']);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).lists[0].cues.length, 1, 'the show file is a show again');
+  const kept = fs.readdirSync(dir).filter((n) => n.startsWith('show.json.unreadable-'));
+  assert.equal(kept.length, 1);
+  assert.equal(fs.readFileSync(path.join(dir, kept[0]), 'utf8').length, 40, 'the unreadable file is kept, not written over');
+});
+
+test('an unreadable show file with no version opens its newest backup; with neither, it says there is nothing', () => {
+  const dir = path.join(tmp('broken2'), 'B.ecshow');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'show.json'), '');
+  assert.throws(() => ShowDocument.open(dir), (e: Error & { rescue: unknown }) => e.name === 'ShowUnreadable' && e.rescue === null && /it is empty/.test(e.message));
+  assert.throws(() => ShowDocument.open(dir, { rescue: true }), /cannot be read/, 'nothing to open in its place: still an error, and the file untouched');
+  assert.equal(fs.readFileSync(path.join(dir, 'show.json'), 'utf8'), '');
+  backups.write(backups.dirOf(dir), sample(), { now: new Date(2026, 2, 14, 19, 5, 9).getTime() });
+  const back = ShowDocument.open(dir, { rescue: true });
+  assert.equal(back.rescued, 'the backup taken 2026-03-14 19:05:09');
+  assert.equal(back.doc.lists[0].cues.length, 2);
+});
+
+// ── Save As: the copy taken to the venue has every file ───────────────────────
+
+import { collect, collectedText } from '../core/show/collect';
+
+test('Save As brings every file along: a folder of sounds keeps its shape, files from elsewhere come into media/, MIDI files too', () => {
+  const root = tmp('collect'), from = path.join(root, 'My sounds'), to = path.join(root, 'Tour.ecshow'), else_ = path.join(root, 'elsewhere');
+  for (const [f, text] of Object.entries({ [path.join(from, 'rain.wav')]: 'rain', [path.join(from, 'act1', 'storm.wav')]: 'storm', [path.join(from, 'media', 'bell.wav')]: 'bell',
+    [path.join(from, 'song.mid')]: 'midi', [path.join(else_, 'voice.wav')]: 'voice', [path.join(else_, 'other', 'voice.wav')]: 'another voice', [path.join(else_, 'clip.mp4')]: 'clip' })) {
+    fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text);
+  }
+  const doc = build([
+    { op: 'cue.add', cue: { type: 'audio', number: '1', file: 'rain.wav' } },
+    { op: 'cue.add', cue: { type: 'audio', number: '2', file: 'act1/storm.wav' } },
+    { op: 'cue.add', cue: { type: 'audio', number: '3', file: 'media/bell.wav' } },
+    { op: 'cue.add', cue: { type: 'midifile', number: '4', file: 'song.mid' } },
+    { op: 'cue.add', cue: { type: 'audio', number: '5', file: path.join(else_, 'voice.wav') } },
+    { op: 'cue.add', cue: { type: 'audio', number: '6', file: path.join(else_, 'other', 'voice.wav') } },
+    { op: 'cue.add', cue: { type: 'audio', number: '7', file: path.join(else_, 'voice.wav') } },
+    { op: 'cue.add', cue: { type: 'video', number: '8', file: path.join(else_, 'clip.mp4') } },
+    { op: 'cue.add', cue: { type: 'audio', number: '9', file: 'gone.wav' } },
+    { op: 'cue.add', cue: { type: 'audio', number: '10', file: path.join(else_, 'lost.wav') } },
+    { op: 'cue.add', cue: { type: 'audio', number: '11', file: '//server/share/far.wav' } },
+  ]).doc;
+  const r = collect(doc, { from, to, skip: (f) => f.startsWith('//') });
+  const read = (f: string) => fs.readFileSync(path.join(to, f), 'utf8');
+  assert.deepEqual([read('rain.wav'), read('act1/storm.wav'), read('media/bell.wav'), read('song.mid')], ['rain', 'storm', 'bell', 'midi'], 'what was inside the folder is in the same place');
+  assert.deepEqual([read('media/voice.wav'), read('media/voice-2.wav'), read('media/clip.mp4')], ['voice', 'another voice', 'clip'], 'two files of one name are both kept');
+  const after = applyOps(doc, r.ops).doc.lists[0].cues.map((c) => c.file);
+  assert.deepEqual(after.slice(0, 8), ['rain.wav', 'act1/storm.wav', 'media/bell.wav', 'song.mid', 'media/voice.wav', 'media/voice-2.wav', 'media/voice.wav', 'media/clip.mp4']);
+  assert.deepEqual(after.slice(8), ['gone.wav', path.join(else_, 'lost.wav'), '//server/share/far.wav'], 'a missing file and a skipped one are left as they were');
+  assert.deepEqual(r.missing, ['gone.wav', path.join(else_, 'lost.wav')]);
+  assert.equal(r.copied, 7);
+  assert.equal(collectedText(r), '7 files, 1 MB, copied into the show folder. The originals are untouched. 2 files could not be found and did not come along: gone.wav, lost.wav.');
+  assert.equal(fs.readFileSync(path.join(else_, 'voice.wav'), 'utf8'), 'voice', 'the originals are untouched');
+  // again, onto what is already there: nothing is copied twice, and the answer is the same
+  const again = collect(applyOps(doc, r.ops).doc, { from: to, to, skip: (f) => f.startsWith('//') });
+  assert.deepEqual([again.copied, again.ops.length, again.missing], [0, 0, ['gone.wav', path.join(else_, 'lost.wav')]]);
+});
+
+test('Save As from a show with no folder: sounds named by where they are come into media/, and nothing to say is nothing said', () => {
+  const root = tmp('collect2'), to = path.join(root, 'New.ecshow');
+  fs.writeFileSync(path.join(root, 'a.wav'), 'a');
+  const doc = build([{ op: 'cue.add', cue: { type: 'audio', number: '1', file: path.join(root, 'a.wav') } }, { op: 'cue.add', cue: { type: 'memo', number: '2' } }]).doc;
+  const r = collect(doc, { from: null, to });
+  assert.deepEqual(r.ops, [{ op: 'cue.set', id: doc.lists[0].cues[0].id, props: { file: 'media/a.wav' } }]);
+  assert.equal(collectedText({ ops: [], copied: 0, bytes: 0, missing: [] }), '');
+});

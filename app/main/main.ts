@@ -368,7 +368,26 @@ function openOwnWindow(kind: 'inspector' | 'list', { list = '', name = '' } = {}
 const SHOWS_DIR = () => path.join(app.getPath('documents'), 'Endless Cues');
 function openShow(dir: string): HostResult {
   try { host.open(dir); return { ok: true }; }
-  catch (err) { log(`[show] could not open ${dir}: ${(err as Error).stack || err}`); dialog.showErrorBox('Could not open the show', `${dir}\n\n${(err as Error).message}`); return { error: (err as Error).message }; }
+  catch (first) {
+    let err = first as Error;
+    // a show file cut short by a full disk or a power cut: the folder's last saved version (or backup) is offered in its place
+    const rescue = err.name === 'ShowUnreadable' ? (err as ShowUnreadable).rescue : null;
+    if (rescue && !TEST) {
+      const o: Electron.MessageBoxSyncOptions = { type: 'warning', buttons: ['Open It', 'Cancel'], defaultId: 0, cancelId: 1, message: 'The show file cannot be read.',
+        detail: `${dir}\n\n${err.message} The folder has ${rescue.label}. Open that in its place?\n\nThe unreadable file is kept beside it, and unsaved changes made since come back as well.` };
+      if ((win && !win.isDestroyed() ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o)) !== 0) return { canceled: true };
+      try { host.open(dir, false, { rescue: true }); return { ok: true }; } catch (again) { err = again as Error; }
+    }
+    log(`[show] could not open ${dir}: ${err.stack || err}`);
+    dialog.showErrorBox('Could not open the show', `${dir}\n\n${err.message}${err.name === 'ShowUnreadable' && !rescue ? ' The folder has no saved version or backup to open in its place.' : ''}`);
+    return { error: err.message };
+  }
+}
+/** Another show in this one's place (New, Open, Import, a template, a show dropped on the app): only once the person
+ *  has said what becomes of what is not kept, and that what is playing may stop. */
+async function replaceWith(open: () => HostResult | Promise<HostResult>): Promise<HostResult> {
+  if (!(await leave())) return { canceled: true };
+  return open();
 }
 async function pickShow(): Promise<HostResult> {
   // a show is a package on a Mac (chosen like a file) and a folder everywhere else, or when it is not named .ecshow:
@@ -376,7 +395,7 @@ async function pickShow(): Promise<HostResult> {
   const r = await dialog.showOpenDialog(win!, { title: 'Open a show', defaultPath: SHOWS_DIR(), properties: ['openFile', 'openDirectory'], message: 'Choose a show (….ecshow)' });
   if (r.canceled || !r.filePaths[0]) return { canceled: true };
   const p = showFolderFrom(r.filePaths[0]);
-  return 'error' in p ? { error: p.error } : openShow(p.dir);
+  return 'error' in p ? { error: p.error } : replaceWith(() => openShow(p.dir));
 }
 async function saveShowAs(): Promise<HostResult> {
   fs.mkdirSync(SHOWS_DIR(), { recursive: true });
@@ -408,7 +427,8 @@ async function startInFolder(dir?: string): Promise<HostResult> {
     dir = r.filePaths[0];
   }
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return { error: 'That is not a folder.' };
-  const r = openShow(dir);
+  const folder = dir;
+  const r = await replaceWith(() => openShow(folder));
   // a folder with no cues yet: the assistant's drawer says what is in it and offers the first step (it does nothing until pressed)
   if (r.ok && win && !win.isDestroyed() && host.document.doc.lists.every((l) => !l.cues.length)) win.webContents.send('ec-menu', 'assistant-open');
   return r;
@@ -416,7 +436,7 @@ async function startInFolder(dir?: string): Promise<HostResult> {
 function openDemo() {
   const dir = path.join(app.getPath('userData'), 'Demo.ecshow');
   if (!fs.existsSync(path.join(dir, 'show.json'))) makeDemo(dir);
-  return openShow(dir);
+  return replaceWith(() => openShow(dir));
 }
 /** A QLab 5 workspace, read from its file and opened as a new, unsaved show. */
 function importQlabFile(file: string) {
@@ -430,7 +450,7 @@ function importQlabFile(file: string) {
 async function pickQlab() {
   const r = await dialog.showOpenDialog(win!, { title: 'Import a QLab workspace', properties: ['openFile'], filters: [{ name: 'QLab 4 or 5 workspace', extensions: ['qlab5', 'qlab5backup', 'qlab4', 'qlab4backup'] }] });
   if (r.canceled || !r.filePaths[0]) return { canceled: true };
-  return importQlabFile(r.filePaths[0]);
+  return replaceWith(() => importQlabFile(r.filePaths[0]));
 }
 async function importSounds(c: ImportPlace = {}) {
   const r = await dialog.showOpenDialog(win!, { title: 'Add sounds', properties: ['openFile', 'multiSelections', 'treatPackageAsDirectory'], filters: [{ name: 'Sound', extensions: SOUND_EXT }] });
@@ -440,6 +460,7 @@ async function importSounds(c: ImportPlace = {}) {
 
 // ── templates, settings files, the playback log ─────────────────────────
 import * as templates from '../../core/show/show-templates';
+import type { ShowUnreadable } from '../../core/show/document';
 const TEMPLATES_DIR = () => path.join(app.getPath('userData'), 'templates');
 const writeText = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
 /** Where to write: the path given (a test run, which has no dialogs), or the one the person chooses. */
@@ -469,6 +490,7 @@ async function saveTemplate(given?: string) {
 async function newFromTemplate(given?: string) {
   const file = await openFrom(given, { title: 'New show from a template', defaultPath: TEMPLATES_DIR(), filters: [{ name: 'Endless Cues template', extensions: ['ectemplate'] }] });
   if (!file) return { canceled: true };
+  if (!(await leave())) return { canceled: true };
   try { host.openTemplate(templates.showFrom(templates.read(file))); return { ok: true }; }
   catch (err) { if (!TEST) dialog.showErrorBox('Could not open the template', `${file}\n\n${(err as Error).message}`); return { error: (err as Error).message }; }
 }
@@ -520,9 +542,9 @@ function buildMenu() {
       { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' },
     ] }] satisfies Item[] : []),
     { label: 'File', submenu: [
-      { label: 'New Show', accelerator: KEY('newShow'), click: () => host.openUntitled() },
+      { label: 'New Show', accelerator: KEY('newShow'), click: () => { replaceWith(() => { host.openUntitled(); return { ok: true }; }); } },
       { label: 'Open…', accelerator: KEY('open'), click: () => pickShow().then((r) => r && r.error && dialog.showErrorBox('Open', r.error)) },
-      { label: 'Open Recent', submenu: recent.length ? recent.map((p) => ({ label: path.basename(p), click: () => openShow(p) })) : [{ label: 'None', enabled: false }] },
+      { label: 'Open Recent', submenu: recent.length ? recent.map((p) => ({ label: path.basename(p), click: () => { replaceWith(() => openShow(p)); } })) : [{ label: 'None', enabled: false }] },
       { label: 'Open the Demo Show', click: openDemo },
       { label: 'New Show from Template', submenu: [...kept.map((t) => ({ label: t.name, click: () => newFromTemplate(t.file) })), ...(kept.length ? [{ type: 'separator' }] satisfies Item[] : []), { label: 'Choose a Template File…', click: () => newFromTemplate() }] },
       { label: 'Import a QLab Workspace…', click: () => pickQlab() },
@@ -647,10 +669,10 @@ app.whenReady().then(async () => {
     if (c && /^update-/.test(String(c.op))) return updates!.handle(c as UpdateCommand);
     switch (c?.op) {
       case 'open': return pickShow();
-      case 'open-path': return openShow(c.path);
-      case 'new': host.openUntitled(); return { ok: true };
+      case 'open-path': return replaceWith(() => openShow(c.path));
+      case 'new': return replaceWith(() => { host.openUntitled(); return { ok: true }; });
       case 'demo': return openDemo();
-      case 'import-qlab': return c.path ? importQlabFile(c.path) : pickQlab();
+      case 'import-qlab': { const file = c.path; return file ? replaceWith(() => importQlabFile(file)) : pickQlab(); }
       case 'start-in-folder': return startInFolder(c.path ? String(c.path) : '');
       case 'relink': return findMissing();
       case 'save-as': return saveShowAs();
@@ -746,11 +768,15 @@ app.whenReady().then(async () => {
   const named = showArg(process.argv.slice(1));
   const qlab = named && /\.qlab[45](backup)?$/i.test(named) ? named : null;
   const arg = named && !qlab ? (/show\.json$/i.test(named) ? path.dirname(named) : named.replace(/[\\/]+$/, '')) : null;
+  // (a show with no folder when the app last stopped: back as it was, unless this start was asked for another show,
+  // when it is put with the backups of unsaved shows)
+  if (!SMOKE && (arg || qlab || openWhenReady)) host.shelveUntitled();
   if (SMOKE) { /* smoke.ts opens its own show */ }
   else if (arg) openShow(arg);
   else if (qlab) importQlabFile(qlab);
   else if (openWhenReady && /\.qlab[45](backup)?$/i.test(openWhenReady)) importQlabFile(openWhenReady);
   else if (openWhenReady) openShow(openWhenReady);
+  else if (host.recoverUntitled()) { /* said by the host */ }
   else if (config.lastShow && fs.existsSync(path.join(config.lastShow, 'show.json'))) openShow(config.lastShow);
   buildMenu();
   createWindow();
@@ -765,19 +791,29 @@ app.whenReady().then(async () => {
 let quitDecided = false;
 /** The unsaved-changes question, as quitting asks it: resolves true when the app may go (saved, not saved, or nothing to save). */
 async function askToSave() {
-  if (TEST || !host || !host.isDirty()) return true;
+  if (TEST || !host || !host.isUnkept()) return true;
   const untitled = !host.document.showDir;
   const n = host.document.unsaved().length;
   const r = dialog.showMessageBoxSync(win!, { type: 'warning', buttons: [untitled ? 'Save…' : 'Save', 'Don’t Save', 'Cancel'], defaultId: 0, cancelId: 2,
-    message: `Save the ${n} unsaved change${n === 1 ? '' : 's'} to “${host.document.doc.title}”?`, detail: untitled ? 'This show is not in a folder yet.' : 'Changes are kept only when you save.' });
+    message: n ? `Save the ${n} unsaved change${n === 1 ? '' : 's'} to “${host.document.doc.title}”?` : `Save “${host.document.doc.title}”?`, detail: untitled ? 'This show is not in a folder yet.' : 'Changes are kept only when you save.' });
   if (r === 2) return false;
-  if (r === 1) { host.document.revert(); return true; }
-  if (untitled) { const x = await saveShowAs(); return !!(x && x.ok); }
-  host.cmd({ op: 'save' });
+  // (not wanted: a show with no folder is not offered back the next time the app starts)
+  if (r === 1) { host.document.revert(); if (untitled) host.document.dropJournal(); return true; }
+  if (untitled) { const x = await saveShowAs(); if (x && x.error) dialog.showErrorBox('The show was not saved', x.error); return !!(x && x.ok); }
+  // a save that failed (a full disk, a drive that has gone) is never taken for a save: the show stays open, and says why
+  const x = host.cmd({ op: 'save' });
+  if (x && x.error) { log(`[show] the save failed: ${x.error}`); dialog.showErrorBox('The show was not saved', `${x.error}\n\nNothing has been lost: the show is still open with its changes. Save As puts it somewhere else.`); return false; }
   return true;
 }
+/** Before another show takes this one's place: a word if cues are running (they stop), then the question quitting asks. */
+async function leave() {
+  if (TEST || !host) return true;
+  if (host.isSounding() && dialog.showMessageBoxSync(win!, { type: 'warning', buttons: ['Stop and Continue', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: 'Cues are running.', detail: 'Opening another show stops everything that is playing.' }) !== 0) return false;
+  return askToSave();
+}
 app.on('before-quit', (e) => {
-  if (TEST || !host || quitDecided || !host.isDirty() || (host.isSounding() && Date.now() - quitAskedAt >= 3000)) return;
+  if (TEST || !host || quitDecided || !host.isUnkept() || (host.isSounding() && Date.now() - quitAskedAt >= 3000)) return;
   e.preventDefault();
   askToSave().then((ok) => { if (ok) { quitDecided = true; app.quit(); } });
 });
@@ -802,7 +838,7 @@ function openFromDesktop(p: string) {
   if (!qlab && !fs.existsSync(path.join(dir, 'show.json'))) return;
   if (!host) { openWhenReady = dir; return; }
   if (host.isSounding()) { host.notice(`Not opened while the show is sounding: ${path.basename(dir)}. Stop first, then File ▸ Open.`, 8000); return; }
-  if (qlab) importQlabFile(dir); else openShow(dir);
+  askToSave().then((ok) => { if (!ok) return; if (qlab) importQlabFile(dir); else openShow(dir); });
 }
 if (!TEST) app.on('open-file', (e, p) => { e.preventDefault(); openFromDesktop(p); });
 process.on('uncaughtException', (err) => log(`[main] uncaught: ${err.stack || err}`));

@@ -21,6 +21,14 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **A save that failed could look like a save.** If the show could not be written (a full disk, a drive unplugged), quitting went ahead as if it had been. Now the show stays open, says why in plain words, and keeps its changes.
+- **A new or imported show is safe before it is saved.** A show that is not in a folder yet is kept in the background as you work, and comes back the next time the app starts if it stopped without the show being saved. New, Open and Import now ask before replacing a show with unsaved work, and warn if cues are running.
+- **A damaged show file is not the end.** If a show's file cannot be read, the app offers its last saved version (or backup) in its place, with the changes made since, and keeps the damaged file beside it.
+- **Save As brings everything.** Sounds outside the media folder, and MIDI files, now come along; anything that could not be found is named.
+- **A sound that was cut off no longer starts the next cue.** If the audio engine stopped while a sound with auto-follow was playing, the next cue fired by itself. It does not now.
+- **Stopping a cue during its post-wait** no longer lets the next cue start when the wait runs out; pausing it holds the wait.
+- **A loop with a Start and no End** went back to the top of the file on each lap. It goes back to its Start.
+- When a show opens with something this version could not read as written, the window says so.
 
 ## 0.3.0-alpha.9 · 2026-11-24
 - **USB DMX.** A universe can go out of a USB DMX interface instead of the network: an Enttec DMX USB Pro (or DMXking), or a plain Open DMX cable. Settings ▸ Integrations ▸ Light ▸ a universe ▸ USB. Written from the interfaces' specifications and not yet tried on one: if you have one, please say how it goes (Help ▸ Report a Problem).

@@ -67,6 +67,9 @@ import * as Chain from '../../core/audio/chain';
 import * as cartOf from '../../core/show/cart';
 import * as sections from '../../core/show/sections';
 import * as backups from '../../core/show/backups';
+import { collect, collectedText } from '../../core/show/collect';
+import { atomicWrite } from '../../core/show/versions';
+import { applyOps } from '../../core/show/ops';
 import * as showTemplates from '../../core/show/show-templates';
 import { PlayLog, CSV_HEAD, csvLine, toCsv } from '../../core/engine/playlog';
 import { ShowLog, bareLines } from '../../core/log/show-log';
@@ -501,7 +504,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       if (engine.running.size) log(`[audio] ${why}: the sounds playing are gone`);
       if (was === 'native') { relist = true; xrunsSaid = 0; }        // (the window lists its devices as it opens, and not again unless asked; a new engine counts from 0)
       state.audioReady = false; state.devices = []; state.level = null;
-      engine.running.clear(); stage.clear(); decodeSent.clear(); irSent.clear();
+      // (cut off, not played out: no auto-follow, playlist or move on the beat fires from a sound that is gone)
+      engine.audioLost(); stage.clear(); decodeSent.clear(); irSent.clear();
       schedulePush();
     },
     onFellBack: (why) => notice(`The native audio engine failed (${why}). Web Audio plays for the rest of this sitting.`, 12000),
@@ -914,6 +918,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   /** `keep`: the same show carrying on somewhere else (Save As), so what is sounding plays on. */
   let showLogFor: string | null | undefined;                   // the folder the show log's sitting is in
   function bind(doc: ShowDocument, keep = false) {
+    // (a show with no folder that is being left: whoever replaces it has asked, or it has just been saved to a folder)
+    if (document && document !== doc && !document.showDir) document.dropJournal();
     document = doc;
     state.imported = null;
     if (!keep) mixLevels.clear();
@@ -1625,7 +1631,11 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'save':
       case 'save-version': {
         if (!document.showDir) return { needsFolder: true };
-        const v = document.save({ note: c.note || '' });
+        // a save that cannot be written (a full disk, a drive that has gone) says so where it will be seen, and for long
+        // enough to be read: the changes are still pending, and still journalled if the journal can be written
+        let v: ReturnType<ShowDocument['save']>;
+        try { v = document.save({ note: c.note || '' }); }
+        catch (err) { const why = whyNotWritten(err); notice(`The show was not saved: ${why}. Its changes are still here; File ▸ Save As puts it somewhere else.`, 20000); throw new Error(`The show was not saved: ${why}.`); }
         if (!away) keepMine(document.showDir, document.doc.id);      // (last saved here: this computer's. A show from elsewhere is not made so by a save)
         showLog.add('show', `saved${c.note ? `: ${c.note}` : ''}`);
         return v ? { version: v } : { version: { ...(document.listVersions().at(-1) || {}), same: true } };
@@ -1878,8 +1888,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     return smoke && !elsewhere;
   }
   /** `elsewhere`: a test run's way of opening a show as one from another computer. */
-  function open(showDir: string, keep = false, { elsewhere = false } = {}) {
-    const doc = ShowDocument.open(showDir);
+  /** `rescue`: a show file that cannot be read is replaced by what its folder has (ShowDocument.open), when the person has said so. */
+  function open(showDir: string, keep = false, { elsewhere = false, rescue = false } = {}) {
+    const doc = ShowDocument.open(showDir, { rescue });
     away = !isMine(doc, showDir, elsewhere);
     doc.localOnly = away;
     if (doc.made) keepMine(showDir, doc.doc.id);
@@ -1889,43 +1900,82 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const recent = [showDir, ...((getConfig() || {}).recent || []).filter((p) => p !== showDir)].slice(0, 8);
     saveConfig({ lastShow: showDir, recent });
     log(`[show] opened ${showDir}${doc.warnings.length ? ` (${doc.warnings.length} warnings)` : ''}${doc.recovered ? ' with unsaved changes from last time' : ''}`);
-    if (doc.recovered) notice('Unsaved changes from last time are back. Save keeps them; Revert discards them.', 9000);
+    if (doc.rescued) notice(`The show file could not be read. This is ${doc.rescued}${doc.recovered ? ', with the unsaved changes made since' : ''}. The unreadable file is kept in the show folder.`, 15000);
+    else if (doc.recovered) notice('Unsaved changes from last time are back. Save keeps them; Revert discards them.', 9000);
+    // what was in the file and could not be kept as written (a cue of a kind this version does not have, an id used twice)
+    if (doc.warnings.length) {
+      for (const w of doc.warnings.slice(0, 20)) showLog.add('warning', `opening the show: ${w}`);
+      notice(`${doc.warnings.length} thing${doc.warnings.length === 1 ? '' : 's'} in this show could not be read as written: ${doc.warnings[0]}${doc.warnings.length > 1 ? ` (and ${doc.warnings.length - 1} more, in the show log)` : ''}.`, 15000);
+    }
     return doc;
   }
   /** A show made here (new, imported, from a template): this computer's. */
   function madeHere() { away = false; holdOut(); }
-  function openUntitled() { madeHere(); bind(new ShowDocument()); saveConfig({ lastShow: null }); }
+  // A show with no folder yet is journalled whole in this computer's settings folder (core/show/document.ts), and
+  // offered back the next time the app starts if it never reached a folder: a crash, or a power cut, in the first
+  // hour of work on a new or an imported show loses nothing.
+  const untitledJournal = userDir ? path.join(userDir, 'untitled.unsaved.json') : null;
+  function untitled(doc?: ShowDoc) { const d = new ShowDocument({ doc, journalFile: untitledJournal }); bind(d); d.journal(); saveConfig({ lastShow: null }); return d; }
+  function openUntitled() { madeHere(); untitled(); }
+  /** At the start of the app: the show that was in no folder when it last stopped, back as it was. False when there is none. */
+  function recoverUntitled() {
+    if (!untitledJournal || !fs.existsSync(untitledJournal)) return false;
+    let doc: ShowDoc;
+    try { doc = show.normalise(JSON.parse(fs.readFileSync(untitledJournal, 'utf8'))).doc; }
+    catch (err) { log(`[show] the unsaved show from last time cannot be read: ${(err as Error).message}`); try { fs.renameSync(untitledJournal, `${untitledJournal}.unreadable`); } catch { /* left */ } return false; }
+    if (!doc.lists.some((l) => l.cues.length)) { try { fs.unlinkSync(untitledJournal); } catch { /* gone */ } return false; }
+    madeHere();
+    const d = new ShowDocument({ doc, journalFile: untitledJournal });
+    d.journalOwned = true; d.recovered = true;
+    bind(d);
+    d.journal();
+    saveConfig({ lastShow: null });
+    log(`[show] the unsaved show from last time is back: ${doc.title}`);
+    notice(`“${doc.title}” was not saved to a folder when the app last stopped. It is back as it was: Save keeps it.`, 15000);
+    return true;
+  }
+  /** At the start of the app, when another show is being opened instead: last time's unsaved show is put with the
+   *  backups of shows with no folder (View ▸ Backups on a new show), so the next one cannot write over it. */
+  function shelveUntitled() {
+    if (!untitledJournal || !fs.existsSync(untitledJournal)) return false;
+    try {
+      const doc = show.normalise(JSON.parse(fs.readFileSync(untitledJournal, 'utf8'))).doc;
+      if (doc.lists.some((l) => l.cues.length)) backups.write(path.join(userDir!, 'backups', 'untitled'), doc);
+      fs.unlinkSync(untitledJournal);
+      log(`[show] last time's unsaved show (${doc.title}) is with the backups of unsaved shows`);
+      return true;
+    } catch (err) { log(`[show] last time's unsaved show could not be put with the backups: ${(err as Error).message}`); return false; }
+  }
   /** A show read from another program's file (a QLab workspace): open, untitled, with the report of what came across. */
   function openImported(doc: ShowDoc, report: ImportReport) {
     madeHere();
-    bind(new ShowDocument({ doc }));
-    saveConfig({ lastShow: null });
+    untitled(doc);
     state.imported = report;
     endAtFileEnd = new Set(report.endAtFileEnd || []);
     log(`[show] imported ${report.source}: ${report.counts.cues} cues, ${report.issues.length} notes`);
     schedulePush();
   }
   /** A new show started from a template (core/show/show-templates.ts): open, untitled, nothing saved. */
-  function openTemplate(doc: ShowDoc) { madeHere(); bind(new ShowDocument({ doc })); saveConfig({ lastShow: null }); log(`[show] new from a template: ${doc.lists.reduce((n, l) => n + l.cues.length, 0)} cues`); }
+  function openTemplate(doc: ShowDoc) { madeHere(); untitled(doc); log(`[show] new from a template: ${doc.lists.reduce((n, l) => n + l.cues.length, 0)} cues`); }
   /** Save an untitled show (or a copy of this one) to a new folder and carry on there. */
   function saveAs(showDir: string) {
     fs.mkdirSync(path.join(showDir, 'media'), { recursive: true });
     const was = document.showDir;
     if (was && fs.existsSync(path.join(was, 'media'))) fs.cpSync(path.join(was, 'media'), path.join(showDir, 'media'), { recursive: true });
-    fs.writeFileSync(ShowDocument.filePath(showDir), show.stringify({ ...document.doc, title: document.showDir ? document.doc.title : path.basename(showDir).replace(/\.ecshow$/i, '') }));
+    // every file a cue names comes along (core/show/collect.ts): those inside the old folder in the same place, those
+    // from anywhere else into media/ with the cue re-aimed; a file that is not there is said by name
+    const got = collect(document.doc, { from: was, to: showDir, skip: (f) => away && trust.isRemote(f) });
+    const moved = got.ops.length ? applyOps(document.doc, got.ops).doc : document.doc;
+    // the show file last, and whole or not at all: a folder that a full disk stopped half-way is not yet a show
+    atomicWrite(ShowDocument.filePath(showDir), show.stringify({ ...moved, title: document.showDir ? document.doc.title : path.basename(showDir).replace(/\.ecshow$/i, '') }), { durable: true });
     const before = { undo: document.undoStack, redo: document.redoStack };
     // (saved here, a show of this computer's is this computer's in its new folder too; one from elsewhere stays held back)
     if (!away) keepMine(showDir, document.doc.id);
     const doc = open(showDir, true, { elsewhere: away });
     doc.undoStack = before.undo; doc.redoStack = before.redo;      // the same show carrying on: Undo still goes back through what was done
-    // sounds an untitled show named by where they were on this computer come into the folder
-    const ops: EditOp[] = [];
-    show.walk(doc.doc, (c) => { if ((c.type === 'audio' || c.type === 'video') && c.file && path.isAbsolute(c.file) && !(away && trust.isRemote(c.file)) && fs.existsSync(c.file)) ops.push({ op: 'cue.set', id: c.id, props: { file: adopt(c.file) } }); });
-    if (ops.length) {
-      doc.edit(ops, { label: 'collect media' }); doc.undoStack.pop(); doc.write();
-      let bytes = 0; show.walk(doc.doc, (c) => { if ((c.type === 'audio' || c.type === 'video') && c.file) { try { bytes += fs.statSync(doc.resolveFile(c.file)!).size; } catch { /* missing */ } } });
-      notice(`${ops.length} sound${ops.length === 1 ? '' : 's'}, ${bytes > 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`}, copied into the media folder. The originals are untouched.`, 9000);
-    }
+    const said = collectedText(got);
+    if (said) notice(said, got.missing.length ? 15000 : 9000);
+    for (const f of got.missing) showLog.add('warning', `save as: ${f} could not be found and did not come along`);
     if (!doc.listVersions().length) doc.save({ note: 'first version' });      // a show saved to a folder has a version to go back to from then on
     return doc;
   }
@@ -1978,6 +2028,15 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     }
     schedulePush();
     return { content: r.content, is_error: !!r.is_error };
+  }
+
+  /** Why a file could not be written, in words a person can act on (the system's own sentence when it is none of these). */
+  function whyNotWritten(err: unknown) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === 'ENOSPC' || code === 'EDQUOT' ? 'the disk is full'
+      : code === 'EACCES' || code === 'EPERM' || code === 'EROFS' ? 'its folder cannot be written to'
+      : code === 'ENOENT' || code === 'ENXIO' || code === 'EIO' ? 'its folder cannot be reached (a drive that has been unplugged?)'
+      : (err as Error).message;
   }
 
   // ── timed backups: a copy of the working document, every few minutes while it is changing ──
@@ -2098,7 +2157,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
 
   return { start, stop, cmd, snapshot, open, openUntitled, openImported, openTemplate, saveAs, adopt, agentCall, engine, lighting, addView: (wc: WebContents) => { views.add(wc); schedulePush(); }, removeView: (wc: WebContents) => views.delete(wc),
-           get document() { return document; }, isDirty: () => document.dirty, isSounding: () => engine.running.size > 0, notice, midiIn, backupNow, playlogCsv, templateOf, settingsFile, checkClock, transport, played: () => played, moduleDefs: MODULES, stage, audioWindow: () => audioWin, audioEvent: onAudioEvent,
+           get document() { return document; }, isDirty: () => document.dirty, isUnkept: () => document.unkept, recoverUntitled, shelveUntitled, isSounding: () => engine.running.size > 0, notice, midiIn, backupNow, playlogCsv, templateOf, settingsFile, checkClock, transport, played: () => played, moduleDefs: MODULES, stage, audioWindow: () => audioWin, audioEvent: onAudioEvent,
            pretendHeard: (id: string, text: string) => hub.pretendHeard(id, text), pretendInput: (text: string, from: HubFrom, reply?: HubReply) => hub.pretendInput(text, from, reply),
            showLog, reportLog };      // (a test run sends and hears nothing: this stands in for a device's answer)
 }
