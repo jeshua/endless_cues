@@ -493,6 +493,13 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (!duckKeys.size) return;
     show.walk(document.doc, (c) => { if (c.type === 'audio' && c.file && duckKeys.has(engine.byId.get(c.id)?.bus ?? '') && !speechOf.has(c.file) && state.audioReady) { try { peaksFor(c.file, true); } catch { /* read at its GO instead */ } } });
   }
+  /** A Mac gives Web Audio an interface's first pair of outputs alone unless its speakers are set to more than stereo
+   *  (seen on a four-output interface: two outputs here, four in the native engine). So where a show is sent to outputs
+   *  this device seems not to have, and it seems to have two, the way to the rest is said. */
+  function moreOutputsHint(): string[] {
+    if (process.platform !== 'darwin' || router.status().using !== 'webaudio' || state.outputs > 2 || !lost().length) return [];
+    return ['If this interface has more than two outputs, macOS is giving the app its first pair only: in Audio MIDI Setup, select it and set Configure Speakers to more than stereo; or choose the Native engine (Settings ▸ Audio), which opens every output.'];
+  }
   /** What this device cannot play of the show's routing (silent, and said), worked out once per change. */
   function lost() {
     const key = `${rev}:${state.outputs}`;
@@ -1086,6 +1093,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         // on this alone the show is not taken off the output the operator chose.)
         if (ev.state === 'stalled') { state.deviceOk = false; state.deviceDetail = 'the output has stopped taking sound'; showLog.add('warning', 'The sound output has stopped taking sound.'); notice('The sound output has stopped taking sound. If nothing is heard, choose the output again in Settings ▸ Audio.', 20000); schedulePush(); break; }
         if (ev.state === 'moving') { if (state.deviceDetail === 'the output has stopped taking sound') { state.deviceOk = true; state.deviceDetail = ''; showLog.add('show', 'The sound output is taking sound again.'); notice('The sound output is taking sound again.', 6000); schedulePush(); } break; }
+        // (A context is suspended for a moment by a change of output, and a device that is pulled says both "error" and
+        // "suspended": seen on a real interface, the second arrived a millisecond after the show had been moved, was
+        // taken for the new output failing too, opened it a second time, and put "The sound output stopped" over the
+        // notice that said where the sound had gone. A state that is not an error, just after a change was asked for, is
+        // that change.)
+        if (!ev.error && (ev.state === 'suspended' || ev.state === 'interrupted') && Date.now() - sinkAskedAt < 2000) break;
         if (ev.error || ev.state === 'suspended' || ev.state === 'interrupted') {
           // the chosen device gone: the show moves to the system default (and back when it returns); already on the default: it is opened again
           const moved = !smoke && watchOutput({ type: 'failed' });
@@ -1117,7 +1130,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   // ── the output device, watched (core/audio/device-watch.ts decides; this carries it out and says so) ──
   let outWatch: WatchState = { wanted: null, fallback: null };
-  const sinkTo = (id: string) => { if (smoke) onAudioEvent({ type: 'sink', id, ok: true, fallback: true }); else audioCmd({ op: 'sink', id, fallback: true }); };      // (a test run opens no device, ever)
+  let sinkAskedAt = 0;                 // when the output was last asked to change (by the watcher or the operator)
+  const sinkTo = (id: string) => { sinkAskedAt = Date.now(); if (smoke) onAudioEvent({ type: 'sink', id, ok: true, fallback: true }); else audioCmd({ op: 'sink', id, fallback: true }); };      // (a test run opens no device, ever)
   let backTo: { id: string; label: string } | null = null;      // the chosen output, back while sound was playing: gone back to when nothing is
   function returnWhenQuiet() {
     if (!backTo || engine.running.size) return;
@@ -1150,7 +1164,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         sinkTo(a.id!);
         notice(`${name} is back: playing on it again.`, 8000);
       }
-    } else if (a.do === 'revive') { if (!smoke) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
+    } else if (a.do === 'revive') { sinkAskedAt = Date.now(); if (!smoke) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
     schedulePush();
     return true;
   }
@@ -1306,7 +1320,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
                // the audio engine: this computer's choice, the one making the sound, one waiting for nothing to play, why the native one was given up
                engine: router.status() },
       // each output's level, the sounds that have other than two channels, and what this device cannot play of the show's routing
-      routing: { outCh: state.outCh || [], channels: state.channels || {}, lost: lost().filter((p) => !p.id).map((p) => p.why) },
+      routing: { outCh: state.outCh || [], channels: state.channels || {}, lost: [...lost().filter((p) => !p.id).map((p) => p.why), ...moreOutputsHint()] },
       // each playing sound's own level, by cue id (the meter on its row in the cue list)
       cueLevels: state.cuePeaks || {},
       modules: moduleStates(),
@@ -1601,6 +1615,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         backTo = null;                 // (the operator has chosen: nothing is waiting to be gone back to)
         outWatch = deviceWatch.step(outWatch, { type: 'chosen', id: c.id, label: (state.devices.find((d) => d.id === c.id) || {}).label || c.label || '' }).state;
         if (smoke) { state.device = c.id || 'default'; break; }      // (a test run opens no device: the choice is only noted)
+        sinkAskedAt = Date.now();
         audioCmd({ op: 'sink', id: c.id });
         break;
       }

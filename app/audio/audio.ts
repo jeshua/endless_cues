@@ -1140,7 +1140,16 @@ async function devices() {
   window.cueAudio.report({ type: 'devices', list, inputs, current: ctx.sinkId || 'default' });
 }
 
+// A change of output suspends the context for a moment and starts it again: seen on a real interface, "suspended" as
+// setSinkId is called and "running" 70 ms later. That is the change itself, not the output failing; said to the host
+// as it happened, it was taken for the chosen output going away, and the show was moved off the output just chosen
+// (and the two changes, one inside the other, could leave the context "running" with its clock stopped). So while a
+// change is under way, and for half a second after, a state that is not "running" is kept back; if the context is
+// still not running when that time is up, it is said then.
+let switching = 0;
 async function sink({ id, fallback }: Cmd<'sink'>) {
+  switching++;
+  setTimeout(() => { switching--; if (!switching && ctx.state !== 'running') window.cueAudio.report({ type: 'ctx', state: ctx.state }); }, 1500);
   try {
     await ctx.setSinkId(!id || id === 'default' ? '' : id);
     // (a context whose device went away under it is suspended: on its new device it runs again)
@@ -1585,7 +1594,7 @@ navigator.mediaDevices.addEventListener('devicechange', devices);
 // The output going away under the sound (the interface's USB cable): the context says so, or stops.
 // The host hears both.
 ctx.addEventListener('error', () => { window.cueAudio.report({ type: 'ctx', state: ctx.state, error: true }); devices(); });
-ctx.addEventListener('statechange', () => window.cueAudio.report({ type: 'ctx', state: ctx.state }));
+ctx.addEventListener('statechange', () => { if (switching && ctx.state !== 'running') return; window.cueAudio.report({ type: 'ctx', state: ctx.state }); });      // (kept back while the output is being changed: see sink)
 // An output that has died and says nothing (seen on other programs' logs of a real unplug: the error comes once, or
 // not at all): the context is "running" and its clock has stopped. Looked at once a second; said after three looks in
 // a row with no time gone by (a computer waking from sleep gives one such look, not three), and said again when the
@@ -1594,7 +1603,7 @@ if (!SILENT) {
   let lookedAt = performance.now(), was = ctx.currentTime, still = 0, said = false;
   setInterval(() => {
     const now = performance.now(), t = ctx.currentTime;
-    if (ctx.state !== 'running') still = 0;
+    if (ctx.state !== 'running' || switching) still = 0;
     else if (t - was > 0.05) { still = 0; if (said) { said = false; window.cueAudio.report({ type: 'ctx', state: 'moving' }); } }
     else if (now - lookedAt >= 900 && ++still >= 3 && !said) { said = true; window.cueAudio.report({ type: 'ctx', state: 'stalled' }); }
     lookedAt = now; was = t;

@@ -156,7 +156,10 @@ const THEMES = ['lab', 'ocean', 'graphite'];
 // "Public Alpha" while the show this grew from still runs an app called Endless Cues on the same computers.
 const APP_NAME = 'Endless Cues Public Alpha';
 app.setName(APP_NAME);
-app.setPath('userData', SMOKE ? fs.mkdtempSync(path.join(os.tmpdir(), 'ec-smoke-')) : DRIVE ? path.join(path.resolve(DRIVE), 'settings') : path.join(app.getPath('appData'), 'EndlessCues'));
+// (EC_SETTINGS_DIR: this computer's settings kept somewhere else for this run, so the app can be run from source on
+// real equipment, a real output and real dialogs, without touching the settings of the copy that is installed)
+app.setPath('userData', SMOKE ? fs.mkdtempSync(path.join(os.tmpdir(), 'ec-smoke-')) : DRIVE ? path.join(path.resolve(DRIVE), 'settings')
+  : process.env.EC_SETTINGS_DIR ? path.resolve(process.env.EC_SETTINGS_DIR) : path.join(app.getPath('appData'), 'EndlessCues'));
 // A test run must never take the keyboard from whoever is working: no Dock icon, never frontmost.
 if (TEST && app.setActivationPolicy) app.setActivationPolicy('accessory');
 
