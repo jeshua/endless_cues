@@ -15,7 +15,7 @@ name = "ec-audio"
 path = "src/main.rs"
 
 [dependencies]
-cpal = "0.15.3"
+cpal = "0.18"
 symphonia = { version = "0.5.4", features = ["all"] }
 rubato = "0.16"
 rtrb = "0.3"

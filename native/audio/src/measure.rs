@@ -63,14 +63,14 @@ fn listen(name: &str, threshold: f32, mut record: Option<crate::capture::Capture
     let dev = host
         .input_devices()
         .map_err(|e| e.to_string())?
-        .find(|d| d.name().map(|n| n == name).unwrap_or(false))
+        .find(|d| crate::device::name_of(d).is_some_and(|n| n == name))
         .ok_or_else(|| format!("there is no input named {name}"))?;
     let cfg = dev.default_input_config().map_err(|e| e.to_string())?;
     if cfg.sample_format() != cpal::SampleFormat::F32 {
         return Err(format!("the input's samples are {:?}; only f32 is read here", cfg.sample_format()));
     }
     let ch = cfg.channels() as usize;
-    let sr = cfg.sample_rate().0 as f64;
+    let sr = cfg.sample_rate() as f64;
     // (macOS: the time from a sound reaching the input to its buffer's stamp, which cpal leaves out)
     #[cfg(target_os = "macos")]
     let in_lat_ns = crate::mac::extra_in(name).map(|x| (crate::mac::heard_frames(&x) as f64 / sr * 1e9) as u64).unwrap_or(0);
@@ -81,7 +81,7 @@ fn listen(name: &str, threshold: f32, mut record: Option<crate::capture::Capture
     let mut frames = 0u64;
     let stream = dev
         .build_input_stream(
-            &cfg.config(),
+            cfg.config(),
             move |data: &[f32], info: &cpal::InputCallbackInfo| {
                 let ts = info.timestamp();
                 // the moment the buffer's first frame was taken in, on this program's clock: from the input's own
@@ -137,7 +137,7 @@ fn first_frame_ns(ts: &cpal::InputStreamTimestamp) -> u64 {
         let ago = crate::mac::host_now_ns() as i64 - h as i64;
         return (now_ns() as i64 - ago).max(0) as u64;
     }
-    let back = ts.callback.duration_since(&ts.capture).unwrap_or_default().as_nanos() as u64;
+    let back = ts.callback.saturating_duration_since(ts.capture).as_nanos() as u64;
     now_ns().saturating_sub(back)
 }
 

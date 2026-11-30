@@ -340,16 +340,16 @@ pub struct Recorder {
 pub fn record(name: &str) -> Recorder {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
-    let dev = host.input_devices().unwrap().find(|d| d.name().map(|n| n == name).unwrap_or(false)).expect("the input");
+    let dev = host.input_devices().unwrap().find(|d| ec_audio::device::name_of(d).is_some_and(|n| n == name)).expect("the input");
     let cfg = dev.default_input_config().unwrap();
     assert_eq!(cfg.sample_format(), cpal::SampleFormat::F32);
     let channels = cfg.channels() as usize;
-    let sr = cfg.sample_rate().0;
+    let sr = cfg.sample_rate();
     let data = Arc::new(Mutex::new(Vec::with_capacity(sr as usize * channels * 600)));
     let d2 = data.clone();
     let stream = dev
         .build_input_stream(
-            &cfg.config(),
+            cfg.config(),
             move |x: &[f32], _: &cpal::InputCallbackInfo| {
                 // (a test's recorder: a lock here is harmless, it is not the engine)
                 d2.lock().unwrap().extend_from_slice(x);

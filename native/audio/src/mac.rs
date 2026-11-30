@@ -16,7 +16,6 @@ use coreaudio::sys::{
     AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
 };
 use coreaudio::sys::{AudioConvertHostTimeToNanos, AudioGetCurrentHostTime};
-use std::fmt::Write;
 use std::ptr::null;
 
 /// CoreAudio's host clock now, in ns (the clock a buffer's timestamp is on).
@@ -26,43 +25,10 @@ pub fn host_now_ns() -> u64 {
     unsafe { AudioConvertHostTimeToNanos(AudioGetCurrentHostTime()) }
 }
 
-/// A cpal timestamp as CoreAudio's host clock in ns (cpal makes it from the host time and offers no way to read it
-/// but its Debug form, `StreamInstant { secs: S, nanos: N }`, which is written here into a buffer on the stack).
+/// A cpal timestamp as CoreAudio's host clock in ns: cpal makes it from the buffer's host time, in nanoseconds.
 #[inline]
 pub fn instant_ns(t: &cpal::StreamInstant) -> Option<u64> {
-    struct Buf([u8; 96], usize);
-    impl Write for Buf {
-        fn write_str(&mut self, s: &str) -> std::fmt::Result {
-            let b = s.as_bytes();
-            if self.1 + b.len() > self.0.len() {
-                return Err(std::fmt::Error);
-            }
-            self.0[self.1..self.1 + b.len()].copy_from_slice(b);
-            self.1 += b.len();
-            Ok(())
-        }
-    }
-    let mut b = Buf([0; 96], 0);
-    write!(b, "{t:?}").ok()?;
-    let mut nums = [0u64; 2];
-    let mut k = 0;
-    let mut inside = false;
-    for &c in &b.0[..b.1] {
-        if c.is_ascii_digit() {
-            if k >= 2 {
-                return None;
-            }
-            nums[k] = nums[k].checked_mul(10)?.checked_add((c - b'0') as u64)?;
-            inside = true;
-        } else if inside {
-            inside = false;
-            k += 1;
-        }
-    }
-    if inside {
-        k += 1;
-    }
-    (k == 2).then(|| nums[0] * 1_000_000_000 + nums[1])
+    u64::try_from(t.as_nanos()).ok()
 }
 
 /// The device's latency as Chromium counts it (its own and its stream's), in frames.

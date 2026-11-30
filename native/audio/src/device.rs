@@ -90,6 +90,11 @@ pub fn run_silent(mut mixer: Mixer, block: usize) {
         .expect("the silent clock's thread");
 }
 
+/// A device's name, as a person knows it (and as the host names the one it wants).
+pub fn name_of(d: &cpal::Device) -> Option<String> {
+    d.description().ok().map(|x| x.name().to_string())
+}
+
 /// The real device.
 pub struct CpalOut {
     host: cpal::Host,
@@ -129,7 +134,7 @@ impl CpalOut {
                 .host
                 .output_devices()
                 .map_err(|e| e.to_string())?
-                .find(|d| d.name().map(|n| n == name).unwrap_or(false))
+                .find(|d| name_of(d).is_some_and(|n| n == name))
                 .ok_or_else(|| format!("there is no output named {name}")),
         }
     }
@@ -160,7 +165,7 @@ impl CpalOut {
             Err(e) => return Err((e.to_string(), mixer)),
         };
         let channels = (cfg.channels() as usize).min(MAX_OUT);
-        let sr = cfg.sample_rate().0 as f64;
+        let sr = cfg.sample_rate() as f64;
         let mut config: cpal::StreamConfig = cfg.config();
         config.channels = channels as u16;
         if self.buffer > 0 {
@@ -222,11 +227,11 @@ impl Clock {
     #[inline]
     fn tick(&mut self, info: &cpal::OutputCallbackInfo, frames: usize, sr: f64) -> (u64, u64) {
         let ts = info.timestamp();
-        let lat = ts.playback.duration_since(&ts.callback).unwrap_or_default().as_nanos() as u64 + self.extra_ns;
+        let lat = ts.playback.saturating_duration_since(ts.callback).as_nanos() as u64 + self.extra_ns;
         let len = (frames as f64 / sr * 1e9) as u64;
         self.meters.buffer_frames.store(frames as u64, Relaxed);
         if let Some((prev, prev_len)) = self.last {
-            if let Some(gap) = ts.callback.duration_since(&prev) {
+            if let Some(gap) = ts.callback.checked_duration_since(prev) {
                 let gap = gap.as_nanos() as u64;
                 if prev_len > 0 && gap > prev_len + prev_len / 2 {
                     self.meters.xruns.fetch_add(((gap + prev_len / 2) / prev_len).saturating_sub(1).max(1), Relaxed);
@@ -258,7 +263,7 @@ impl Clock {
 fn extra_ns(device: &cpal::Device, sr: f64) -> u64 {
     #[cfg(target_os = "macos")]
     {
-        let name = device.name().ok();
+        let name = name_of(device);
         if let Some(x) = crate::mac::extra(name.as_deref()) {
             eprintln!("[native] the device's latency: {} frames and its stream's {} (its safety offset {})", x.device, x.stream, x.safety);
             return (crate::mac::heard_frames(&x) as f64 / sr * 1e9) as u64;
@@ -271,7 +276,7 @@ fn extra_ns(device: &cpal::Device, sr: f64) -> u64 {
 
 /// A stream of f32 samples (the usual case): the mixer writes into the device's buffer directly.
 fn build_f32(device: &cpal::Device, config: &cpal::StreamConfig, mut slot: Slot, errors: Sender<In>) -> Result<cpal::Stream, String> {
-    let (ch, sr) = (config.channels as usize, config.sample_rate.0 as f64);
+    let (ch, sr) = (config.channels as usize, config.sample_rate as f64);
     let cb = move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
         let t0 = now_ns();
         let frames = data.len() / ch.max(1);
@@ -289,7 +294,7 @@ fn build_f32(device: &cpal::Device, config: &cpal::StreamConfig, mut slot: Slot,
     };
     device
         .build_output_stream(
-            config,
+            config.clone(),
             cb,
             move |e| {
                 let _ = errors.send(In::DeviceError(e.to_string()));
@@ -307,7 +312,7 @@ where
 {
     let ch = config.channels as usize;
     let mut scratch = vec![0f32; 8192 * ch];
-    let sr = config.sample_rate.0 as f64;
+    let sr = config.sample_rate as f64;
     let cb = move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
         let t0 = now_ns();
         let (present, lat) = slot.clock.tick(info, data.len() / ch.max(1), sr);
@@ -330,7 +335,7 @@ where
     };
     device
         .build_output_stream(
-            config,
+            config.clone(),
             cb,
             move |e| {
                 let _ = errors.send(In::DeviceError(e.to_string()));
@@ -348,12 +353,12 @@ impl Output for CpalOut {
             let mut list = vec![json!({ "id": "default", "label": "System default" })];
             if let Ok(devs) = host.output_devices() {
                 for d in devs {
-                    if let Ok(n) = d.name() {
+                    if let Some(n) = name_of(&d) {
                         list.push(json!({ "id": n, "label": n }));
                     }
                 }
             }
-            let inputs: Vec<String> = host.input_devices().map(|ds| ds.filter_map(|d| d.name().ok()).collect()).unwrap_or_default();
+            let inputs: Vec<String> = host.input_devices().map(|ds| ds.filter_map(|d| name_of(&d)).collect()).unwrap_or_default();
             json!({ "list": list, "inputs": inputs, "current": current })
         })
     }
