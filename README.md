@@ -86,8 +86,9 @@ Things may not work. If something breaks, tell me and I'll try to get a fix out 
 Tried for real:
 
 - *Endless Forms*, run from one laptop: its sound, a projector on a second display for the video, live microphones, Wi-Fi props (small ESP32 boards) over OSC on the show's own network, and the line to the lighting desk over OSC.
-- macOS (Apple silicon). Windows, on a test PC: the app, the tests and the end-to-end run.
-- The native audio engine, measured on a Mac's own devices.
+- macOS (Apple silicon) and Windows 10, each on a real USB audio interface (a MOTU M6, four outputs), with both sound engines. On each, the interface's cable was pulled under a playing sound: the show carried on from the computer's other output and went back when the interface returned.
+- The native audio engine, measured on that interface. On the Mac: GO to sound leaving the device in 9.7 ms on average (12.2 ms at worst, 256-frame buffers), and all four outputs driven. On Windows: ten minutes of 32 sounds and 1,429 GOs without a missed buffer, and every sample it sent heard back exact on the interface's loopback input.
+- Windows installers: each signed build is installed on a Windows test PC and put through the whole end-to-end run before it is released.
 - QLab import, checked against what QLab itself says about 53 workspaces.
 - The assistant through Claude Code.
 - Report a Problem, against the live service.
@@ -95,7 +96,9 @@ Tried for real:
 Not yet widely tested:
 
 - Linux on a real desktop (its tests and full end-to-end run pass on Ubuntu).
-- Audio interfaces with many outputs.
+- Audio interfaces with more than four outputs, and ASIO drivers on Windows (it uses the system's own audio, WASAPI).
+- Windows 11, and Windows on anyone's computer but the two it was tried on.
+- Linux with a real audio interface.
 - MIDI equipment and timecode.
 - DMX fixtures over Art-Net, sACN or a USB DMX interface (no USB interface has been plugged in yet), and lighting desks other than the show's.
 - Cameras.
