@@ -255,6 +255,15 @@ pub enum Out {
     Nowhere,
 }
 
+/// A sound's outputs of its own: each of its channels (0: left or the only one, 1: right) into an output of the
+/// device (counted from 0) at a gain. It still goes by way of its bus's fader, and not into its bus's pair.
+#[derive(Clone, Copy, Debug)]
+pub struct Own {
+    pub n: usize,
+    pub map: [(u8, u8, f32); OWN_MAX],
+}
+pub const OWN_MAX: usize = 16;
+
 /// What a move brings in.
 pub enum Into {
     /// the same buffer, from `to` frames, holding `region` (frames)
@@ -311,6 +320,8 @@ pub struct Voice {
     pub id: u64,
     pub shared: Arc<VoiceShared>,
     pub out: Out,
+    /// outputs of its own, in place of its bus's pair (None: its bus's)
+    pub own: Option<Own>,
     pub head: Head,
     leaving: Option<Leaving>,
     arriving: Option<Arriving>,
@@ -355,6 +366,7 @@ impl Voice {
             id,
             shared: Arc::new(VoiceShared::default()),
             out,
+            own: None,
             head,
             leaving: None,
             arriving: None,

@@ -167,6 +167,46 @@ fn a_bus_on_another_pair_plays_there() {
 }
 
 #[test]
+fn a_sound_with_outputs_of_its_own_plays_there_ridden_by_its_bus() {
+    let mut rig = Rig::new(4);
+    // left 0.25, right 0.5: which channel went where can be told
+    let mut data = Vec::new();
+    for _ in 0..48000 {
+        data.push(0.25f32);
+        data.push(0.5f32);
+    }
+    rig.insert("/lr.wav", ec_audio::pcm::Pcm::new(48000, 2, data));
+    // its left on output 3, its right on outputs 4 and (6 dB down) 1; output 9 is not on this device, and -60 is off
+    let own = json!({ "outputs": [{ "3": 0, "9": 0 }, { "4": 0, "1": -6, "2": -60 }] });
+    rig.cmd(json!({ "op": "play", "key": "d", "file": "/lr.wav", "bus": "fx", "own": own }));
+    let out = rig.render(4800);
+    let last = &out[4799 * 4..];
+    assert!((last[0] as f64 - 0.5 * to_lin(-6.0)).abs() < 1e-5, "its right, 6 dB down, on output 1: {last:?}");
+    assert_eq!(&last[1..], &[0.0, 0.25, 0.5], "nothing on 2, its left on 3, its right on 4, and not on its bus's own pair");
+    // its bus still rides it
+    rig.cmd(json!({ "op": "bus", "name": "fx", "db": -12, "secs": 0 }));
+    let out = rig.render(4800);
+    let last = &out[4799 * 4..];
+    assert!((last[2] as f64 - 0.25 * to_lin(-12.0)).abs() < 1e-5 && (last[3] as f64 - 0.5 * to_lin(-12.0)).abs() < 1e-5, "{last:?}");
+    // a sound with no outputs of its own, on the same bus, is in the bus's pair as before
+    rig.insert("/d.wav", dc(48000, 2, 0.125));
+    rig.cmd(json!({ "op": "stopAll" }));
+    rig.render(4800);
+    rig.cmd(json!({ "op": "bus", "name": "fx", "db": 0, "secs": 0 }));
+    rig.cmd(json!({ "op": "play", "key": "e", "file": "/d.wav", "bus": "fx" }));
+    let out = rig.render(4800);
+    assert_eq!(&out[4799 * 4..], &[0.125, 0.125, 0.0, 0.0]);
+    // one channel, one row: that channel where its row says
+    rig.cmd(json!({ "op": "stopAll" }));
+    rig.render(4800);
+    rig.insert("/m.wav", dc(48000, 1, 0.3));
+    rig.cmd(json!({ "op": "play", "key": "m", "file": "/m.wav", "bus": "fx", "own": { "outputs": [{ "3": 0, "4": 0 }] } }));
+    let out = rig.render(4800);
+    assert_eq!(&out[4799 * 4..], &[0.0, 0.0, 0.3, 0.3]);
+    assert!(of(&rig.said(), "operror").is_empty(), "and nothing was said to be missing");
+}
+
+#[test]
 fn the_limiter_never_lets_a_sample_past_its_ceiling() {
     let mut rig = Rig::new(2);
     let n = 96000;

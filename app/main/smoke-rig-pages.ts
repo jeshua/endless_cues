@@ -287,7 +287,10 @@ async function run({ host, win, check, until, page, sleep, shot }: Pick<Smoke, '
   const labels = first().asks!.map((k) => k.label);
   for (let i = 0; i < labels.length; i++) {
     const n = (snap().assistant.transcript || []).length;
-    await page(`[...document.querySelectorAll('[data-first] [data-ask], [data-first-after] [data-ask]')].find((b) => b.textContent === ${JSON.stringify(labels[i])}).click()`);
+    // (the asks are drawn again after each answer: on a slow computer the next one was pressed before it was there, and the run threw)
+    const ask = `[...document.querySelectorAll('[data-first] [data-ask], [data-first-after] [data-ask]')].find((b) => b.textContent === ${JSON.stringify(labels[i])})`;
+    check(`the ask “${labels[i]}” is there to press`, await until(() => page<boolean>(`!!${ask}`), 8000));
+    await page(`(() => { const b = ${ask}; if (b) b.click(); })()`);
     await until(() => (snap().assistant.transcript || []).length >= n + 2 && !snap().assistant.busy, 8000);
     const said: Partial<NonNullable<Snap['assistant']['transcript']>[number]> = ((snap().assistant.transcript || []).at(-1) || {});
     check(`pressing “${labels[i]}” sends it, and the helper does that job`, said.role === 'assistant' && !said.error && !/^The built-in helper has no model/.test(said.text || '') && !/^I could not/.test(said.text || ''), said.text);

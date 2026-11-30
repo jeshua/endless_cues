@@ -21,6 +21,7 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **The native audio engine sends a cue to outputs of its own** (the inspector's Own outputs), for a sound of one or two channels. On a Mac this is the way to an interface's outputs past the first pair without changing the system's speaker configuration.
 
 ## 0.3.0-alpha.11 · 2026-11-30
 - **Choosing an output device could send the show straight back to the default.** Found on a real interface: as the output changes, the browser's audio pauses for a moment, and the app took that for the device failing ("… has gone"). It could also leave the sound stopped while saying it was running. Fixed.
