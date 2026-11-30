@@ -62,7 +62,8 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
 
   // ── a long list: only the rows near the window are drawn (LONG, above) ──
   // how tall a row and a heading are (measured from the rows drawn: the stylesheet's sizes, the row size chosen)
-  const [pitch, setPitch] = useState<{ row: number; sec: number }>({ row: 0, sec: 0 });
+  // (begun at the stylesheet's own sizes, so a long show is never drawn whole even once, and put right by measuring)
+  const [pitch, setPitch] = useState<{ row: number; sec: number }>(() => { const row = ({ compact: 22, large: 38 } as Record<string, number>)[rowSize] || 30; return { row, sec: row + 8 }; });
   const [view, setView] = useState({ top: 0, h: 0 });
   const viewAt = useRef({ top: 0, h: 0 });
   const long = rows.length > LONG;
