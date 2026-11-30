@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+
+## 0.3.0-alpha.11 · 2026-11-30
 - **Choosing an output device could send the show straight back to the default.** Found on a real interface: as the output changes, the browser's audio pauses for a moment, and the app took that for the device failing ("… has gone"). It could also leave the sound stopped while saying it was running. Fixed.
 - **An interface unplugged mid-show**, tried for the first time with a real one (its USB cable pulled under a playing sound, on both engines): the sound carries on from the computer's own output and returns to the interface when nothing is playing. A second message from the pulled device no longer replaces the notice that says where the sound went.
 - On a Mac, where the default engine is given only an interface's first two outputs, a show sent to outputs it cannot reach now says the two ways to them (Audio MIDI Setup ▸ Configure Speakers, or the Native engine).
