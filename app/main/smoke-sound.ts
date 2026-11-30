@@ -185,7 +185,12 @@ async function soundChecks({ host, check, timed = check, until, sleep, page, sho
   check('…and its value is shown under it in the units it is in', await until(() => page(`/^\\d+Hz$/.test(document.querySelector('[data-knob-value="highpass.hz"]').textContent.trim())`), 2000), await page(`document.querySelector('[data-knob-value="highpass.hz"]').textContent`));
   // the value double-clicked: a box to type in (a box commits when it loses the keyboard, not only on Enter)
   await page(`document.querySelector('[data-knob-value="highpass.hz"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
-  await until(() => page(`!!document.querySelector('[data-knob-input="highpass.hz"]')`), 2000);
+  // (the box is there before it is typed into: on a slow computer the value under the knob had only just been drawn
+  // again when it was double-clicked, the box never opened, and what was typed went nowhere)
+  if (!(await until(() => page(`!!document.querySelector('[data-knob-input="highpass.hz"]')`), 3000))) {
+    await page(`document.querySelector('[data-knob-value="highpass.hz"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+    await until(() => page(`!!document.querySelector('[data-knob-input="highpass.hz"]')`), 4000);
+  }
   await typeIn('[data-knob-input="highpass.hz"]', '300');
   await leave('[data-knob-input="highpass.hz"]');
   check('a value typed into a knob’s box is kept', await until(() => ((cueNow(sd1).chain || {}).highpass || {}).hz === 300, 3000), cueNow(sd1).chain);
