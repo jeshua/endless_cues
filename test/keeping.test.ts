@@ -229,6 +229,29 @@ test('a show file that cannot be read is not a dead end: its last version opens 
   assert.equal(fs.readFileSync(path.join(dir, kept[0]), 'utf8').length, 40, 'the unreadable file is kept, not written over');
 });
 
+test('a show file whose format is no longer its own (one byte gone wrong) is unreadable like one cut short: its last version is offered', () => {
+  const dir = path.join(tmp('broken4'), 'D.ecshow');
+  const d = ShowDocument.open(dir);
+  d.edit([{ op: 'cue.add', cue: { type: 'memo', number: '1', name: 'Saved' } }]);
+  d.save();
+  const file = path.join(dir, 'show.json');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('endless-cues-show', 'endless-c:es-show'));
+  assert.throws(() => ShowDocument.open(dir), (e: Error & { rescue: { label: string } | null }) => e.name === 'ShowUnreadable' && /it is not a show/.test(e.message) && /\(v1\)$/.test(e.rescue!.label));
+  assert.deepEqual(ShowDocument.open(dir, { rescue: true }).doc.lists[0].cues.map((c) => c.name), ['Saved']);
+  fs.writeFileSync(file, '{}');
+  assert.throws(() => ShowDocument.open(dir), (e: Error) => e.name === 'ShowUnreadable');
+  // a show whose settings hold something of the wrong kind where others should be: damaged, not a crash
+  const saved = JSON.parse(show.stringify(ShowDocument.open(dir, { rescue: true }).doc));
+  for (const hurt of [(o: any) => { o.settings = 'x'; }, (o: any) => { o.settings.audio = 5; }, (o: any) => { o.settings.network = []; }]) {
+    const o = JSON.parse(JSON.stringify(saved)); hurt(o);
+    fs.writeFileSync(file, JSON.stringify(o));
+    assert.throws(() => ShowDocument.open(dir), (e: Error & { rescue: unknown }) => e.name === 'ShowUnreadable' && /it is damaged/.test(e.message) && !!e.rescue);
+  }
+  // a show from a newer app is not offered an older version in its place: it says to update
+  fs.writeFileSync(file, JSON.stringify({ ...saved, version: 99 }));
+  assert.throws(() => ShowDocument.open(dir), /newer Endless Cues/);
+});
+
 test('an unreadable show file with no version opens its newest backup; with neither, it says there is nothing', () => {
   const dir = path.join(tmp('broken2'), 'B.ecshow');
   fs.mkdirSync(dir, { recursive: true });

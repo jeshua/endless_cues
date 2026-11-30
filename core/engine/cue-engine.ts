@@ -2283,7 +2283,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
   /** Stop a cue and everything under it: waits cancelled, audio stopped. */
   stopTree(id: string, soft = false) {
     const cue = this.byId.get(id);
-    if (!cue) return;
+    // (a sound whose cue was deleted, or undone, while it played: it carries on until stopped, and this stops it)
+    if (!cue) { this.stopAudio(id); return; }
     this.endPlaylist(id);
     this.cancelWait(id);
     // (stopped on purpose: the cue it would have started when its post-wait ran out does not start)
@@ -2342,6 +2343,9 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (!r || !c || r.loop || r.pausedAt != null || !(pl.at + 1 < pl.order.length || g!.repeat)) return;
     const end = Number(c.cutAt) > 0 ? Number(c.cutAt) : this.durations.get(r.file) || 0;
     if (!(end > 0)) return;                                   // not measured yet: setDuration comes back here
+    // (a sound no longer than the crossfade plays out and the next follows it: else the next would come in as it
+    // starts, and with one child that repeats, start it again and again at the same moment)
+    if ((end - (Number(c.from) || 0)) / this.rateOf(r) <= xf) return;
     pl.timer = this.clock.setTimeout(() => {
       pl.timer = null;
       const now = this.running.get(id);

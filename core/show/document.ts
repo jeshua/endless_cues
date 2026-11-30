@@ -149,9 +149,14 @@ class ShowDocument extends EventEmitter {
     const d = new ShowDocument({ showDir });
     const file = ShowDocument.filePath(showDir);
     if (fs.existsSync(file)) {
-      let raw: unknown, why = '';
-      try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); if (!raw || typeof raw !== 'object' || Array.isArray(raw)) why = 'it is not a show'; }
-      catch (err) { why = err instanceof SyntaxError ? (fs.statSync(file).size ? 'it is cut short or damaged' : 'it is empty') : (err as Error).message; }
+      let raw: unknown, why = '', r: ReturnType<typeof show.normalise> | null = null;
+      // (a byte gone wrong in its format, or a setting that should hold others and holds something else, is as unreadable
+      // as a file cut short: the folder's versions are offered. A show from a newer app is not: it says to update.)
+      try {
+        raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw as { format?: unknown }).format !== show.FORMAT) why = 'it is not a show';
+        else if (!(Number((raw as { version?: unknown }).version) > show.VERSION)) { try { r = show.normalise(raw); } catch { why = 'it is damaged'; } }
+      } catch (err) { why = err instanceof SyntaxError ? (fs.statSync(file).size ? 'it is cut short or damaged' : 'it is empty') : (err as Error).message; }
       if (why) {
         const found = ShowDocument.rescueFor(showDir);
         if (!rescue || !found) throw new ShowUnreadable(why, found);
@@ -163,7 +168,7 @@ class ShowDocument extends EventEmitter {
         versions.atomicWrite(file, show.stringify(found.doc), { durable: true });
         raw = JSON.parse(show.stringify(found.doc));
       }
-      const r = show.normalise(raw);
+      if (!r) r = show.normalise(raw);
       d.doc = d.saved = r.doc; d.warnings = r.warnings;
       // unsaved changes from a session that ended without saving or discarding them
       try {

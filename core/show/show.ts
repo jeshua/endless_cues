@@ -245,12 +245,15 @@ function normalise(input: any): { doc: ShowDoc; warnings: string[] } {
     // what this version does not know (a field from a newer one, or written by hand) is kept as it was, and not played
     const known = new Set(['id', 'type', 'children', ...fieldsOf(raw.type).map((f) => f.key)]);
     for (const k of Object.keys(raw)) if (!known.has(k) && raw[k] !== undefined) cue[k] = raw[k];
-    if (TYPES[raw.type].container) cue.children = (raw.children || []).map((k: unknown, i: number) => cleanCue(k, `${where} › ${i + 1}`)).filter(isCue);
+    if (TYPES[raw.type].container && raw.children != null && !Array.isArray(raw.children)) warnings.push(`${where}: its cues cannot be read, dropped`);
+    if (TYPES[raw.type].container) cue.children = (Array.isArray(raw.children) ? raw.children : []).map((k: unknown, i: number) => cleanCue(k, `${where} › ${i + 1}`)).filter(isCue);
     return cue;
   };
   for (const [i, l] of (Array.isArray(input.lists) ? input.lists : []).entries()) {
+    if (!l || typeof l !== 'object' || Array.isArray(l)) { warnings.push(`list ${i + 1}: not a cue list, dropped`); continue; }
+    if (l.cues != null && !Array.isArray(l.cues)) warnings.push(`${l.name || `list ${i + 1}`}: its cues cannot be read, dropped`);
     // (`cart`: the list is drawn as a grid of buttons, cart.ts; a plain list has no such key)
-    doc.lists.push({ id: l.id || newId('list'), name: String(l.name || `List ${i + 1}`), ...(cart.cleanCart(l.cart) ? { cart: cart.cleanCart(l.cart)! } : {}), cues: (l.cues || []).map((c: unknown, j: number) => cleanCue(c, `${l.name || 'list'} #${j + 1}`)).filter(isCue) });
+    doc.lists.push({ id: l.id || newId('list'), name: String(l.name || `List ${i + 1}`), ...(cart.cleanCart(l.cart) ? { cart: cart.cleanCart(l.cart)! } : {}), cues: (Array.isArray(l.cues) ? l.cues : []).map((c: unknown, j: number) => cleanCue(c, `${l.name || 'list'} #${j + 1}`)).filter(isCue) });
   }
   if (!doc.lists.length) doc.lists.push({ id: newId('list'), name: 'Main', cues: [] });
   return { doc, warnings };

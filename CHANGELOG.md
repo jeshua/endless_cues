@@ -21,6 +21,10 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **Fixed: a playlist set to crossfade and repeat could restart a short song over and over** when the song was no longer than the crossfade (with one song in it, the app was stuck restarting it). Such a song now plays out and the next follows.
+- **Fixed: a sound still playing after its cue was deleted (or the add undone) could not be stopped from Active Cues;** only Panic or Fade All ended it.
+- **Fixed: some damaged show files stopped the show from opening instead of offering its last saved version** (one wrong byte in the file's header, or a list or a setting of the wrong kind). They are now treated like a file cut short: the saved versions are offered.
+- Long random runs of edits, undo and playback, and of show files damaged on disk, are now part of the tests (`test/random-show.test.ts`).
 
 ## 0.3.0-alpha.14 · 2026-11-30
 - **Fixed: a value being typed into a sound-design knob's box was put back to the old one** whenever the window drew again before Enter (while a sound played, or on a slow computer just after turning the knob).

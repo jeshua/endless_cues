@@ -28,6 +28,22 @@ test('a newer file version is refused with a reason', () => {
   assert.throws(() => show.normalise({ format: 'qlab' }), /not an Endless Cues show/);
 });
 
+test('a show file with something of the wrong kind where a list or its cues should be opens: what cannot be read is left out, and said', () => {
+  const base = () => JSON.parse(show.stringify(build([{ op: 'cue.add', cue: { type: 'group', number: '1', children: [{ type: 'memo' }] } }]).doc));
+  const damage: ((o: any) => void)[] = [
+    (o) => { o.lists = [null, 5, [], o.lists[0]]; },
+    (o) => { o.lists[0].cues = 'x'; },
+    (o) => { o.lists[0].cues[0].children = 'x'; },
+  ];
+  for (const [i, hurt] of damage.entries()) {
+    const o = base(); hurt(o);
+    const r = show.normalise(o);
+    assert.ok(r.warnings.length, `damage ${i} is said`);
+    assert.equal(show.stringify(show.normalise(JSON.parse(show.stringify(r.doc))).doc), show.stringify(r.doc), `damage ${i}: what opened normalises to itself`);
+    assert.doesNotThrow(() => show.toEngineDoc(r.doc), `damage ${i}: and plays`);
+  }
+});
+
 test('ops: add, set by number, refs, and the batch is atomic', () => {
   const s = build([
     { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'x.wav' } },

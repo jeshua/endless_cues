@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rig, build } from './helpers';
+import * as show from '../core/show/show';
+import { applyOps } from '../core/show/ops';
 import type { Rig, Built, SoundLine } from './helpers';
 import type { CueSpec } from '../core/show/ops';
 import type { EngineOptions } from '../core/engine/cue-engine';
@@ -372,6 +374,30 @@ test('a playlist group plays one child after another; repeat, shuffle, crossfade
 
   x = start({ shuffle: true }, { random: () => 0 });        // (a fixed "random": the order it gives is b, c, a)
   assert.deepEqual(playing(x), ['b']);
+});
+
+test('a sound whose cue was deleted while it played carries on, and its own Stop stops it', () => {
+  const s = build([{ op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'a.wav', loop: true } }]);
+  const r = rig(s.doc);
+  r.engine.go();
+  r.engine.load(show.toEngineDoc(applyOps(s.doc, [{ op: 'cue.remove', id: s.id('a') }]).doc));
+  assert.ok(r.audio.playing.has(s.id('a')), 'not cut off by the edit');
+  r.engine.stopCue(s.id('a'));
+  assert.ok(!r.audio.playing.has(s.id('a')) && !r.engine.running.has(s.id('a')));
+});
+
+test('a playlist whose sound is shorter than its crossfade plays it out and goes on, not round and round at one moment', () => {
+  const s = build([{ op: 'cue.add', ref: 'g', cue: { type: 'group', number: '1', mode: 'playlist', repeat: true, crossfade: 2, children: [{ type: 'audio', ref: 'a', file: 'a.wav' }] } }]);
+  const r = rig(s.doc);
+  const play = r.audio.play;
+  r.audio.play = (key, o) => { if (r.audio.calls.length > 50) throw new Error('started again and again'); play(key, o); };
+  r.engine.setDuration('a.wav', 1);
+  r.engine.go();
+  r.advance(0.5);
+  assert.equal(r.audio.calls.filter((c) => c[0] === 'play').length, 1, 'started once, and playing');
+  r.audio.playing.delete(s.id('a')); r.engine.audioEnded(s.id('a'));
+  assert.equal(r.audio.calls.filter((c) => c[0] === 'play').length, 2, 'round again when it ends');
+  assert.ok(r.engine.running.has(s.id('a')));
 });
 
 test('a fade out with an End at lands on the End at, and the sound stops there', () => {
