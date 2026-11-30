@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **An interface unplugged on Windows, on the native engine: a quarter of a second of silence, not two and a half.** Found with a MOTU M6's cable pulled under a playing sound: Windows says the device has gone some 2.6 s after it stops, and goes on calling it the default meanwhile. The engine now takes a device that has stopped asking for sound for 250 ms to have failed, moves to another output (not the one Windows still names the default, nor the same interface's other outputs), and listens to Windows for devices coming and going, as it does on a Mac.
+- The native engine's test scripts run on Windows, against any interface with a digital loopback input.
 
 ## 0.3.0-alpha.11 · 2026-11-30
 - **Choosing an output device could send the show straight back to the default.** Found on a real interface: as the output changes, the browser's audio pauses for a moment, and the app took that for the device failing ("… has gone"). It could also leave the sound stopped while saying it was running. Fixed.

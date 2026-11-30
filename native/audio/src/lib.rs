@@ -30,3 +30,5 @@ pub mod pcm;
 pub mod shared;
 pub mod stream;
 pub mod voice;
+#[cfg(windows)]
+pub mod win;

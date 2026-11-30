@@ -1,7 +1,7 @@
 //! The native engine's QA scripts (docs/internal/native-qa/): long runs and runs on real devices, which the tests
 //! (`cargo test`) do not do. Each prints one JSON object of what it found.
 //!
-//!   cargo run --release --example qa -- truth   [--device NAME] [--buffer N] [--loop-s S] [--stream-s S]
+//!   cargo run --release --example qa -- truth   [--device NAME] [--input NAME] [--buffer N] [--loop-s S] [--stream-s S]
 //!   cargo run --release --example qa -- soak    [--device NAME] [--minutes M] [--voices N]
 //!   cargo run --release --example qa -- devices [--rounds N]
 //!   cargo run --release --example qa -- latency [--clicks N]

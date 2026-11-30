@@ -92,7 +92,7 @@ pub fn run(args: &[String]) -> Value {
             "decoded_speed": speed(0), "streamed_speed": speed(1), "want_speed": 48000.0 / *ns as f64 }));
     }
     let gaps = c.gaps();
-    json!({ "rounds": rounds, "a": a, "b": b, "sinks": sinks, "changes": changes, "device_gaps_within_a_device": gaps.len(),
+    json!({ "rounds": rounds, "a": a, "b": b, "sinks": sinks, "changes": changes, "device_gaps_within_a_device": gaps.len(), "gaps_first": gaps.iter().take(30).map(|(f, d)| json!([f, *d as f64 / 1e6])).collect::<Vec<_>>(),
         "capture_dropped": c.blocks.iter().filter(|x| x.dropped).count(),
         "new_play_after_changes_exact": mode.map(|m| m["exact"].clone()),
         "no_such_output": bad, "devices_events": devices_said, "errors_or_ctx": errors, "exited_cleanly": clean })

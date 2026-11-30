@@ -18,7 +18,7 @@ pub const SPEAKERS: &str = "MacBook Pro Speakers";
 pub fn binary() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     // target/release/examples/qa → target/release/ec-audio
-    let p = exe.parent().unwrap().parent().unwrap().join("ec-audio");
+    let p = exe.parent().unwrap().parent().unwrap().join(format!("ec-audio{}", std::env::consts::EXE_SUFFIX));
     assert!(p.exists(), "build it first: cargo build --release ({})", p.display());
     p
 }
@@ -32,8 +32,14 @@ pub fn scratch(name: &str) -> PathBuf {
 
 /// The show app is not running (it would share the device; a run never starts beside it).
 pub fn the_show_is_not_running() {
-    let out = Command::new("pgrep").args(["-f", "^/[^-]*Endless Cues\\.app/Contents/MacOS/"]).output().unwrap();
-    if !out.stdout.is_empty() {
+    let running = if cfg!(windows) {
+        let out = Command::new("tasklist").args(["/FI", "IMAGENAME eq Endless Cues.exe", "/NH"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains("Endless Cues.exe")
+    } else {
+        let out = Command::new("pgrep").args(["-f", "^/[^-]*Endless Cues\\.app/Contents/MacOS/"]).output().unwrap();
+        !out.stdout.is_empty()
+    };
+    if running {
         eprintln!("the show's app is running: not starting");
         std::process::exit(3);
     }

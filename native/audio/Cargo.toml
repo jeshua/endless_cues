@@ -29,6 +29,11 @@ assert_no_alloc = "1.1"
 [target.'cfg(target_os = "macos")'.dependencies]
 coreaudio-rs = { version = "0.11", default-features = false, features = ["audio_unit", "core_audio"] }
 
+# (Windows: devices plugged in and taken out, said at once: see win.rs. The version cpal itself uses.)
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com"] }
+windows-core = "0.62"
+
 # The QA scripts (qa/main.rs): long runs and runs on real devices, by hand
 [[example]]
 name = "qa"

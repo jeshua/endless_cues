@@ -111,6 +111,8 @@ pub struct Meters {
     pub buffer_frames: AtomicU64,
     /// the longest a buffer took to render since this was read, as a share of the buffer's own time (1: all of it)
     pub load: Peak,
+    /// when the device last asked for a buffer (ns since `epoch()`; 0: not since its stream was opened)
+    pub called_ns: AtomicU64,
 }
 impl Default for Meters {
     fn default() -> Self {
@@ -127,6 +129,7 @@ impl Default for Meters {
             xruns: AtomicU64::new(0),
             buffer_frames: AtomicU64::new(0),
             load: Peak::default(),
+            called_ns: AtomicU64::new(0),
         }
     }
 }

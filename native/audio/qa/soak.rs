@@ -39,7 +39,17 @@ fn tone_file(path: &std::path::Path, secs: f64, sr: u32, ch: u16, hz: f64) {
     }
 }
 
+/// The engine's CPU (%) and memory (RSS, MB), from `ps` (on Windows the memory only, from `tasklist`; CPU -1).
+#[cfg(windows)]
+fn ps(pid: u32) -> (f64, f64) {
+    let o = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"]).output().unwrap();
+    let s = String::from_utf8_lossy(&o.stdout);
+    // ("ec-audio.exe","1234","Console","1","12,345 K": the last quoted field, whose own comma groups thousands)
+    let kb: String = s.trim().rsplit("\",\"").next().unwrap_or("").chars().filter(|c| c.is_ascii_digit()).collect();
+    (-1.0, kb.parse::<f64>().unwrap_or(0.0) / 1024.0)
+}
 /// The engine's CPU (%) and memory (RSS, MB), from `ps`.
+#[cfg(not(windows))]
 fn ps(pid: u32) -> (f64, f64) {
     let o = std::process::Command::new("ps").args(["-o", "%cpu=,rss=", "-p", &pid.to_string()]).output().unwrap();
     let s = String::from_utf8_lossy(&o.stdout);

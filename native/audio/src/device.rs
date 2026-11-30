@@ -145,6 +145,10 @@ pub struct CpalOut {
     /// where the running stream's mixer is between its buffers
     park: Option<Arc<Park>>,
     current: String,
+    /// the device the stream is on, by its id (`current` may be "default")
+    on: Option<String>,
+    /// a device that stopped asking for sound and has not yet left the system's list: not the default meanwhile
+    dead: Option<String>,
     /// the rate and outputs of the device it is on
     now: (f64, usize),
     meters: Arc<Meters>,
@@ -161,6 +165,8 @@ impl CpalOut {
             spare: Some(Box::new(mixer)),
             park: None,
             current: "default".into(),
+            on: None,
+            dead: None,
             now: (48000.0, 2),
             meters,
             errors,
@@ -178,6 +184,39 @@ impl CpalOut {
                 .find(|d| id_of(d).is_some_and(|n| n == name))
                 .ok_or_else(|| format!("there is no output named {name}")),
         }
+    }
+
+    /// The devices to try, in turn, for `id`. For the default, while the system still names a device that has
+    /// stalled its default (Windows does for some seconds after its cable is pulled, after it has left the list):
+    /// every other output first, those of the same interface last (its other pairs die with it), the default last of
+    /// all. Once the system names another default, the stalled device is forgotten.
+    fn candidates(&mut self, id: Option<&str>) -> Result<Vec<cpal::Device>, String> {
+        let default = self.find(id)?;
+        if id.is_some() {
+            return Ok(vec![default]);
+        }
+        let Some(dead) = self.dead.clone() else { return Ok(vec![default]) };
+        if id_of(&default).as_deref() != Some(dead.as_str()) {
+            self.dead = None;
+            return Ok(vec![default]);
+        }
+        let family = |n: &str| n.rfind(" (").map(|i| n[i..].to_string());
+        let kin = family(&dead);
+        let mut others: Vec<(bool, cpal::Device)> = self
+            .host
+            .output_devices()
+            .map(|ds| ds.collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|d| {
+                let n = id_of(&d)?;
+                (n != dead).then(|| (kin.is_some() && family(&n) == kin, d))
+            })
+            .collect();
+        others.sort_by_key(|(same, _)| *same);
+        let mut list: Vec<cpal::Device> = others.into_iter().map(|(_, d)| d).collect();
+        list.push(default);
+        Ok(list)
     }
 
     /// The mixer back from the running stream: taken from where it is parked between buffers. A stream in the middle
@@ -281,6 +320,7 @@ impl Clock {
         }
         self.last = Some((ts.callback, len));
         let now = now_ns();
+        self.meters.called_ns.store(now.max(1), Relaxed);
         // (macOS: the buffer's own host time, which cpal has, put on this program's clock)
         #[cfg(target_os = "macos")]
         if let Some(h) = crate::mac::instant_ns(&ts.callback) {
@@ -314,7 +354,6 @@ fn extra_ns(device: &cpal::Device, sr: f64) -> u64 {
     0
 }
 
-
 /// A stream of f32 samples (the usual case): the mixer writes into the device's buffer directly.
 fn build_f32(device: &cpal::Device, config: &cpal::StreamConfig, mut slot: Slot, errors: Sender<In>) -> Result<cpal::Stream, String> {
     let (ch, sr) = (config.channels as usize, config.sample_rate as f64);
@@ -333,14 +372,7 @@ fn build_f32(device: &cpal::Device, config: &cpal::StreamConfig, mut slot: Slot,
         }
         slot.clock.busy(t0, frames, sr);
     };
-    device
-        .build_output_stream(
-            config.clone(),
-            cb,
-            move |e| on_error(e, &errors),
-            None,
-        )
-        .map_err(|e| e.to_string())
+    device.build_output_stream(config.clone(), cb, move |e| on_error(e, &errors), None).map_err(|e| e.to_string())
 }
 
 /// A stream of other samples: the mixer renders f32 into a buffer of its own (made here, large enough for any
@@ -372,14 +404,7 @@ where
         slot.clock.busy(t0, data.len() / ch.max(1), sr);
         std::mem::forget(slot.park.put(m));
     };
-    device
-        .build_output_stream(
-            config.clone(),
-            cb,
-            move |e| on_error(e, &errors),
-            None,
-        )
-        .map_err(|e| e.to_string())
+    device.build_output_stream(config.clone(), cb, move |e| on_error(e, &errors), None).map_err(|e| e.to_string())
 }
 
 impl Output for CpalOut {
@@ -400,9 +425,16 @@ impl Output for CpalOut {
         })
     }
 
+    fn stalled(&mut self) {
+        self.dead = self.on.clone();
+    }
+
     fn open(&mut self, id: Option<&str>, tx: &mut Producer<Msg>) -> Opened {
+        if id.is_some() && id == self.dead.as_deref() {
+            self.dead = None; // (asked for by name: the operator's choice, or the show going back)
+        }
         let (sr0, ch0) = self.now;
-        let device = match self.find(id) {
+        let devices = match self.candidates(id) {
             Ok(d) => d,
             Err(e) => return Opened { sr: sr0, channels: ch0, id: self.current.clone(), fresh: None, error: Some(e) },
         };
@@ -418,9 +450,15 @@ impl Output for CpalOut {
         drop(self.stream.take());
         self.park = None;
         let was = self.current.clone();
-        match self.start(&device, mixer) {
-            Ok(()) => {
+        let mut tried = Err((String::new(), mixer));
+        for device in &devices {
+            let Err((_, m)) = tried else { break };
+            tried = self.start(device, m).map(|()| device);
+        }
+        match tried {
+            Ok(device) => {
                 self.current = id.unwrap_or("default").to_string();
+                self.on = id_of(device);
                 Opened { sr: self.now.0, channels: self.now.1, id: self.current.clone(), fresh, error: None }
             }
             Err((e, mixer)) => {

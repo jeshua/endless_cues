@@ -15,6 +15,8 @@ pub fn run(args: &[String]) -> Value {
     let stream_s = num("--stream-s", 180.0);
     let device = crate::arg(args, "--device").unwrap_or(BLACKHOLE).to_string();
     let buffer = crate::arg(args, "--buffer").unwrap_or("256").to_string();
+    // the input that hears the output (BlackHole's own; an interface's digital loopback has a name of its own)
+    let input = crate::arg(args, "--input").unwrap_or(&device).to_string();
     the_show_is_not_running();
     let dir = scratch("truth");
     let cap = dir.join("cap.wav");
@@ -36,7 +38,7 @@ pub fn run(args: &[String]) -> Value {
     let f_long = dir.join("long.wav");
     wav_f32(&f_long, SR as u32, 2, &ramp((SR as f64 * (stream_s + 5.0)) as usize, 2));
 
-    let rec = record(&device);
+    let rec = record(&input);
     let mut e = Engine::start(&["--device", &device, "--buffer", &buffer, "--capture", cap.to_str().unwrap()]);
     e.must(5.0, "ready", |v| v["type"] == "ready");
     for f in [&f_click, &f_ramp, &f_dc] {
@@ -245,6 +247,8 @@ pub fn run(args: &[String]) -> Value {
             let off = b as i64 - a as i64;
             let frames = cdata.len() / cch;
             let (mut same, mut differ, mut first_diff) = (0usize, 0usize, None);
+            // (an interface's loopback comes back at its own word length: how far off, as well as whether)
+            let (mut worst, mut worst_at, mut within_24bit) = (0f32, 0usize, 0usize);
             for f in 0..frames {
                 let g = f as i64 + off;
                 if g < 0 || (g as usize + 1) * cch > recorded.len() {
@@ -256,10 +260,18 @@ pub fn run(args: &[String]) -> Value {
                 } else {
                     differ += 1;
                     first_diff.get_or_insert(f);
+                    let d = (0..cch).map(|k| (cdata[f * cch + k] - recorded[g * cch + k]).abs()).fold(0f32, f32::max);
+                    if d <= 1.0 / 8_388_608.0 {
+                        within_24bit += 1;
+                    }
+                    if d > worst {
+                        (worst, worst_at) = (d, f);
+                    }
                 }
             }
             json!({ "offset_frames": off, "capture_frames": frames, "recorded_frames": recorded.len() / cch, "frames_compared": same + differ,
-                "frames_identical": same, "frames_different": differ, "first_different": first_diff })
+                "frames_identical": same, "frames_different": differ, "first_different": first_diff,
+                "different_within_one_24_bit_step": within_24bit, "worst_difference": worst, "worst_difference_db": 20.0 * (worst.max(1e-12) as f64).log10(), "worst_at": worst_at })
         }
         _ => json!({ "found": false, "recorded_frames": recorded.len() / cch }),
     };

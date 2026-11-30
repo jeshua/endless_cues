@@ -91,6 +91,7 @@ fn run(args: &[String]) -> i32 {
         mixer.capture = cap;
         let out = CpalOut::new(mixer, meters, in_tx.clone(), buffer);
         let mut c = Control::new(48000.0, 2, ends, ev_tx, in_tx.clone(), Box::new(out));
+        c.watch_stall = true;
         if let Err(e) = c.open(arg(args, "--device")) {
             eprintln!("[native] no audio device could be opened: {e}");
             return 2;
@@ -101,6 +102,13 @@ fn run(args: &[String]) -> i32 {
         {
             let tx = in_tx.clone();
             ec_audio::mac::watch(move |default_moved| {
+                let _ = tx.send(In::DevicesChanged(default_moved));
+            });
+        }
+        #[cfg(windows)]
+        {
+            let tx = in_tx.clone();
+            ec_audio::win::watch(move |default_moved| {
                 let _ = tx.send(In::DevicesChanged(default_moved));
             });
         }

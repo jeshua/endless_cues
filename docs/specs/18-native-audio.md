@@ -84,7 +84,14 @@ the tempo (`peaks`, `pcm`).
   (seen on BlackHole's meters; a mono WAV, and the same M4A now, read the same on both).
 - **Devices plugged in or taken out are said.** The engine listens to CoreAudio for a change of the devices or of the
   system's default output, and says `devices` (as the audio window does on `devicechange`), so the host's fallback
-  and return work; on the system default, it follows a new default, as the window's context does.
+  and return work; on the system default, it follows a new default, as the window's context does. On Windows it
+  listens to the system's `IMMNotificationClient` (`win.rs`) for the same.
+- **A device that stops asking for sound has failed.** A real device's buffers come every few milliseconds; one that
+  has asked for none in 250 ms (`STALL_NS`, `control.rs`) is said to have failed, once, as a device error is, and
+  the host moves the show to the default. Found on Windows, where a USB interface pulled out stops at once but is
+  said to have gone some 2.6 s later, and is named the system's default for that long: so the default, while it is
+  still the device that stalled, is taken to be every other output in turn (the same interface's other outputs last;
+  they die with it). A gap in the engine itself (the computer asleep) is not blamed on the device.
 - **An M4A's encoder priming is left out** (its `iTunSMPB` tag: AAC's 2112 frames of silence at the start, and its
   padding at the end), as Chromium leaves it out; MP3's is left out by symphonia from its LAME header.
 - **A file too long to hold is not decoded** (more than 2²⁸ samples: about 46 minutes of stereo at 48 kHz): `decoded`
@@ -103,7 +110,8 @@ Run on one Mac with no interface (docs/internal/native-qa.md): BlackHole (a digi
 virtual devices and the built-in speakers, measured through the capture and the loopback; the scripts are
 `native/audio/qa/` and `test/native-qa/webaudio.ts`, and `EC_SMOKE_NATIVE=1 npm run smoke` runs the smoke run on this
 engine (what fails there, and why, is in that report). Not yet: an audio interface (its latency, a real analogue
-round trip, more than two outputs), a device really unplugged (the engine's error path and its watcher have run only
-on a device list that did not change, and on `sink` to an output that is not there), a Video cue's sound (WebM's Opus: symphonia has no decoder for it, so
-the cue is unplayable on this engine), Windows (WASAPI) and Linux
-(ALSA), a system default changed under it, and listening to any of it.
+round trip, more than two outputs), a Video cue's sound (WebM's Opus: symphonia has no decoder for it, so
+the cue is unplayable on this engine), Linux (ALSA), and listening to any of it. Since then: a MOTU M6 on a Mac (in
+`CLAUDE.md`'s list), and on Windows 10 (WASAPI, 2026-11-30): its digital Loopback input heard every sample sent,
+within one step of 24 bits; 10 minutes of 32 sounds with no buffer missed; outputs changed under a playing sound;
+its cable pulled under a playing sound (0.3 s of silence, then the computer's output, and back when it returned).

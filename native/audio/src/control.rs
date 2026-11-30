@@ -50,6 +50,10 @@ pub trait Output {
     /// of the device it is on afterwards (the old one, if the new one would not open: `error` says why), and, if
     /// the mixer could not be got back from the old device, the queues of a new one.
     fn open(&mut self, id: Option<&str>, tx: &mut Producer<Msg>) -> Opened;
+    /// The device it is on has stopped asking for sound: until it has left the system's list (or is asked for by
+    /// name), the system's default is not taken to mean it (Windows goes on naming a pulled device the default for
+    /// some seconds).
+    fn stalled(&mut self) {}
 }
 
 /// The control thread's ends of the mixer: its queue in, its queue back, its meters.
@@ -131,7 +135,17 @@ pub struct Control {
     starved: u64,
     /// when a line that was not a command was last said (ns)
     bad_said_ns: u64,
+    /// a real device is watched for buffers it stops asking for (`stalled`), and whether that has been said
+    pub watch_stall: bool,
+    stall_said: bool,
+    /// when the stall was last looked for (ns): a gap in that is this program not running (the computer asleep), not
+    /// the device
+    stall_looked_ns: u64,
 }
+
+/// How long a real device may ask for no buffer before it is taken to have failed. Its buffers come every 3 to 12 ms;
+/// a device pulled out stops at once, while Windows says it has gone some 2.6 s later (a USB interface's cable).
+pub const STALL_NS: u64 = 250_000_000;
 
 fn num(v: &Value, k: &str) -> Option<f64> {
     v.get(k).and_then(Value::as_f64).filter(|x| x.is_finite())
@@ -198,6 +212,9 @@ impl Control {
             outch_said: String::new(),
             starved: 0,
             bad_said_ns: 0,
+            watch_stall: false,
+            stall_said: false,
+            stall_looked_ns: 0,
         }
     }
 
@@ -220,6 +237,9 @@ impl Control {
 
     /// The device, opened (None: the default). Says `sink` (when asked by a command) and `outputs`.
     pub fn open(&mut self, id: Option<&str>) -> Result<(), String> {
+        // (watched again from the new stream's first buffer)
+        self.meters.called_ns.store(0, Relaxed);
+        self.stall_said = false;
         let Opened { sr, channels, id, fresh, error } = self.out.open(id, &mut self.tx);
         if let Some((tx, rx)) = fresh {
             // the old device never gave the mixer back: a new one, set as the old one was (what was playing is gone)
@@ -860,6 +880,7 @@ impl Control {
 
     /// What the audio thread has said since: sounds that ended, and what it has finished with (let go of here).
     pub fn poll(&mut self) {
+        self.stalled();
         while let Ok(b) = self.rx.pop() {
             match b {
                 Back::Ended(id) => {
@@ -891,6 +912,30 @@ impl Control {
             self.device_error(e);
         }
         self.devices();
+    }
+
+    /// A real device that has stopped asking for buffers (pulled out, before the system says so) is said to have
+    /// failed, once, as a device error is: the host moves the show to the default output.
+    fn stalled(&mut self) {
+        if !self.watch_stall || self.stall_said {
+            return;
+        }
+        let now = now_ns();
+        let looked = std::mem::replace(&mut self.stall_looked_ns, now);
+        let last = self.meters.called_ns.load(Relaxed);
+        if looked == 0 || now > looked + STALL_NS / 2 {
+            // (this program was not running either: the device is given its time again from now)
+            if last != 0 {
+                self.meters.called_ns.store(now, Relaxed);
+            }
+            return;
+        }
+        if last == 0 || now < last + STALL_NS {
+            return;
+        }
+        self.stall_said = true;
+        self.out.stalled();
+        self.device_error(format!("it has asked for no sound for {} ms", (now - last) / 1_000_000));
     }
 
     pub fn device_error(&mut self, detail: String) {

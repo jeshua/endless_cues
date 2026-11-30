@@ -45,3 +45,64 @@ fn a_go_is_not_kept_waiting_by_the_list_of_devices() {
         _ => panic!("the devices"),
     }
 }
+
+/// What `stalled` heard: the events of the control thread, polled every 4 ms for `ms` (as the program's loop does).
+fn polled(c: &mut Control, events: &crossbeam_channel::Receiver<String>, ms: u64) -> Vec<Value> {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        c.poll();
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    events.try_iter().map(|l| serde_json::from_str(&l).unwrap()).filter(|e: &Value| e["type"] == "ctx").collect()
+}
+
+#[test]
+fn a_device_that_stops_asking_for_sound_is_said_to_have_failed_once() {
+    use ec_audio::shared::now_ns;
+    use std::sync::atomic::Ordering::Relaxed;
+    let meters = Arc::new(Meters::default());
+    let (ev_tx, events) = unbounded();
+    let (in_tx, _in_rx) = unbounded();
+    let (_mixer, ends) = engine(48000.0, 2, meters.clone());
+    let mut c = Control::new(48000.0, 2, ends, ev_tx, in_tx, Box::new(Slow));
+    c.watch_stall = true;
+    // not before its first buffer
+    assert!(polled(&mut c, &events, 300).is_empty(), "nothing said of a device that has not started");
+    // a device asking every 5 ms: nothing said
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(400) {
+        meters.called_ns.store(now_ns(), Relaxed);
+        c.poll();
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert!(events.try_iter().all(|l| !l.contains("\"ctx\"")), "nothing said of a device that is asking");
+    // then it stops: said once, within the limit and a little
+    let stopped = Instant::now();
+    let said = polled(&mut c, &events, 600);
+    assert_eq!(said.len(), 1, "said once: {said:?}");
+    assert_eq!(said[0]["error"], true);
+    assert!(stopped.elapsed() >= Duration::from_millis(250));
+    // opened again: not said again until the new stream has asked and then stopped
+    c.open(None).unwrap();
+    assert!(polled(&mut c, &events, 400).is_empty(), "a new stream that has not asked yet is not stalled");
+}
+
+#[test]
+fn a_gap_in_this_program_itself_is_not_the_device_failing() {
+    use ec_audio::shared::now_ns;
+    use std::sync::atomic::Ordering::Relaxed;
+    let meters = Arc::new(Meters::default());
+    let (ev_tx, events) = unbounded();
+    let (in_tx, _in_rx) = unbounded();
+    let (_mixer, ends) = engine(48000.0, 2, meters.clone());
+    let mut c = Control::new(48000.0, 2, ends, ev_tx, in_tx, Box::new(Slow));
+    c.watch_stall = true;
+    meters.called_ns.store(now_ns(), Relaxed);
+    c.poll();
+    // the whole program held up (the computer asleep) past the limit: the device is given its time again
+    std::thread::sleep(Duration::from_millis(400));
+    c.poll();
+    assert!(events.try_iter().all(|l| !l.contains("\"ctx\"")), "a program that was not running blames no device");
+    meters.called_ns.store(now_ns(), Relaxed);
+    assert!(polled(&mut c, &events, 100).is_empty());
+}
