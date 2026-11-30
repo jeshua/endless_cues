@@ -150,14 +150,15 @@ async function audioDepth({ host, win, check, timed = check, until, page, sleep,
   host.cmd({ op: 'device', id: iface.id });
   host.audioEvent({ type: 'devices', list: [builtIn], inputs: [], current: 'default' });
   check('the chosen output going away moves the show to the default output, and says so', snap().mixer.fallback && snap().mixer.fallback!.label === 'Smoke Interface' && snap().mixer.device === 'default' && /has gone/.test(snap().notice), [snap().mixer.fallback, snap().mixer.device, snap().notice]);
-  host.audioEvent({ type: 'devices', list: [builtIn, iface], inputs: [], current: 'default' });
-  check('…and its return moves it back', !snap().mixer.fallback && snap().mixer.device === iface.id && /is back/.test(snap().notice), [snap().mixer.fallback, snap().mixer.device, snap().notice]);
-  // with sound playing, opening the output again would be a gap in it: the return waits until nothing is playing
-  host.audioEvent({ type: 'devices', list: [builtIn], inputs: [], current: 'default' });
+  // back with a sound playing: the show goes back at once (the house hears the interface, not this computer's own output)
   host.cmd({ op: 'fire', number: 'AD6' });
   await until(() => host.isSounding(), 3000);
   host.audioEvent({ type: 'devices', list: [builtIn, iface], inputs: [], current: 'default' });
-  check('back while a sound is playing, the show stays where it is, and says why', host.isSounding() && snap().mixer.device === 'default' && /is back\. Playing stays on this computer’s output until nothing is playing/.test(snap().notice), [snap().mixer.device, snap().notice]);
+  check('…and its return moves it back at once, with a sound playing', host.isSounding() && !snap().mixer.fallback && snap().mixer.device === iface.id && /is back: playing on it again/.test(snap().notice), [snap().mixer.fallback, snap().mixer.device, snap().notice]);
+  // a cable that is going: gone and back again within the minute, with the sound still playing. Not a second gap in it.
+  host.audioEvent({ type: 'devices', list: [builtIn], inputs: [], current: 'default' });
+  host.audioEvent({ type: 'devices', list: [builtIn, iface], inputs: [], current: 'default' });
+  check('back for the second time in a minute while a sound is playing, the show stays where it is, and says why', host.isSounding() && snap().mixer.device === 'default' && /is back, for the second time in a minute\. Playing stays on this computer’s output until nothing is playing/.test(snap().notice), [snap().mixer.device, snap().notice]);
   host.cmd({ op: 'panic', hard: true });
   check('…and goes back as soon as nothing is', await until(() => !host.isSounding() && snap().mixer.device === iface.id && /is back: playing on it again/.test(snap().notice), 3000), [snap().mixer.device, snap().notice]);
   // …and one that went again while it waited is not gone back to

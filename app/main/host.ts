@@ -1133,10 +1133,13 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   let revivedAt = 0;                   // when an output that had stopped was last opened again (tried again every ten seconds, not at every message that it is still stopped)
   let sinkAskedAt = 0;                 // when the output was last asked to change (by the watcher or the operator)
   const sinkTo = (id: string) => { sinkAskedAt = Date.now(); if (smoke) onAudioEvent({ type: 'sink', id, ok: true, fallback: true }); else audioCmd({ op: 'sink', id, fallback: true }); };      // (a test run opens no device, ever)
+  const FLAKY_MS = 60000;
+  let returnedAt = 0;                  // when the show last went back to a chosen output that had returned
   let backTo: { id: string; label: string } | null = null;      // the chosen output, back while sound was playing: gone back to when nothing is
   function returnWhenQuiet() {
     if (!backTo || engine.running.size) return;
     const to = backTo; backTo = null;
+    returnedAt = Date.now();
     log(`[audio] nothing is playing: the show returns to ${to.label}`);
     sinkTo(to.id);
     notice(`${to.label} is back: playing on it again.`, 8000);
@@ -1154,13 +1157,18 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       sinkTo('default');
       notice(`${name} has gone: playing on this computer’s output until it is back. Restart anything that stopped.`, 15000);
     } else if (a.do === 'return') {
-      // Opening an output again is a gap in whatever is playing, and a cable that is going comes and goes: with sound
-      // playing, the move waits until nothing is (returnWhenQuiet), and the operator may make it sooner.
-      if (engine.running.size) {
+      // Back at once: the house hears the interface, not this computer's own output, and a sound left there until
+      // its cue ended might not be heard at all. Opening an output again is a short gap in what is playing, though,
+      // and a cable that is going comes and goes: one that was back less than a minute ago and went again is not gone
+      // back to under a playing sound a second time. Then the move waits until nothing is playing (returnWhenQuiet),
+      // and the operator may make it sooner.
+      const flaky = Date.now() - returnedAt < FLAKY_MS;
+      if (flaky && engine.running.size) {
         backTo = { id: a.id!, label: name };
-        log(`[audio] ${name} is back: the show returns to it when nothing is playing`);
-        notice(`${name} is back. Playing stays on this computer’s output until nothing is playing, so the sound is not interrupted; to move now, choose it in Settings ▸ Audio.`, 15000);
+        log(`[audio] ${name} is back again: the show returns to it when nothing is playing`);
+        notice(`${name} is back, for the second time in a minute. Playing stays on this computer’s output until nothing is playing, so the sound is not interrupted again; to move now, choose it in Settings ▸ Audio.`, 15000);
       } else {
+        returnedAt = Date.now();
         log(`[audio] ${name} is back: the show returns to it`);
         sinkTo(a.id!);
         notice(`${name} is back: playing on it again.`, 8000);
