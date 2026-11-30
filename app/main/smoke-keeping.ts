@@ -97,6 +97,61 @@ async function run({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 
   await until(() => snap().show.dir === odd, 4000);
   check('a show holding something this version cannot keep as written says so in the window', snap().show.warnings.length > 0 && /in this show could not be read as written: /.test(said()), [snap().show.warnings, said()]);
 
+  // ── the questions asked before a show is left (a test run answers them: global.ecAsk, app/main/main.ts) ──
+  const asked = () => global.ecAsk!.asked, saidBox = () => global.ecAsk!.said;
+  const app_ = (c: object) => page<{ ok?: boolean; canceled?: boolean; error?: string }>(`window.ec.app(${JSON.stringify(c)})`);
+  const answer = (...n: number[]) => { global.ecAsk = { asked: [], answers: n, said: [] }; };
+  host.openUntitled();
+  host.open(dir);
+  await until(() => snap().show.dir === dir, 4000);
+  host.cmd({ op: 'revert' });
+  host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: '#1', props: { name: 'Asked about' } }], label: 'rename' });
+  answer(2);                                                        // Cancel
+  let r = await app_({ op: 'new' });
+  check('New Show with unsaved changes asks first; Cancel leaves the show as it is', !!r.canceled && snap().show.dir === dir && snap().show.dirty && /^Save the 1 unsaved change to “/.test(asked()[0].message) && asked()[0].buttons!.join('|') === 'Save|Don’t Save|Cancel', [r, asked()]);
+  if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
+    answer(0);                                                      // Save, into a folder that cannot be written
+    fs.chmodSync(dir, 0o555);
+    try { r = await app_({ op: 'new' }); } finally { fs.chmodSync(dir, 0o755); }
+    check('…Save, when the save fails, does not let the show be replaced, and says why', !!r.canceled && snap().show.dir === dir && snap().show.dirty && saidBox().length === 1 && /^The show was not saved: its folder cannot be written to\./.test(saidBox()[0].text) && /Nothing has been lost/.test(saidBox()[0].text), [r, saidBox()]);
+  }
+  answer(0);                                                        // Save
+  r = await app_({ op: 'new' });
+  check('…Save keeps the change and then makes the new show', !!r.ok && snap().show.untitled && JSON.parse(fs.readFileSync(file, 'utf8')).lists[0].cues[0].name === 'Asked about', [r, snap().show.dir]);
+  host.open(dir);
+  await until(() => snap().show.dir === dir, 4000);
+  host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: '#1', props: { name: 'Not wanted' } }], label: 'rename' });
+  answer(1);                                                        // Don't Save
+  r = await app_({ op: 'new' });
+  check('…Don’t Save lets it go, and the change does not come back when the show is opened again', !!r.ok && snap().show.untitled && !fs.existsSync(path.join(dir, 'show.unsaved.json')), [r, fs.readdirSync(dir)]);
+  // a show in no folder, with a cue: asked about though nothing is “unsaved” against a file
+  host.cmd({ op: 'edit', ops: [{ op: 'cue.add', cue: { type: 'memo', number: '1', name: 'Only here' } }], label: 'a cue' });
+  answer(2);
+  r = await app_({ op: 'open-path', path: dir });
+  check('opening another show over one that is in no folder asks, and Cancel keeps it', !!r.canceled && snap().show.untitled && snap().rows.length === 1 && /This show is not in a folder yet/.test(asked()[0].detail || ''), [r, asked()]);
+  answer(1);
+  r = await app_({ op: 'open-path', path: dir });
+  check('…Don’t Save opens the other, and the one let go is not offered back at the next start', !!r.ok && snap().show.dir === dir && !fs.existsSync(journal) && !host.recoverUntitled(), [r, fs.existsSync(journal)]);
+  // cues running: a word first, and Cancel leaves them running
+  host.cmd({ op: 'fire', number: '1' });
+  await until(() => host.isSounding(), 3000);
+  answer(1);
+  r = await app_({ op: 'new' });
+  check('with cues running, New Show says they will stop, and Cancel leaves them running', !!r.canceled && host.isSounding() && snap().show.dir === dir && asked()[0].message === 'Cues are running.', [r, asked()]);
+  answer(0);
+  r = await app_({ op: 'new' });
+  check('…Stop and Continue makes the new show', !!r.ok && snap().show.untitled && !host.isSounding(), r);
+  // the unreadable show file, as the app meets it: asked, and opened from its last version
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').slice(0, 50));
+  answer(1);
+  r = await app_({ op: 'open-path', path: dir });
+  check('a show file that cannot be read asks before anything is touched; Cancel leaves it', !!r.canceled && snap().show.untitled && fs.readFileSync(file, 'utf8').length === 50 && asked()[0].message === 'The show file cannot be read.' && /The folder has the version saved/.test(asked()[0].detail || ''), [r, asked()]);
+  answer(0);
+  r = await app_({ op: 'open-path', path: dir });
+  check('…Open It opens its last saved version', !!r.ok && snap().show.dir === dir && snap().rows.length >= 3, [r, snap().rows.length]);
+  global.ecAsk = undefined;
+
+  host.cmd({ op: 'panic', hard: true });
   host.openUntitled();
   await until(() => snap().show.untitled && snap().rows.length === 0, 4000);
 }

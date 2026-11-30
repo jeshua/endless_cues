@@ -126,6 +126,17 @@ type Assistant = ReturnType<typeof createAssistant>;
 type Updates = ReturnType<typeof createAppUpdates>;
 // (a test run's right-click menu: what would have been shown, and what to pick from it)
 declare global { var ecCueMenu: { items: CueMenuItem[]; picks: (string | null)[] } | undefined }
+/** A test run has no screen for a question: it is handed the answers (the button's place, in order), and keeps what
+ *  was asked and what was said. With no answers waiting it is not asked at all, as a test run never was. */
+declare global { var ecAsk: { asked: { message: string; detail?: string; buttons?: string[] }[]; answers: number[]; said: { title: string; text: string }[] } | undefined }
+const asks = () => (global.ecAsk ||= { asked: [], answers: [], said: [] });
+/** Whether a question would be put now: always to a person; in a test run, only while it holds answers for them. */
+const asking = () => !TEST || asks().answers.length > 0;
+function ask(o: Electron.MessageBoxSyncOptions): number {
+  if (TEST) { const a = asks(); a.asked.push({ message: o.message, detail: o.detail, buttons: o.buttons }); return a.answers.length ? a.answers.shift()! : (o.cancelId ?? 0); }
+  return win && !win.isDestroyed() ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o);
+}
+function tell(title: string, text: string) { if (TEST) asks().said.push({ title, text }); else dialog.showErrorBox(title, text); }
 
 const SMOKE = process.argv.some((a) => a.startsWith('--smoke'));
 // A virtual user's session (test/users): the app as the smoke test runs it, driven through app/main/drive.ts.
@@ -372,14 +383,14 @@ function openShow(dir: string): HostResult {
     let err = first as Error;
     // a show file cut short by a full disk or a power cut: the folder's last saved version (or backup) is offered in its place
     const rescue = err.name === 'ShowUnreadable' ? (err as ShowUnreadable).rescue : null;
-    if (rescue && !TEST) {
+    if (rescue && asking()) {
       const o: Electron.MessageBoxSyncOptions = { type: 'warning', buttons: ['Open It', 'Cancel'], defaultId: 0, cancelId: 1, message: 'The show file cannot be read.',
         detail: `${dir}\n\n${err.message} The folder has ${rescue.label}. Open that in its place?\n\nThe unreadable file is kept beside it, and unsaved changes made since come back as well.` };
-      if ((win && !win.isDestroyed() ? dialog.showMessageBoxSync(win, o) : dialog.showMessageBoxSync(o)) !== 0) return { canceled: true };
+      if (ask(o) !== 0) return { canceled: true };
       try { host.open(dir, false, { rescue: true }); return { ok: true }; } catch (again) { err = again as Error; }
     }
     log(`[show] could not open ${dir}: ${err.stack || err}`);
-    dialog.showErrorBox('Could not open the show', `${dir}\n\n${err.message}${err.name === 'ShowUnreadable' && !rescue ? ' The folder has no saved version or backup to open in its place.' : ''}`);
+    tell('Could not open the show', `${dir}\n\n${err.message}${err.name === 'ShowUnreadable' && !rescue ? ' The folder has no saved version or backup to open in its place.' : ''}`);
     return { error: err.message };
   }
 }
@@ -791,29 +802,29 @@ app.whenReady().then(async () => {
 let quitDecided = false;
 /** The unsaved-changes question, as quitting asks it: resolves true when the app may go (saved, not saved, or nothing to save). */
 async function askToSave() {
-  if (TEST || !host || !host.isUnkept()) return true;
+  if (!host || !host.isUnkept() || !asking()) return true;
   const untitled = !host.document.showDir;
   const n = host.document.unsaved().length;
-  const r = dialog.showMessageBoxSync(win!, { type: 'warning', buttons: [untitled ? 'Save…' : 'Save', 'Don’t Save', 'Cancel'], defaultId: 0, cancelId: 2,
+  const r = ask({ type: 'warning', buttons: [untitled ? 'Save…' : 'Save', 'Don’t Save', 'Cancel'], defaultId: 0, cancelId: 2,
     message: n ? `Save the ${n} unsaved change${n === 1 ? '' : 's'} to “${host.document.doc.title}”?` : `Save “${host.document.doc.title}”?`, detail: untitled ? 'This show is not in a folder yet.' : 'Changes are kept only when you save.' });
   if (r === 2) return false;
   // (not wanted: a show with no folder is not offered back the next time the app starts)
   if (r === 1) { host.document.revert(); if (untitled) host.document.dropJournal(); return true; }
-  if (untitled) { const x = await saveShowAs(); if (x && x.error) dialog.showErrorBox('The show was not saved', x.error); return !!(x && x.ok); }
+  if (untitled) { const x = await saveShowAs(); if (x && x.error) tell('The show was not saved', x.error); return !!(x && x.ok); }
   // a save that failed (a full disk, a drive that has gone) is never taken for a save: the show stays open, and says why
   const x = host.cmd({ op: 'save' });
-  if (x && x.error) { log(`[show] the save failed: ${x.error}`); dialog.showErrorBox('The show was not saved', `${x.error}\n\nNothing has been lost: the show is still open with its changes. Save As puts it somewhere else.`); return false; }
+  if (x && x.error) { log(`[show] the save failed: ${x.error}`); tell('The show was not saved', `${x.error}\n\nNothing has been lost: the show is still open with its changes. Save As puts it somewhere else.`); return false; }
   return true;
 }
 /** Before another show takes this one's place: a word if cues are running (they stop), then the question quitting asks. */
 async function leave() {
-  if (TEST || !host) return true;
-  if (host.isSounding() && dialog.showMessageBoxSync(win!, { type: 'warning', buttons: ['Stop and Continue', 'Cancel'], defaultId: 1, cancelId: 1,
+  if (!host || !asking()) return true;
+  if (host.isSounding() && ask({ type: 'warning', buttons: ['Stop and Continue', 'Cancel'], defaultId: 1, cancelId: 1,
     message: 'Cues are running.', detail: 'Opening another show stops everything that is playing.' }) !== 0) return false;
   return askToSave();
 }
 app.on('before-quit', (e) => {
-  if (TEST || !host || quitDecided || !host.isUnkept() || (host.isSounding() && Date.now() - quitAskedAt >= 3000)) return;
+  if (!host || quitDecided || !host.isUnkept() || !asking() || (host.isSounding() && Date.now() - quitAskedAt >= 3000)) return;
   e.preventDefault();
   askToSave().then((ok) => { if (ok) { quitDecided = true; app.quit(); } });
 });

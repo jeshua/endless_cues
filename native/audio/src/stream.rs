@@ -88,11 +88,31 @@ fn put(tx: &mut Producer<f32>, samples: &[f32]) -> bool {
     true
 }
 
-/// A file's samples to the ring's channel count (extra channels left out, a missing one silent).
+/// A file's samples to the ring's channel count (extra channels left out, a missing one silent). A file that turns
+/// out to have one channel where its header promised more (a mono AAC in an M4A says nothing, and is taken for two)
+/// is heard on every channel, as a mono sound is: not on the left alone.
 fn fit(s: &[f32], have: usize, want: usize, out: &mut Vec<f32>) {
     out.clear();
     for f in s.chunks_exact(have) {
-        out.extend((0..want).map(|c| f.get(c).copied().unwrap_or(0.0)));
+        out.extend((0..want).map(|c| f.get(c).copied().unwrap_or(if have == 1 { f[0] } else { 0.0 })));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit;
+
+    #[test]
+    fn a_file_with_one_channel_fills_every_channel_of_its_ring_and_a_missing_one_of_several_is_silent() {
+        let mut out = Vec::new();
+        fit(&[0.5, -0.25], 1, 2, &mut out);
+        assert_eq!(out, [0.5, 0.5, -0.25, -0.25]);
+        fit(&[0.1, 0.2, 0.3, 0.4], 2, 2, &mut out);
+        assert_eq!(out, [0.1, 0.2, 0.3, 0.4]);
+        fit(&[0.1, 0.2, 0.3, 0.4], 2, 3, &mut out);
+        assert_eq!(out, [0.1, 0.2, 0.0, 0.3, 0.4, 0.0]);
+        fit(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], 3, 2, &mut out);
+        assert_eq!(out, [0.1, 0.2, 0.4, 0.5]);
     }
 }
 

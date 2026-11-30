@@ -35,6 +35,7 @@ The whole app, as it is now (what changed in each version follows).
 - **A long sound's waveform no longer holds up the cue after it.** Waveforms and tempo files are read in the background; before, a long WAV was read in one go just as it started playing.
 - AIFF and CAF sounds: their playable copies are kept in the app's own folder, where the system does not clear them away under a show left running for days.
 - On a Mac, "cannot be reached" for a light universe or a network patch now says to check the Local Network permission.
+- **The native audio engine** (experimental): sounds now carry on when the output is changed or lost (before, everything playing stopped), and a streamed mono M4A plays on both sides, not the left alone.
 - **QLab import, checked against workspaces made in QLab 5.6.3 for the purpose:**
   - Timecode at 29.97 without drops (QLab's default for a timecode trigger) was not read at all; it is now, and a Timecode cue at a rate this app does not have says what the difference costs (3.6 s an hour).
   - QLab's "30 drop" counts a true 30 frames a second with drop-frame numbers: its start times now come across as QLab shows them.

@@ -1,8 +1,12 @@
 //! The audio device (cpal), and the clock a test run uses instead.
 //!
-//! The mixer lives in the device's callback. To move it to another device it is handed over through a queue, never
-//! a lock: the control thread asks for it (`Msg::Detach`), the callback gives it back at the end of its next
-//! buffer, and the new device's callback picks it up from its own queue at the start of its first.
+//! The mixer is parked between buffers (`Park`: one pointer, swapped, never a lock): a device's callback takes it
+//! for the length of a buffer and puts it back. To move it to another device the control thread takes it from where
+//! it is parked, and the old device's callback, finding nothing there, writes silence until it is closed.
+//!
+//! So a device that has died (its cable pulled: no more callbacks, ever) still gives the mixer up, with every sound
+//! in it where it was: on the device opened next they play on from there. (Before, the mixer was inside the callback
+//! and was asked for through a queue: a dead device never answered, and what was playing was lost.)
 
 use crate::control::{Ends, In, Opened, Output};
 use crate::mixer::{Back, Mixer, Msg};
@@ -10,9 +14,10 @@ use crate::shared::{now_ns, Meters, MAX_OUT};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use crossbeam_channel::Sender;
-use rtrb::{Consumer, Producer, RingBuffer};
+use rtrb::{Producer, RingBuffer};
 use serde_json::{json, Value};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::AtomicPtr;
+use std::sync::atomic::Ordering::{AcqRel, Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -21,6 +26,38 @@ pub fn engine(sr: f64, channels: usize, meters: Arc<Meters>) -> (Mixer, Ends) {
     let (tx, rx) = RingBuffer::<Msg>::new(8192);
     let (btx, brx) = RingBuffer::<Back>::new(16384);
     (Mixer::new(sr, channels, rx, btx, meters.clone()), Ends { tx, rx: brx, meters })
+}
+
+/// Where the mixer is between buffers: taken by the one callback that has this device for the length of a buffer,
+/// or by the control thread when the device is being left. Whoever finds it gone goes without.
+pub struct Park(AtomicPtr<Mixer>);
+
+impl Park {
+    pub fn empty() -> Arc<Park> {
+        Arc::new(Park(AtomicPtr::new(std::ptr::null_mut())))
+    }
+    /// The mixer, if it is parked (None: someone has it, or it has been taken away for good).
+    #[inline]
+    pub fn take(&self) -> Option<Box<Mixer>> {
+        let p = self.0.swap(std::ptr::null_mut(), AcqRel);
+        // (a pointer that came from `put`'s Box and has been swapped out: this is the only owner of it now)
+        (!p.is_null()).then(|| unsafe { Box::from_raw(p) })
+    }
+    /// The mixer, parked (a mixer found already there is the one that stays: this one is given back).
+    #[inline]
+    pub fn put(&self, m: Box<Mixer>) -> Option<Box<Mixer>> {
+        let p = Box::into_raw(m);
+        match self.0.compare_exchange(std::ptr::null_mut(), p, AcqRel, Relaxed) {
+            Ok(_) => None,
+            Err(_) => Some(unsafe { Box::from_raw(p) }),
+        }
+    }
+}
+
+impl Drop for Park {
+    fn drop(&mut self) {
+        drop(self.take());
+    }
 }
 
 /// A test run's clock: no device, the mixer rendered in real time on a thread of its own (into nothing). Each block
@@ -59,8 +96,8 @@ pub struct CpalOut {
     stream: Option<cpal::Stream>,
     /// the mixer while no device has it
     spare: Option<Box<Mixer>>,
-    /// the running stream's way of giving the mixer back
-    back: Option<Consumer<Box<Mixer>>>,
+    /// where the running stream's mixer is between its buffers
+    park: Option<Arc<Park>>,
     current: String,
     /// the rate and outputs of the device it is on
     now: (f64, usize),
@@ -76,7 +113,7 @@ impl CpalOut {
             host: cpal::default_host(),
             stream: None,
             spare: Some(Box::new(mixer)),
-            back: None,
+            park: None,
             current: "default".into(),
             now: (48000.0, 2),
             meters,
@@ -97,21 +134,23 @@ impl CpalOut {
         }
     }
 
-    /// The mixer back from the running stream (it is asked for, and given at the end of the stream's next buffer).
-    fn take_back(&mut self, tx: &mut Producer<Msg>) -> Option<Box<Mixer>> {
+    /// The mixer back from the running stream: taken from where it is parked between buffers. A stream in the middle
+    /// of a buffer has it for that long; a stream that has died has left it parked, and it is had at once.
+    fn take_back(&mut self, _tx: &mut Producer<Msg>) -> Option<Box<Mixer>> {
         if let Some(m) = self.spare.take() {
             return Some(m);
         }
-        let back = self.back.as_mut()?;
-        let _ = tx.push(Msg::Detach);
+        let park = self.park.as_ref()?;
         let until = Instant::now() + Duration::from_millis(1500);
-        while Instant::now() < until {
-            if let Ok(m) = back.pop() {
+        loop {
+            if let Some(m) = park.take() {
                 return Some(m);
+            }
+            if Instant::now() >= until {
+                return None;
             }
             std::thread::sleep(Duration::from_millis(1));
         }
-        None
     }
 
     /// A stream on `device` with the mixer handed to it; on failure the mixer is given back.
@@ -132,9 +171,8 @@ impl CpalOut {
             }
         }
         mixer.set_device(sr, channels);
-        let (mut inbox_tx, inbox) = RingBuffer::<Box<Mixer>>::new(1);
-        let (outbox, back) = RingBuffer::<Box<Mixer>>::new(1);
-        let slot = Slot { mixer: None, inbox, outbox, clock: Clock::new(extra_ns(device, sr), self.meters.clone()) };
+        let park = Park::empty();
+        let slot = Slot { park: park.clone(), clock: Clock::new(extra_ns(device, sr), self.meters.clone()) };
         let errors = self.errors.clone();
         let built = match cfg.sample_format() {
             SampleFormat::F32 => build_f32(device, &config, slot, errors),
@@ -150,21 +188,19 @@ impl CpalOut {
         if let Err(e) = stream.play() {
             return Err((e.to_string(), mixer));
         }
-        if let Err(rtrb::PushError::Full(m)) = inbox_tx.push(mixer) {
-            return Err(("the device's queue was full".into(), m));
+        if let Some(m) = park.put(mixer) {
+            return Err(("the device already had a mixer".into(), m));
         }
         self.stream = Some(stream);
-        self.back = Some(back);
+        self.park = Some(park);
         self.now = (sr, channels);
         Ok(())
     }
 }
 
-/// What a stream's callback does with the mixer: picks it up when it arrives, renders, and gives it back when asked.
+/// What a stream's callback has: where its mixer is parked, and the device's clock.
 struct Slot {
-    mixer: Option<Box<Mixer>>,
-    inbox: Consumer<Box<Mixer>>,
-    outbox: Producer<Box<Mixer>>,
+    park: Arc<Park>,
     clock: Clock,
 }
 
@@ -232,27 +268,6 @@ fn extra_ns(device: &cpal::Device, sr: f64) -> u64 {
     0
 }
 
-impl Slot {
-    /// The mixer for this buffer (None: it has not arrived, or has gone).
-    #[inline]
-    fn get(&mut self) -> Option<&mut Mixer> {
-        if self.mixer.is_none() {
-            self.mixer = self.inbox.pop().ok();
-        }
-        self.mixer.as_deref_mut()
-    }
-    /// After the buffer: the mixer handed back if it was asked for.
-    #[inline]
-    fn done(&mut self) {
-        if self.mixer.as_ref().is_some_and(|m| m.detached) {
-            if let Some(b) = self.mixer.take() {
-                if let Err(rtrb::PushError::Full(b)) = self.outbox.push(b) {
-                    self.mixer = Some(b);
-                }
-            }
-        }
-    }
-}
 
 /// A stream of f32 samples (the usual case): the mixer writes into the device's buffer directly.
 fn build_f32(device: &cpal::Device, config: &cpal::StreamConfig, mut slot: Slot, errors: Sender<In>) -> Result<cpal::Stream, String> {
@@ -261,12 +276,16 @@ fn build_f32(device: &cpal::Device, config: &cpal::StreamConfig, mut slot: Slot,
         let t0 = now_ns();
         let frames = data.len() / ch.max(1);
         let (present, lat) = slot.clock.tick(info, frames, sr);
-        match slot.get() {
-            Some(m) => m.render(data, present, lat),
+        // (the mixer for this buffer, and parked again after it; none: it has not arrived, or has been taken away)
+        match slot.park.take() {
+            Some(mut m) => {
+                m.render(data, present, lat);
+                // (parked again; were another already there, which cannot be, this one would be let go off this thread's time)
+                std::mem::forget(slot.park.put(m));
+            }
             None => data.fill(0.0),
         }
         slot.clock.busy(t0, frames, sr);
-        slot.done();
     };
     device
         .build_output_stream(
@@ -292,7 +311,7 @@ where
     let cb = move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
         let t0 = now_ns();
         let (present, lat) = slot.clock.tick(info, data.len() / ch.max(1), sr);
-        let Some(m) = slot.get() else {
+        let Some(mut m) = slot.park.take() else {
             data.fill(T::EQUILIBRIUM);
             return;
         };
@@ -307,7 +326,7 @@ where
             at += n;
         }
         slot.clock.busy(t0, data.len() / ch.max(1), sr);
-        slot.done();
+        std::mem::forget(slot.park.put(m));
     };
     device
         .build_output_stream(
@@ -355,7 +374,7 @@ impl Output for CpalOut {
             }
         };
         drop(self.stream.take());
-        self.back = None;
+        self.park = None;
         let was = self.current.clone();
         match self.start(&device, mixer) {
             Ok(()) => {
@@ -376,5 +395,39 @@ impl Output for CpalOut {
                 Opened { sr: self.now.0, channels: self.now.1, id: self.current.clone(), fresh, error: Some(e) }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mixer() -> Box<Mixer> {
+        let meters = Arc::new(Meters::default());
+        Box::new(engine(48000.0, 2, meters).0)
+    }
+
+    #[test]
+    fn a_parked_mixer_is_had_by_one_taker_at_a_time_and_is_still_there_when_its_device_has_died() {
+        let park = Park::empty();
+        assert!(park.take().is_none(), "nothing has arrived yet: the callback writes silence");
+        assert!(park.put(mixer()).is_none());
+        // a buffer: taken, rendered, parked again
+        let mut m = park.take().expect("the callback's mixer");
+        assert!(park.take().is_none(), "while a buffer is being rendered nobody else has it");
+        let mut out = [0f32; 256];
+        m.render(&mut out, 0, 0);
+        let frame = m.frame;
+        assert_eq!(frame, 128);
+        assert!(park.put(m).is_none());
+        // the device dies here: no more callbacks. The control thread still finds the mixer, as it was.
+        let back = park.take().expect("left parked by the last buffer");
+        assert_eq!(back.frame, frame, "the same mixer, where it had got to");
+        // …and the old device's callback, were it to run once more, goes without
+        assert!(park.take().is_none());
+        // a second mixer is never parked over one that is there
+        assert!(park.put(back).is_none());
+        assert!(park.put(mixer()).is_some(), "given back, not swapped in");
+        drop(park); // (the mixer left in it is let go with it)
     }
 }

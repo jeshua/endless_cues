@@ -71,6 +71,17 @@ the tempo (`peaks`, `pcm`).
   and its stream's (`mac.rs`), as Chromium does for `outputLatency`; `measure` and `where` use that moment.
 - **Listing the devices takes a third of a second on macOS**, so it is done on a helper thread: a GO sent after a
   `devices` or a `sink` is not kept waiting behind it.
+- **The mixer is parked between buffers** (`Park` in `device.rs`: one pointer, swapped, never a lock). A device's
+  callback takes it for the length of a buffer and puts it back; to move to another device the control thread takes
+  it from where it is parked, and the old device's callback, finding nothing, writes silence until it is closed. So a
+  device that has died (no more callbacks, ever) still gives the mixer up with every sound in it where it was, and
+  they play on from there on the device opened next. (Before, the mixer was inside the callback and was asked for
+  through a queue: a dead device never answered, 1.5 s went by, and what was playing was lost.) Run on BlackHole:
+  the output opened again twice under a playing sound, and once more by a name that is not there; the sound's place
+  went on through each. A device really pulled has not been tried.
+- **A streamed file with one channel is heard on every output**, as a decoded mono sound is. A mono AAC in an M4A
+  does not say how many channels it has and was taken for two, with the second silent: it played on the left alone
+  (seen on BlackHole's meters; a mono WAV, and the same M4A now, read the same on both).
 - **Devices plugged in or taken out are said.** The engine listens to CoreAudio for a change of the devices or of the
   system's default output, and says `devices` (as the audio window does on `devicechange`), so the host's fallback
   and return work; on the system default, it follows a new default, as the window's context does.
