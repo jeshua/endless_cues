@@ -3,7 +3,8 @@
  *
  * It is part of the show file (`settings.light`), so it is versioned, undoable and travels with the show:
  *
- *   universes    [{ id: 1, protocol: 'artnet' | 'sacn' | 'usb', address: 0, host: '' }]
+ *   universes    [{ id: 1, protocol: 'artnet' | 'sacn' | 'usb', address: 0, host: '', iface: 'en0' }]
+ *                (`iface`, optional: the network its broadcast or multicast leaves by; none: the system chooses)
  *                `id` is the number an instrument names; `address` is the universe as the protocol
  *                counts it (Art-Net from 0, sACN from 1); `host` empty means broadcast (Art-Net) or
  *                the universe's multicast group (sACN). A 'usb' universe goes out of a USB DMX
@@ -27,7 +28,7 @@ import { kindOf } from './usb';
 import type { UsbKind } from './usb';
 
 /** A universe as the patch keeps it. */
-export interface LightUniverse { id: number; protocol: 'artnet' | 'sacn' | 'usb'; address: number; host?: string; device?: UsbKind; port?: string }
+export interface LightUniverse { id: number; protocol: 'artnet' | 'sacn' | 'usb'; address: number; host?: string; device?: UsbKind; port?: string; iface?: string }
 /** An instrument as the patch keeps it (with no universe or address: not patched yet). */
 export interface LightInstrument { name: string; fixture: string; universe?: number; address?: number; note?: string }
 export interface LightGroup { name: string; members: string[] }
@@ -39,7 +40,7 @@ export interface LightSettings {
 /** A patch as it may arrive (a show file, an edit, a test): read forgivingly by `compile`. */
 export interface LightInput {
   on?: unknown; rate?: unknown; panicBlackout?: unknown;
-  universes?: { id?: unknown; protocol?: unknown; address?: unknown; host?: unknown; device?: unknown; port?: unknown }[];
+  universes?: { id?: unknown; protocol?: unknown; address?: unknown; host?: unknown; device?: unknown; port?: unknown; iface?: unknown }[];
   instruments?: { name?: unknown; fixture?: unknown; universe?: unknown; address?: unknown; note?: unknown }[];
   groups?: { name?: unknown; members?: unknown }[];
   fixtures?: FixtureSource[];
@@ -72,7 +73,7 @@ function compile(light?: LightInput | null) {
   const problems: PatchProblem[] = [];
   const instruments = new Map<string, PatchedInstrument>();     // key -> { key, name, def, universe, address, patched, note }
   const groups = new Map<string, { key: string; name: string; members: string[]; direct: string[] }>();          // key -> { key, name, members: [instrument keys] }
-  const universes: { id: number; protocol: 'artnet' | 'sacn' | 'usb'; address: number | null; host: string; device?: UsbKind; port?: string }[] = [];
+  const universes: { id: number; protocol: 'artnet' | 'sacn' | 'usb'; address: number | null; host: string; device?: UsbKind; port?: string; iface?: string }[] = [];
   const seenU = new Set<number>();
   for (const u of Array.isArray(src.universes) ? src.universes : []) {
     const id = Math.round(Number(u && u.id));
@@ -85,7 +86,9 @@ function compile(light?: LightInput | null) {
     const max = protocol === 'sacn' ? 63999 : 32767, min = protocol === 'sacn' ? 1 : 0;
     const ok = Number.isFinite(address) && address >= min && address <= max;
     if (!ok) problems.push({ where: `universe ${id}`, why: `${protocol === 'sacn' ? 'an sACN universe is 1 to 63999' : 'an Art-Net universe is 0 to 32767'}: nothing is sent for it` });
-    universes.push({ id, protocol, address: ok ? address : null, host: String(u.host || '').trim() });
+    // (`iface`: the network its broadcast or multicast leaves by, an interface's name such as en0; none: the system chooses)
+    const iface = String(u.iface || '').trim();
+    universes.push({ id, protocol, address: ok ? address : null, host: String(u.host || '').trim(), ...(iface ? { iface } : {}) });
   }
 
   const taken = new Map<number, string[]>();           // universe id -> [instrument key per channel]

@@ -43,7 +43,8 @@ import { enttecProFrame, openDmxFrame, kindOf } from './usb';
 import type { UsbKind } from './usb';
 
 /** A universe as the output sends it (one with an address). A USB one has a kind of interface and a port instead. */
-export interface OutUniverse { id: number; protocol: 'artnet' | 'sacn' | 'usb'; address: number; host: string; device: UsbKind; port: string }
+/** `iface`: the network a universe's broadcast (Art-Net) or multicast (sACN) leaves by, as an interface's name (en0) or its address; '': the system chooses. */
+export interface OutUniverse { id: number; protocol: 'artnet' | 'sacn' | 'usb'; address: number; host: string; device: UsbKind; port: string; iface: string }
 /** Whoever has the serial ports (the host, through the audio window). */
 export interface UsbDmx {
   open(id: number, want: { kind: UsbKind; port: string }): void;
@@ -60,12 +61,12 @@ const USB_RETRY_MS = 2000;
 const USB_REPEAT_MS = 1000;
 
 /** The broadcast address of each network this computer is on (IPv4, not loopback): [{ address, broadcast, mac }]. */
-function broadcastAddresses(interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): { address: string; mac: string; broadcast: string }[] {
-  const out: { address: string; mac: string; broadcast: string }[] = [];
-  for (const list of Object.values(interfaces || {})) for (const i of list || []) {
+function broadcastAddresses(interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]> = os.networkInterfaces()): { name: string; address: string; mac: string; broadcast: string }[] {
+  const out: { name: string; address: string; mac: string; broadcast: string }[] = [];
+  for (const [name, list] of Object.entries(interfaces || {})) for (const i of list || []) {
     if (i.internal || (i.family !== 'IPv4' && (i.family as unknown) !== 4) || !i.netmask) continue;
     const a = i.address.split('.').map(Number), m = i.netmask.split('.').map(Number);
-    out.push({ address: i.address, mac: i.mac || '', broadcast: a.map((x, k) => (x | (~m[k] & 0xff)) & 0xff).join('.') });
+    out.push({ name, address: i.address, mac: i.mac || '', broadcast: a.map((x, k) => (x | (~m[k] & 0xff)) & 0xff).join('.') });
   }
   return out;
 }
@@ -89,6 +90,9 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
   let held = false;                   // an override: packets are made and none is sent
   let art: nodeDgram.Socket | null = null, artBound = false, artError = '';
   let acn: nodeDgram.Socket | null = null;
+  // sACN's multicast leaves by whichever network the system picks unless it is told: on a computer with Wi-Fi and a
+  // wired lighting network that may be the wrong one. A universe that names its network gets a socket of that network's.
+  const acnOn = new Map<string, nodeDgram.Socket>();    // this computer's address on a network -> the socket whose multicast leaves by it
   let poller: NodeJS.Timeout | null = null;
   const seq = new Map<number, number>();              // universe id -> the last sequence number sent
   const stat = new Map<number, { packets: number; error: string; to: string }>();             // universe id -> { packets, error, to }
@@ -176,6 +180,31 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
     sock.bind(0, bindAddress);
     sock.unref();
   }
+  /** This computer's address on the network a universe names (its name, en0, or the address itself). '': it names
+   *  none. null: it names one this computer is not on now (nothing is sent: levels must not leave by another network). */
+  function localOf(iface: string): string | null {
+    if (!iface) return '';
+    const hit = broadcastAddresses(interfaces()).find((i) => i.name === iface || i.address === iface);
+    return hit ? hit.address : null;
+  }
+  /** The socket a universe's sACN goes out of: the shared one, or (multicast on a named network) that network's own. */
+  function acnFor(u: OutUniverse): nodeDgram.Socket | null {
+    const local = u.host ? '' : localOf(u.iface);
+    if (!local) return acn;                       // (a network that is not here was refused before this is asked)
+    let sock = acnOn.get(local);
+    if (sock || dryRun) return sock || null;
+    sock = dgram.createSocket('udp4');
+    const made = sock;
+    acnOn.set(local, made);
+    made.on('error', (e) => { log(`sacn (${local}): ${e.message}`); if (acnOn.get(local) === made) acnOn.delete(local); try { made.close(); } catch { /* closed */ } changed(); });
+    // (bound to that network's address, and told outright that multicast leaves by it: binding alone does not say so everywhere)
+    made.bind(0, local, () => { try { made.setMulticastInterface(local); } catch (e) { log(`sacn (${local}): ${(e as Error).message}`); } });
+    made.unref();
+    return made;
+  }
+  function closeAcnOn(keep: Set<string> = new Set()) {
+    for (const [local, sock] of acnOn) if (!keep.has(local)) { closeSoon(sock); acnOn.delete(local); }
+  }
   /** E1.31: a source that stops says so three times. */
   function terminate(list: OutUniverse[]) {
     for (const u of list) {
@@ -184,7 +213,8 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
         const n = (seq.get(u.id)! + 1) & 0xff; seq.set(u.id, n);
         const packet = sacn.dataPacket({ universe: u.address, cid, sequence: n, data: Buffer.alloc(0), name, terminated: true });
         last.set(u.id, packet);
-        if (acn && !dryRun) { try { acn.send(packet, sacnPort, u.host || sacn.multicastAddress(u.address), () => {}); } catch { /* closed */ } }
+        const sock = dryRun ? null : acnFor(u);
+        if (sock) { try { sock.send(packet, sacnPort, u.host || sacn.multicastAddress(u.address), () => {}); } catch { /* closed */ } }
       }
       seq.delete(u.id);
     }
@@ -208,10 +238,11 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
   }
 
   return {
-    configure(list: { id: number; protocol?: string; address: number | null; host?: string; device?: unknown; port?: string }[] = [], { on: want = false } = {}) {
+    configure(list: { id: number; protocol?: string; address: number | null; host?: string; device?: unknown; port?: string; iface?: string }[] = [], { on: want = false } = {}) {
       const next: OutUniverse[] = (Array.isArray(list) ? list : []).filter((u) => u && u.address != null).map((u) => ({
-        id: u.id, protocol: u.protocol === 'sacn' ? 'sacn' : u.protocol === 'usb' ? 'usb' : 'artnet', address: u.address!, host: String(u.host || '').trim(), device: kindOf(u.device), port: String(u.port || '').trim() }));
-      const key = (u: OutUniverse) => `${u.id}|${u.protocol}|${u.address}|${u.host}|${u.device}|${u.port}`;
+        id: u.id, protocol: u.protocol === 'sacn' ? 'sacn' : u.protocol === 'usb' ? 'usb' : 'artnet', address: u.address!, host: String(u.host || '').trim(), device: kindOf(u.device), port: String(u.port || '').trim(),
+        iface: u.protocol === 'usb' ? '' : String(u.iface || '').trim() }));
+      const key = (u: OutUniverse) => `${u.id}|${u.protocol}|${u.address}|${u.host}|${u.device}|${u.port}|${u.iface}`;
       // whatever is no longer being sent as it was is let go of first
       const gone = universes.filter((u) => !want || !next.some((n) => key(n) === key(u)));
       terminate(gone);
@@ -223,6 +254,8 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
       if (on) for (const u of universes) if (u.protocol === 'usb' && !usbPorts.has(u.id)) openUsb(u);
       if (live && universes.some((u) => u.protocol === 'artnet')) openArt(); else closeArt();
       if (live && universes.some((u) => u.protocol === 'sacn')) openAcn(); else if (acn) { closeSoon(acn); acn = null; }
+      // (a network no universe names any more is let go of; one that is named is opened at its first packet)
+      closeAcnOn(new Set(live ? universes.filter((u) => u.protocol === 'sacn' && !u.host).map((u) => localOf(u.iface) || '') : []));
     },
 
     /** One refresh. `frames`: Map(universe id → Buffer of up to 512 levels). Returns how many packets were made. */
@@ -238,14 +271,19 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
         seq.set(u.id, n);
         const s = st(u.id);
         let packet: Buffer, to: string[], port: number, sock: nodeDgram.Socket | null;
+        // the network it names (when it is sent to everyone: an address of its own finds its own way)
+        const local = u.host ? '' : localOf(u.iface);
         try {
-          if (u.protocol === 'artnet') { packet = artnet.artDmx({ universe: u.address, sequence: n, data }); port = artPort; sock = art; to = u.host ? [u.host] : broadcastAddresses(interfaces()).map((i) => i.broadcast); }
+          if (u.protocol === 'artnet') { packet = artnet.artDmx({ universe: u.address, sequence: n, data }); port = artPort; sock = art; to = u.host ? [u.host] : broadcastAddresses(interfaces()).filter((i) => !local || i.address === local).map((i) => i.broadcast); }
           else { packet = sacn.dataPacket({ universe: u.address, cid, sequence: n, data, name }); port = sacnPort; sock = acn; to = [u.host || sacn.multicastAddress(u.address)]; }
         } catch (err) { fail(u, (err as Error).message); continue; }
         last.set(u.id, packet);
         made++; packets++; s.packets++;
-        s.to = u.protocol === 'artnet' ? (u.host || 'broadcast') : (u.host || `multicast ${to[0]}`);
+        s.to = `${u.protocol === 'artnet' ? (u.host || 'broadcast') : (u.host || `multicast ${to[0]}`)}${local ? ` by ${u.iface}` : ''}`;
         if (dryRun || held) continue;           // (held back for a rehearsal: every packet is made, none leaves)
+        // (levels meant for the lighting network never leave by another one because it is unplugged)
+        if (local === null) { fail(u, `the network ${u.iface} is not on this computer (now): nothing is sent`); continue; }
+        if (u.protocol === 'sacn') sock = acnFor(u);
         if (!to.length) { fail(u, 'this computer is on no network to broadcast on'); continue; }
         if (!sock) continue;
         for (const address of to) {
@@ -293,6 +331,7 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
       terminate(universes);
       closeArt();
       if (acn) { closeSoon(acn); acn = null; }
+      closeAcnOn();
       for (const id of [...usbPorts.keys()]) closeUsb(id);
       universes = []; on = false;
     },

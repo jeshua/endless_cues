@@ -446,3 +446,51 @@ test('USB out: a test run and a rehearsal hold open no port and hand over no lev
   assert.match(alone.status().universes[0].error, /needs the app/);
   alone.close();
 });
+
+test('a universe that names its network: sACN multicast leaves by that network’s own socket, Art-Net broadcasts on it alone, and a network that has gone gets nothing', () => {
+  type Sent = { to: string; port: number; from: string; multicastBy: string };
+  const sent: Sent[] = [];
+  const fake = { createSocket() {
+    const sock = { local: '', by: '',
+      on() { return sock; }, unref() {}, close() {}, setBroadcast() {},
+      bind(_port: number, address: unknown, done?: () => void) { sock.local = typeof address === 'string' ? address : ''; const cb = typeof address === 'function' ? address as () => void : done; if (cb) cb(); },
+      setMulticastInterface(a: string) { sock.by = a; },
+      send(_p: Buffer, port: number, to: string, cb?: (e: null) => void) { sent.push({ to, port, from: sock.local, multicastBy: sock.by }); if (cb) cb(null); } };
+    return sock;
+  } } as unknown as NonNullable<Parameters<typeof createLightOutput>[0]>['dgram'];
+  let nets: Record<string, object[]> = {
+    en0: [{ address: '192.168.1.20', netmask: '255.255.255.0', family: 'IPv4', internal: false }],
+    en7: [{ address: '10.0.0.5', netmask: '255.0.0.0', family: 'IPv4', internal: false }],
+  };
+  const out = createLightOutput({ dgram: fake, listen: false, interfaces: () => nets as unknown as ReturnType<typeof import('os').networkInterfaces> });
+  out.configure([
+    { id: 1, protocol: 'sacn', address: 1, host: '', iface: 'en7' },          // the lighting network, by name
+    { id: 2, protocol: 'sacn', address: 2, host: '' },                        // the system chooses
+    { id: 3, protocol: 'artnet', address: 0, host: '', iface: '10.0.0.5' },   // the same network, by its address
+    { id: 4, protocol: 'artnet', address: 1, host: '' },                      // every network
+    { id: 5, protocol: 'sacn', address: 5, host: '10.0.0.77', iface: 'en7' }, // an address of its own finds its own way
+  ], { on: true });
+  const frames = new Map([1, 2, 3, 4, 5].map((id) => [id, Buffer.alloc(512, id)]));
+  out.send(frames);
+  const to = (addr: string) => sent.filter((x) => x.to === addr);
+  assert.deepEqual(to('239.255.0.1').map((x) => [x.from, x.multicastBy]), [['10.0.0.5', '10.0.0.5']], 'bound to the lighting network’s address, and told its multicast leaves by it');
+  assert.deepEqual(to('239.255.0.2').map((x) => [x.from, x.multicastBy]), [['', '']], 'no network named: as before');
+  assert.deepEqual(to('10.255.255.255').length, 2, 'universe 3 on its own network, and universe 4 on both');
+  assert.deepEqual(to('192.168.1.255').length, 1, 'universe 4 alone');
+  assert.deepEqual(to('10.0.0.77').map((x) => x.from), [''], 'sent to one receiver: the shared socket');
+  assert.match(out.status().universes.find((u) => u.id === 1)!.to, /multicast 239\.255\.0\.1 by en7/);
+  // the lighting network is unplugged: nothing for it leaves by the Wi-Fi instead, and it says so
+  nets = { en0: nets.en0 };
+  sent.length = 0;
+  out.send(frames);
+  assert.deepEqual(sent.map((x) => x.to).sort(), ['10.0.0.77', '192.168.1.255', '239.255.0.2']);
+  assert.match(out.status().universes.find((u) => u.id === 1)!.error, /the network en7 is not on this computer \(now\): nothing is sent/);
+  assert.match(out.status().universes.find((u) => u.id === 3)!.error, /not on this computer/);
+  // and back: it goes again by itself
+  nets = { en0: nets.en0, en7: [{ address: '10.0.0.5', netmask: '255.0.0.0', family: 'IPv4', internal: false }] };
+  sent.length = 0;
+  out.send(frames);
+  assert.equal(to('239.255.0.1').length, 1);
+  assert.equal(out.status().universes.find((u) => u.id === 1)!.error, '');
+  out.close();
+});

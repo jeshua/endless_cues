@@ -109,6 +109,7 @@ export function LightPane({ s }: { s: State }) {
   const live = (name: string): Instrument | { patched?: undefined } => l.instruments.find((x) => x.name === name) || {};
   const footprint = (fixture: string) => (l.fixtures.find((f) => f.id === fixture) || { footprint: 1 }).footprint;
 
+  const nets = (s.network && s.network.interfaces) || [];          // this computer's networks: a universe may name the one it leaves by
   const updU = (i: number, change: Partial<LightUniverse>) => set('universes', universes.map((x, j) => (j === i ? { ...x, ...change } : x)), 'universe');
   const addU = () => { let id = 1; while (universes.some((u) => Number(u.id) === id)) id++; set('universes', [...universes, { id, protocol: 'artnet', address: Math.max(0, id - 1), host: '' }], 'add universe'); };
   const updI = (i: number, change: Partial<LightInstrument>) => set('instruments', instruments.map((x, j) => (j === i ? { ...x, ...change } : x)), 'instrument');
@@ -155,7 +156,10 @@ export function LightPane({ s }: { s: State }) {
           <div style="grid-column: span 2" title="Empty: the first interface found. Or a port’s name (ttyUSB0, COM3, cu.usbserial-…)"><label>Port</label><${TextBox} mono value=${u.port || ''} placeholder="the first one found" onCommit=${(v: string) => updU(i, { port: v.trim() })} /></div>
         </div>` : html`<div class="pgrid">
           <div title=${u.protocol === 'sacn' ? '1 to 63999' : '0 to 32767; the first is 0'}><label>${u.protocol === 'sacn' ? 'sACN universe' : 'Art-Net universe'}</label><${TextBox} mono value=${u.address} onCommit=${(v: string) => { const x = Math.round(Number(v)); if (Number.isFinite(x)) updU(i, { address: x }); }} /></div>
-          <div style="grid-column: span 3" title=${u.protocol === 'sacn' ? 'Empty: multicast. An address: that receiver only' : 'Empty: broadcast. An address: that node only'}><label>Send to</label><${TextBox} mono value=${u.host || ''} placeholder=${u.protocol === 'sacn' ? 'multicast' : 'broadcast'} onCommit=${(v: string) => updU(i, { host: v.trim() })} /></div>
+          <div style="grid-column: span 2" title=${u.protocol === 'sacn' ? 'Empty: multicast. An address: that receiver only' : 'Empty: broadcast. An address: that node only'}><label>Send to</label><${TextBox} mono value=${u.host || ''} placeholder=${u.protocol === 'sacn' ? 'multicast' : 'broadcast'} onCommit=${(v: string) => updU(i, { host: v.trim() })} /></div>
+          <div title=${u.protocol === 'sacn' ? 'The network its multicast leaves by. On a computer with Wi-Fi and a wired lighting network, choose the lighting one' : 'The network it is broadcast on. Automatic: every network this computer is on'}><label>Leaves by</label>
+            <select data-light-iface value=${u.iface || ''} onChange=${(e: Typed) => updU(i, { iface: e.target.value || undefined })}>
+              <option value="">Automatic</option>${u.iface && !nets.some((x) => x.name === u.iface) ? html`<option value=${u.iface}>${u.iface} (not on this computer now)</option>` : null}${nets.map((x) => html`<option value=${x.name}>${x.name} · ${x.address}</option>`)}</select></div>
         </div>`}
       </div>`; })}
       <div class="row-flex" style="margin-top:10px"><button class="btn small" data-light-add-universe onClick=${addU}>Add a universe</button>
