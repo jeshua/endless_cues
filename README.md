@@ -167,6 +167,7 @@ node bin/ec-mcp.js --show My.ecshow                                          # o
 | [`core/net/`](core/net) | OSC, both ways, no dependency. |
 | [`app/main/`](app/main) | The Electron main process: the show host (document + engine + mixer + modules) and the app shell. |
 | [`app/audio/`](app/audio) | The hidden window that makes the sound (Web Audio). It holds no show state. |
+| [`core/audio/mics.ts`](core/audio/mics.ts) | The mic rig: microphones open all show, each cleaned up for speech and with a voice a cue can change. Off until a show turns it on ([`docs/specs/19-mics.md`](docs/specs/19-mics.md)). |
 | [`native/`](native) | The native audio engine, `ec-audio` (Rust; `npm run native` builds it): the same player as the audio window, opening the device itself. Off until Settings ▸ Audio ▸ Audio engine chooses it ([`docs/specs/18-native-audio.md`](docs/specs/18-native-audio.md)). |
 | [`app/stage/`](app/stage) | The stage: the output window Video, Text and Camera cues are drawn in ([`core/video/`](core/video) is its arithmetic). It holds no show state. |
 | [`app/renderer/`](app/renderer) | The window: a view of the host. Preact + htm, vendored; bundled into one file by `build/compile.mjs`. |

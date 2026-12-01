@@ -21,5 +21,6 @@ What the product is, how it is built, and why. The code is the source of truth f
 | 15 | [The assistant and the rig](15-assistant-and-rig.md) | Before building devices, Device cues, the Rig page (the pre-show check), the assistant's folder, script, equipment and prop tools, or the hand-over to coding agents. The design and its build plan. |
 | 16 | (not here) | The hosted assistant's design and costs live with the service, in the private `endless_cues_service` repository; what the app sends it is in 17. |
 | 17 | [The service protocol](17-service-protocol.md) | Before the app talks to endlesscues.com's service: reports ("Report a problem"), sign-in and device tokens, the admin API, the hosted assistant's endpoints. A copy of `PROTOCOL.md` in the private service repository (change both together); usable under the MIT licence. |
+| 19 | [The mic rig](19-mics.md) | Before touching the mic rig (`core/audio/mics.ts`, the audio window's rig, the Mics drawer and cue). Microphones open all show, the clean-up every mic gets, voices, and what Panic never does. |
 
 Decisions that were not obvious are recorded in [`../adr/`](../adr): one short file each, with what was chosen, what was not, and what would change the answer.

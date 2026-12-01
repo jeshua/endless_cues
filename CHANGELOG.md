@@ -21,6 +21,7 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **The mic rig** (off until switched on: View ▸ Mics). Microphones open all show, one channel of an input each, every one cleaned up for speech before anything else (a low cut, an expander for the breath between lines, a de-esser, a gentle compressor, a ceiling), each with a voice of its own (ten built in, or any cue's sound design) that a new **Mics** cue can change, crossfaded. Panic and Fade All never mute a mic; Mute all does. Not yet listened to with a real microphone, and its latency is not measured ([19](docs/specs/19-mics.md)).
 
 ## 0.3.0-alpha.16 · 2026-12-01
 - **Fixed: incoming timecode that dropped out for a moment restarted every cue it had started.** A cable glitch or a busy source that went quiet for more than a quarter of a second, then came back where it would have been, started each running timecode cue again from where the time then was. Now a return to where the time should be is taken as a dropout: what is playing plays on, and a cue whose time went by in the gap starts that far in. A real locate still starts cues afresh.
