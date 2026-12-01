@@ -411,8 +411,11 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const strips = m.on ? live.map((x) => { const v = micsModel.voiceOf(x.voice, m); return { id: x.id, channel: x.channel, bus: x.bus, level: x.level, pan: x.pan, mute: x.mute || !!state.micsMuted, mix: x.mix, ceiling: x.ceiling, front: micsModel.frontOf(x), voice: v ? x.voice : '', chain: v ? v.chain || null : null, eq: v ? v.eq || null : null }; }) : [];
     const key = JSON.stringify([m.on, m.input, strips]);
     if (key === micsSent) return;
-    // (the native engine has no microphones yet: the rig is Web Audio's, and says so once a sitting)
-    if (m.on && router.status().using === 'native' && !micsNativeSaid) { micsNativeSaid = true; notice('The mic rig plays on the Web Audio engine: with the native engine chosen (Settings ▸ Audio), its mics are not heard yet.', 12000); }
+    // (the native engine has no microphones yet: the rig is Web Audio's, is not sent to it, and says so once a sitting)
+    if (router.status().using === 'native') {
+      if (m.on && !micsNativeSaid) { micsNativeSaid = true; notice('The mic rig plays on the Web Audio engine: with the native engine chosen (Settings ▸ Audio), its mics are not heard yet.', 12000); }
+      return;
+    }
     micsSent = key;
     if (!m.on) { state.micsInput = null; state.micMeters = {}; }
     audioCmd({ op: 'mics', on: m.on, input: m.input, strips, secs });

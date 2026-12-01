@@ -9,6 +9,7 @@ import { SoundDesign, SweepField, chainCount } from './SoundDesign.js';
 import { WaveEdit } from './WaveEdit.js';
 import { TempoFix } from './Tempo.js';
 import { DeviceCueField, deviceCueHides, devicesOf } from './Rig.js';
+import { MicChangesField } from './Mics.js';
 import type { State, Info as AppInfo, Cue, CueIndex, Sounding } from './lib.js';
 import type { Pending, PendingField as PendingFieldOf } from './app.js';
 import type { TriggerRow } from './Triggers.js';
@@ -186,6 +187,9 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
         <${TextBox} mono value=${lv[b.id] ?? ''} placeholder="leave" onCommit=${(v: string) => { const n = { ...lv }; if (v === '') delete n[b.id]; else n[b.id] = Number(v); set(n); }} /><span class="unit">dB</span></div>`)}</div>`;
       break;
     }
+    case 'micChanges':
+      control = html`<${MicChangesField} value=${value} s=${s} onCommit=${set} />`;
+      break;
     case 'longtext':
       control = html`<${TextBox} area mono=${f.mono} value=${value} placeholder=${mixed ? '(mixed)' : f.placeholder || ''} onCommit=${set} />`;
       break;
@@ -217,7 +221,7 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
           ? html`<input type="text" disabled placeholder=${keys(`${cues.length} cues: use Tools ▸ Renumber (⌘R)`)} />`
           : html`<${TextBox} mono=${f.mono} value=${value} placeholder=${mixed ? '(mixed)' : f.placeholder || ''} onCommit=${set} />`;
   }
-  const wide = f.kind === 'shape' || f.tab === 'triggers' || f.kind === 'longtext' || f.key === 'message' || f.key === 'file' || f.kind === 'camera' || f.key === 'color' || f.key === 'color2' || f.kind === 'levels' || f.kind === 'matrix' || f.kind === 'eq' || f.kind === 'sweep' || f.key === 'oscTrigger' || f.key === 'midiTrigger' || f.key === 'midi' || f.key === 'mode';
+  const wide = f.kind === 'shape' || f.tab === 'triggers' || f.kind === 'longtext' || f.key === 'message' || f.key === 'file' || f.kind === 'camera' || f.key === 'color' || f.key === 'color2' || f.kind === 'levels' || f.kind === 'micChanges' || f.kind === 'matrix' || f.kind === 'eq' || f.kind === 'sweep' || f.key === 'oscTrigger' || f.key === 'midiTrigger' || f.key === 'midi' || f.key === 'mode';
   // pending: this field differs from the saved show on at least one of the selected cues
   const changed = cues.map((c) => [c, pending.cues.get(c.id) && pending.cues.get(c.id)!.fields.get(f.key)] as const).filter((x): x is readonly [Cue, PendingFieldOf] => !!x[1]);
   const back = () => edit(changed.map(([c, p]) => ({ op: 'cue.set', id: c.id, props: { [f.key]: p.rawFrom } })), 'put back');

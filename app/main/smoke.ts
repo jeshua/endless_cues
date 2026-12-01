@@ -815,6 +815,8 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     await part('smoke-audio', async () => { await (require('./smoke-audio') as typeof import('./smoke-audio')).audioDepth({ host, win, check, timed, until, page, sleep, log, shot }); });
     // sound design (a cue's chain of tools, measured offline) and the kinds of sound (ducking by kind, the guess at a new sound) (smoke-sound.ts)
     await part('smoke-sound', async () => { await (require('./smoke-sound') as typeof import('./smoke-sound')).soundChecks({ host, win, check, timed, until, page, sleep, shot, log }); });
+    // the mic rig: strips open on a stand-in signal, a voice, a mute, a Mics cue, Panic leaving them open (smoke-mics.ts)
+    await part('smoke-mics', async () => { await (require('./smoke-mics') as typeof import('./smoke-mics')).micChecks({ host, win, check, until, page, sleep, shot }); });
     // simple until asked: a new sound's bus, the steering tools (smoke-defaults.ts)
     await part('smoke-defaults', async () => { await (require('./smoke-defaults') as typeof import('./smoke-defaults')).after({ host, check, until, page, sleep }); });
     // the cue list's own rescue tools and a quantised GO (smoke-rescue.ts)

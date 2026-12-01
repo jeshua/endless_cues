@@ -1420,7 +1420,7 @@ async function record({ on }: Cmd<'record'>) {
 const VOICE_XF = 0.05, MUTE_S = 0.02;
 interface RigVoice { key: string; fx: BuiltChain | null; wet: GainNode }
 interface RigLive { id: string; cfg: import('./preload').RigStrip; feed: GainNode; front: AudioWorkletNode | GainNode; dry: GainNode; sum: GainNode; ceiling: AudioWorkletNode | GainNode;
-  mute: GainNode; level: GainNode; pan: PanStage; tap: AnalyserNode; voice: RigVoice | null; meter: { peak: number; reduction: number; ceil: number }; stand?: OscillatorNode; joined?: number }
+  mute: GainNode; level: GainNode; pan: PanStage; tap: AnalyserNode; voice: RigVoice | null; meter: { peak: number; reduction: number; ceil: number }; lastIn?: { peak: number; gr: number }; stand?: OscillatorNode; joined?: number }
 const rig = { on: false, input: '', strips: new Map<string, RigLive>(), dev: null as null | { label: string; stream: MediaStream | null; src: MediaStreamAudioSourceNode | null; split: ChannelSplitterNode | null; channels: number; lost: boolean }, opening: 0 };
 const rigBuf = new Float32Array(256);
 const voiceKey = (s: import('./preload').RigStrip) => (s.voice ? JSON.stringify([s.voice, s.chain || null, s.eq || null]) : '');
@@ -1578,8 +1578,12 @@ function rigMeters() {
   for (const [id, st] of rig.strips) {
     st.tap.getFloatTimeDomainData(rigBuf);
     let q = 0; for (const x of rigBuf) q = Math.max(q, Math.abs(x));
-    out[id] = { in: Math.round(st.meter.peak), out: Math.round(dbOf(q)), gr: Math.round(Math.min(st.meter.reduction, 0) + Math.min(st.meter.ceil, 0)) };
-    st.meter = { peak: -120, reduction: 0, ceil: 0 };
+    // (the front's meter arrives every 32 blocks, a little slower than this is read: a look between two keeps the last)
+    const fresh = st.meter.peak > -120;
+    if (fresh) st.lastIn = { peak: st.meter.peak, gr: Math.min(st.meter.reduction, 0) + Math.min(st.meter.ceil, 0) };
+    const was = st.lastIn || { peak: -120, gr: 0 };
+    out[id] = { in: Math.round(was.peak), out: Math.round(dbOf(q)), gr: Math.round(was.gr) };
+    if (fresh) st.meter = { peak: -120, reduction: 0, ceil: 0 };
   }
   return out;
 }

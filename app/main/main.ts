@@ -600,6 +600,7 @@ function buildMenu() {
       { label: 'Show Log', accelerator: KEY('log'), click: send('log') },
       { label: 'Black Out the Stage (or Bring It Back)', accelerator: KEY('blackout'), click: () => { const r = host.cmd({ op: 'stage-blackout' }); host.notice(r.blackout ? 'The stage is blacked out. The same key brings it back.' : 'The stage is back.', 4000); } },
       { label: 'Light Dashboard', accelerator: KEY('lights'), click: send('lights') },
+      { label: 'Mics', accelerator: KEY('mics'), click: send('mics') },
       { type: 'separator' }, { role: 'reload', accelerator: KEY('reload') }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' },
     ] },
     { label: 'Tools', submenu: [

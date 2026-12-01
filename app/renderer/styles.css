@@ -468,6 +468,36 @@ input.bad { border-color: var(--danger); }
 .lx-track input[type=range]::-webkit-slider-thumb { appearance: none; width: 9px; height: 18px; border-radius: var(--radius-xs); background: var(--text-0); border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.6), inset 0 0 0 1px rgba(0,0,0,.2); }
 .lx-track input[type=range]:focus { outline: none; }
 .lx-params { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px; padding: 2px 0 6px 20px; }
+
+/* ── the mic rig's drawer (Mics.ts) ─────────────────────────────────────── */
+/* green: signal coming in; red: a mute, a meter near the ceiling; yellow: a strip a cue or a hand has changed that the show does not hold */
+.mics .drawer-body { gap: 8px; }
+.mics:focus { outline: none; }
+.mics .nothing p { margin: 0 0 10px; line-height: 1.45; }
+.mic-strip { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-1); cursor: default; }
+.mic-strip.sel { border-color: var(--accent); }
+.mic-strip.changed { box-shadow: inset 3px 0 0 var(--standby); }
+.mic-strip.muted .mic-meter i { opacity: .35; }
+.mic-top { display: flex; align-items: center; gap: 6px; }
+.mic-top .nm, .mic-top input[type=text] { flex: 1; min-width: 0; font-weight: 600; color: var(--text-0); }
+.mic-ch { width: 64px; }
+.mic-mute.on { color: var(--danger); }
+.mic-meters { display: grid; grid-template-columns: auto 1fr auto 1fr 52px; gap: 6px; align-items: center; font-size: var(--fs-xs); }
+.mic-meter { height: 6px; border-radius: var(--radius-xs); background: var(--bg-0); box-shadow: inset 0 0 0 1px var(--line); position: relative; overflow: hidden; }
+.mic-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--text-3); transition: width .08s linear; }
+.mic-meter.live i { background: var(--go); }
+.mic-meter.hot i { background: var(--danger); }
+.mic-gr { text-align: right; color: var(--text-3); }
+.mic-gr.on { color: var(--text-1); }
+.mic-row { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; align-items: center; font-size: var(--fs-s); }
+.mic-row > label { color: var(--text-2); }
+.mic-row input[type=range] { width: 100%; accent-color: var(--accent); }
+.mic-row .btn + .btn { margin-left: 4px; }
+.mic-more { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line-soft); padding-top: 6px; }
+.mic-more .mic-row:has(.btn) { display: flex; flex-wrap: wrap; gap: 4px; }
+.mic-more .mic-row:has(.btn) > label { width: 64px; }
+.mic-changes { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.mic-change { display: grid; grid-template-columns: 1.2fr 1.4fr 1fr 64px auto; gap: 4px; width: 100%; }
 .lx-param { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: center; min-height: 24px; }
 .lx-param .nm { color: var(--text-1); }
 .lx-param input[type=color] { width: 44px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-s); background: transparent; }

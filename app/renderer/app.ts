@@ -8,6 +8,7 @@ import { AssistantDrawer, VersionsDrawer, MonitorDrawer } from './Drawers.js';
 import { Settings } from './Settings.js';
 import { PasteProps, Checks } from './EditTools.js';
 import { LightsDrawer } from './Lights.js';
+import { MicsDrawer } from './Mics.js';
 import { Cart, cellsOf } from './Cart.js';
 import { AddedChooser } from './Kinds.js';
 import { Rig, rigDot, layFixture, RIG_TITLE } from './Rig.js';
@@ -337,6 +338,7 @@ function App() {
       else if (action === 'log') setDrawer((d) => (d === 'log' ? null : 'log'));
       else if (action === 'tool-run-from') ref.current.openRunFrom(ref.current.sel[0]);
       else if (action === 'lights') setDrawer((d) => (d === 'lights' ? null : 'lights'));
+      else if (action === 'mics') setDrawer((d) => (d === 'mics' ? null : 'mics'));
       else if (action === 'toggle-mode') ref.current.goTab(ref.current.s.mode === 'show' ? 'edit' : 'show');
       else if (action === 'save-version') saveVersion();
       else if (action === 'tool-find') { setView('cues'); setTool((t) => (t === 'find' ? null : 'find')); }
@@ -836,6 +838,7 @@ function App() {
     const r = await ec.app({ op: 'cue-menu', items: [
       { id: 'versions', label: keys('Versions (⇧⌘V)'), checked: drawer === 'versions' },
       { id: 'lights', label: keys(lightsSetUp ? 'Light Dashboard (⇧⌘D)' : 'Light Dashboard… (⇧⌘D)'), checked: drawer === 'lights' },
+      { id: 'mics', label: keys('Mics (⌥⌘M)'), checked: drawer === 'mics' },
       { id: 'monitor', label: keys('Network and MIDI Monitor (⇧⌘N)'), checked: drawer === 'monitor' },
       { id: 'log', label: keys('Show Log (⌥⌘L)'), checked: drawer === 'log' },
       { id: 'side-network', label: 'Network in the Side Panel', checked: sideNet },
@@ -843,7 +846,7 @@ function App() {
       { id: 'report', label: 'Report a Problem…' },
     ] });
     const p = r && r.picked;
-    if (p === 'versions' || p === 'lights' || p === 'monitor' || p === 'log') setDrawer((d) => (d === p ? null : p));
+    if (p === 'versions' || p === 'lights' || p === 'mics' || p === 'monitor' || p === 'log') setDrawer((d) => (d === p ? null : p));
     else if (p === 'side-network') setSideNet((v) => keepSideNet(!v));
     else if (p === 'report') report.open();
   };
@@ -919,7 +922,7 @@ function App() {
         const unsaved = s.show.dirty ? `Not kept until you save:\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => f.label.toLowerCase()).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
         return html`<button class=${cx('btn small save', s.show.dirty && 'standby')} data-save disabled=${!s.show.dirty && !s.show.untitled} onClick=${() => saveVersion()} title=${unsaved + keys('Save the show and record a version (⌘S)')}>${s.show.dirty ? `Save · ${pending.count}` : s.show.untitled ? 'Save' : 'Saved'}</button>`;
       })()}
-      <button class=${cx('btn ghost small icon', ['versions', 'lights', 'monitor', 'log'].includes(drawer!) && 'on')} data-more-menu onClick=${moreMenu} title="Versions, lights, network, the show log, report a problem">⋯</button>
+      <button class=${cx('btn ghost small icon', ['versions', 'lights', 'mics', 'monitor', 'log'].includes(drawer!) && 'on')} data-more-menu onClick=${moreMenu} title="Versions, lights, network, the show log, report a problem">⋯</button>
       ${s.mode !== 'show' ? html`<button class=${cx('btn ghost small', drawer === 'assistant' && 'on')} onClick=${() => setDrawer(drawer === 'assistant' ? null : 'assistant')} data-assistant-button title=${keys('Assistant (⌘K)')}><${QirxSign} state=${qirxState(s).state} /> Assistant${s.proposal ? html` <span class="dot standby"></span>` : ''}</button>` : null}
       <button class="btn ghost small icon" data-settings-button onClick=${() => setSettings('show')} title=${keys('Settings (⌘,)')}>⚙</button>
     </div>
@@ -951,6 +954,7 @@ function App() {
       <${Sidebar} s=${s} byId=${byId} openSettings=${setSettings} openMonitor=${() => setDrawer('monitor')} pending=${pending} resident=${resident} network=${sideNet} />`}
       ${drawer === 'assistant' && html`<${AssistantDrawer} s=${s} info=${info} close=${() => setDrawer(null)} openSettings=${setSettings} say=${say} refreshInfo=${() => ec.init().then((i) => setInfo(i))} />`}
       ${drawer === 'lights' && html`<${LightsDrawer} s=${s} sel=${sel} byId=${byId} close=${() => setDrawer(null)} openSettings=${setSettings} say=${say} />`}
+      ${drawer === 'mics' && html`<${MicsDrawer} s=${s} sel=${sel} byId=${byId} close=${() => setDrawer(null)} say=${say} />`}
       ${drawer === 'monitor' && html`<${MonitorDrawer} s=${s} close=${() => setDrawer(null)} openSettings=${setSettings} />`}
       ${drawer === 'log' && html`<${LogDrawer} close=${() => setDrawer(null)} say=${say} />`}
       ${drawer === 'versions' && html`<${VersionsDrawer} s=${s} close=${() => setDrawer(null)} saveVersion=${saveVersion} say=${say} />`}

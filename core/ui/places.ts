@@ -53,6 +53,7 @@ const FIXED: Record<string, PlaceDef | undefined> = {
   monitor: { label: 'Network and MIDI Monitor', sel: '[data-more-menu]', menu: 'more' },
   log: { label: 'Show Log', sel: '[data-more-menu]', menu: 'more' },
   lights: { label: 'Light Dashboard', sel: '[data-more-menu]', menu: 'more' },
+  mics: { label: 'Mics', sel: '[data-more-menu]', menu: 'more' },
   updates: { label: 'A new version', sel: '[data-update]', fallback: 'settings:general', absent: 'There is no new version waiting: updates are set in Settings ▸ General.' },
   // the masthead
   go: { label: 'GO', sel: '[data-go]' },

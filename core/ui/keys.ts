@@ -54,6 +54,7 @@ const MENU: MenuRow[] = [
   ['log', 'Alt+CmdOrCtrl+L', 'Show log', 'View ▸ Show Log'],
   ['blackout', 'CmdOrCtrl+Shift+B', 'Stage blackout, or back', 'View ▸ Black Out the Stage'],
   ['lights', 'CmdOrCtrl+Shift+D', 'Light dashboard', 'View ▸ Light Dashboard'],
+  ['mics', 'Alt+CmdOrCtrl+M', 'The mic rig', 'View ▸ Mics'],
   ['reload', 'Alt+CmdOrCtrl+R', 'Reload the window', 'View ▸ Reload'],
   ['loadToTime', 'CmdOrCtrl+T', 'Load to time', 'Tools ▸ Load to Time…'],
   ['jump', 'CmdOrCtrl+J', 'Jump to cue', 'Tools ▸ Jump to Cue…'],
@@ -76,7 +77,7 @@ const PAGE: PageRow[] = [
 const SHOWN: [label: string, ref: string][] = [['Find', 'find'], ['Load to time', 'loadToTime'], ['Jump to cue', 'jump'], ['Renumber the selection', 'renumber'], ['Undo / redo', 'undo'], ['Select all', 'selectAll'], ['Duplicate', 'duplicate'],
   ['Cut · Copy · Paste cues', 'cut copy paste'], ['Paste cue properties', 'pasteProps'], ['Go to the target', 'target'], ['Check the show', 'checks'], ['Group · Ungroup', 'group'], ['Move cue up / down', 'move'], ['Extend the selection', 'extend'], ['Add a cue (toolbar order)', 'addCue'], ['Zoom the cue list', 'zoom'],
   ['Save a version', 'save'], ['Save with a note', 'saveNote'], ['Add sounds', 'addSounds'], ['Versions', 'versions'], ['Assistant', 'assistant'], ['Monitor', 'monitor'], ['Show log', 'log'], ['The Rig', 'rig'],
-  ['Lights dashboard', 'lights'], ['Stage blackout, or back', 'blackout'], ['This list in a window', 'ownList'], ['Inspector in a window', 'ownInspector'], ['Show mode', 'showMode'], ['Settings', 'settings'], ['New show · Open', 'newShow open']];
+  ['Lights dashboard', 'lights'], ['The mic rig', 'mics'], ['Stage blackout, or back', 'blackout'], ['This list in a window', 'ownList'], ['Inspector in a window', 'ownInspector'], ['Show mode', 'showMode'], ['Settings', 'settings'], ['New show · Open', 'newShow open']];
 
 const byId = <R extends string[]>(rows: R[]): Record<string, R | undefined> => Object.fromEntries(rows.map((r) => [r[0], r]));
 const MENU_BY_ID = byId(MENU), PAGE_BY_ID = byId(PAGE);
