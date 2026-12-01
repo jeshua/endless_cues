@@ -12,7 +12,9 @@
  *   c.set([{ id, frames, length }])            the cues with a timecode trigger (length in seconds, or a function
  *                                              that answers with it when asked; 0: not known)
  *   c.update(pos, real, now, { catchUp })      -> [{ id, offset }]   (offset in seconds; 0: from its start)
- *   c.park()                                   the timecode stopped, or was only located: the next update is an arrival
+ *   c.park()                                   the timecode was located (or turned off): the next update is an arrival
+ *   c.lost()                                   the timecode went quiet: the next update is an arrival, unless it is
+ *                                              where the time would be had it run on (a dropout, not a stop)
  *   c.next(pos)                                -> the id of the first cue whose time is still ahead, or null
  */
 /** A cue with a timecode trigger: where it is, in frames, and its length in seconds (or how to ask for it). */
@@ -26,11 +28,18 @@ const START_FRAMES = 3;         // a cue this close behind an arrival starts fro
 class Chaser {
   declare triggers: Trigger[];
   declare last: { pos: number; now: number } | null;
-  constructor() { this.triggers = []; this.last = null; }
+  declare held: { pos: number; now: number } | null;
+  constructor() { this.triggers = []; this.last = null; this.held = null; }
   set(triggers: Iterable<Trigger>) { this.triggers = [...triggers].filter((t) => Number.isFinite(t.frames)).sort((a, b) => a.frames - b.frames); }
-  park() { this.last = null; }
+  park() { this.last = null; this.held = null; }
+  lost() { if (this.last) this.held = this.last; this.last = null; }
   update(pos: number, real: number, now: number, { catchUp = true } = {}) {
-    const last = this.last, out: Fire[] = [];
+    // back after a dropout (a cable, a busy source) where it would be had it run on: it ran on. What is playing plays
+    // on, and a cue whose time went by in the gap starts as it would have, that far in
+    const held = this.held;
+    this.held = null;
+    const carried = !this.last && held && Math.abs(pos - (held.pos + (now - held.now) * real)) <= JUMP_SECS * real;
+    const last = carried ? held : this.last, out: Fire[] = [];
     this.last = { pos, now };
     const jumped = !last || pos < last.pos - 0.01 || Math.abs(pos - (last.pos + (now - last.now) * real)) > JUMP_SECS * real;
     // (a jump forward has not been back over a time already passed: that cue had its moment, so it is not started
@@ -39,7 +48,15 @@ class Chaser {
     for (const t of this.triggers) {
       const into = pos - t.frames;
       if (into < 0) break;
-      if (!jumped) { if (t.frames > last!.pos) out.push({ id: t.id, offset: 0 }); continue; }
+      if (!jumped) {
+        if (t.frames <= last!.pos) continue;
+        if (!carried || into <= START_FRAMES) { out.push({ id: t.id, offset: 0 }); continue; }
+        // (passed in the gap: that far in, when it is known to be still going; from its top, when its length is not known)
+        const length = typeof t.length === 'function' ? t.length() : t.length;
+        if (!(length > 0)) out.push({ id: t.id, offset: 0 });
+        else if (catchUp && into / real < length) out.push({ id: t.id, offset: into / real });
+        continue;
+      }
       if (ahead && t.frames <= last.pos) continue;
       if (into <= START_FRAMES) out.push({ id: t.id, offset: 0 });
       else if (catchUp) { const length = typeof t.length === 'function' ? t.length() : t.length; if (length > 0 && into / real < length) out.push({ id: t.id, offset: into / real }); }

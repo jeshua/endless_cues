@@ -154,6 +154,18 @@ test('LTC out is read back by decoding it: every rate, two sample rates, blocks 
   assert.ok(heard.every((t) => !/^00:01:00;0[01]$/.test(t)));
 });
 
+test('LTC after a gap: the first frame back keeps the rate, and is not measured across the silence', () => {
+  for (const rate of ['25', '30', '29.97df'] as const) {
+    const w = new tc.LtcWriter({ rate, start: 3600 }), r = new tc.LtcReader({});
+    const before = r.feed(w.render(new Float32Array(48000)));
+    assert.equal(before.at(-1)!.rate, rate);
+    r.feed(new Float32Array(48000 / 2));                                      // half a second of nothing
+    const after = r.feed(w.render(new Float32Array(48000)));
+    assert.ok(after.length > 15);
+    assert.deepEqual([...new Set(after.map((f) => f.rate))], [rate], `${rate}: ${after.slice(0, 3).map((f) => `${f.rate} ${f.fps}`).join(', ')}`);
+  }
+});
+
 test('silence, noise and a signal that stops are not timecode', () => {
   const r = new tc.LtcReader({});
   assert.deepEqual(r.feed(new Float32Array(48000)), []);

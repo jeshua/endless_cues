@@ -10,7 +10,8 @@
  *
  * In: MTC from any MIDI input, or LTC the audio window has decoded. With the show set to chase (settings.timecode),
  * cues with a timecode trigger start as their times are passed (core/timecode/chase.ts) and the playhead stands on
- * the next of them. Timecode that has not been heard for a quarter of a second has stopped.
+ * the next of them. Timecode that has not been heard for a quarter of a second has stopped; when it comes back where
+ * it would be had it run on, it was a dropout, and what it started plays on (core/timecode/chase.ts).
  *
  *   const t = createTransport({ engine, now, every, soon, sendMidi, audio, record, log, notice, read, midiWhyNot, settings })
  *   t.run(cue, offset)        the engine's `run` hook: start playing, answer with the length in seconds (0: until stopped)
@@ -146,7 +147,7 @@ function createTransport({ engine, now, every, soon = (fn) => Promise.resolve().
       else if (!going && r.on) { r.on = false; audio({ op: 'ltc', key: id, on: false }); }
     }
     // incoming timecode that has gone quiet has stopped: the next frame heard is an arrival, not a continuation
-    if (heard && heard.running && t - heard.at > GONE_AFTER) { heard.running = false; chaser.park(); reader.reset(); log(`timecode in stopped at ${tc.format(tc.fromFrames(heard.frames, heard.rate), heard.rate)}`); engine.changed(); }
+    if (heard && heard.running && t - heard.at > GONE_AFTER) { heard.running = false; chaser.lost(); reader.reset(); log(`timecode in stopped at ${tc.format(tc.fromFrames(heard.frames, heard.rate), heard.rate)}`); engine.changed(); }
     sleepIfIdle();
   }
 

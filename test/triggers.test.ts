@@ -90,6 +90,24 @@ test('chasing timecode: a cue starts as its time is passed, and nothing skipped 
   assert.deepEqual(c.update(300, real, 20), [{ id: 'b', offset: 0 }]);
 });
 
+test('chasing timecode through a dropout: back where it would be, it ran on; anywhere else, it arrived', () => {
+  const c = new Chaser();
+  c.set([{ id: 'a', frames: 100, length: 30 }, { id: 'b', frames: 120, length: 30 }, { id: 'loop', frames: 125, length: 0 }]);
+  const real = 25;
+  for (let f = 90; f <= 110; f++) c.update(f, real, f / real);
+  // quiet for a second, then heard again 25 frames on: nothing that was playing starts again; what went by in the
+  // gap starts that far in (or from its top, when its length is not known)
+  c.lost();
+  assert.deepEqual(c.update(136, real, 136 / real), [{ id: 'b', offset: 16 / 25 }, { id: 'loop', offset: 0 }]);
+  assert.deepEqual(c.update(137, real, 137 / real), []);
+  // quiet again, and back somewhere else (or where it stopped, after a pause): an arrival, as before
+  c.lost();
+  assert.deepEqual(c.update(137, real, 200 / real), [{ id: 'a', offset: 37 / 25 }, { id: 'b', offset: 17 / 25 }]);
+  // a locate is never a dropout
+  c.park();
+  assert.deepEqual(c.update(138, real, 138 / real + 100), [{ id: 'a', offset: 38 / 25 }, { id: 'b', offset: 18 / 25 }]);
+});
+
 test('chasing timecode heard in bursts (a busy computer): each cue starts once, though every burst looks like a jump', () => {
   const c = new Chaser();
   c.set([{ id: 'pc', frames: 20, length: 0 }]);

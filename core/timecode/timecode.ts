@@ -197,10 +197,10 @@ function factory() {
    * The time NOW at that sample is one frame after `tc`: a frame's number is known only once it has all gone by.
    */
   class LtcReader {
-    declare sampleRate: number; declare n: number; declare level: number; declare peak: number; declare last: number; declare cell: number; declare seen: number[]; declare pending: boolean; declare bits: number[]; declare lastEnd: number; declare firstHalf: number;
+    declare sampleRate: number; declare n: number; declare level: number; declare peak: number; declare last: number; declare cell: number; declare seen: number[]; declare pending: boolean; declare bits: number[]; declare lastEnd: number; declare firstHalf: number; declare rate: Rate | '';
     constructor({ sampleRate = 48000 } = {}) {
       this.sampleRate = sampleRate; this.n = 0; this.level = 0; this.peak = 0; this.last = -1;
-      this.cell = 0; this.seen = []; this.pending = false; this.bits = []; this.lastEnd = -1;
+      this.cell = 0; this.seen = []; this.pending = false; this.bits = []; this.lastEnd = -1; this.rate = '';
     }
     feed(buf: Float32Array) {
       const out: LtcFrame[] = [];
@@ -230,7 +230,7 @@ function factory() {
         this.cell = Math.max(...this.seen); this.seen = [];
         return null;
       }
-      if (iv > this.cell * 1.6 || iv < this.cell * 0.2) { this.cell = 0; this.pending = false; this.bits = []; return null; }      // not this signal any more: start again
+      if (iv > this.cell * 1.6 || iv < this.cell * 0.2) { this.cell = 0; this.pending = false; this.bits = []; this.lastEnd = -1; return null; }      // not this signal any more: start again
       if (iv > this.cell * 0.75) {
         this.pending = false;                                  // (a half left over: one edge was missed; carry on from here)
         this.cell += (iv - this.cell) * 0.1;
@@ -250,12 +250,16 @@ function factory() {
       const get = (at: number, n: number) => { let v = 0; for (let i = 0; i < n; i++) v |= bits[at + i] << i; return v; };
       const tc = { f: get(0, 4) + 10 * get(8, 2), s: get(16, 4) + 10 * get(24, 3), m: get(32, 4) + 10 * get(40, 3), h: get(48, 4) + 10 * get(56, 2) };
       const drop = !!bits[10];
-      const fps = this.lastEnd >= 0 ? this.sampleRate / (this.n - this.lastEnd) : 0;
+      // (measured from the frame before only when that one ended a frame ago: across a gap it says nothing)
+      const since = this.lastEnd >= 0 ? this.sampleRate / (this.n - this.lastEnd) : 0;
+      const fps = since > 22 && since < 32 ? since : 0;
       this.lastEnd = this.n;
       this.bits = [];
       if (tc.f > 29 || tc.s > 59 || tc.m > 59 || tc.h > 23) return null;
-      // which rate: by how long a frame took (the first frame heard cannot say, so it is taken at its word: 30)
-      const rate = fps && fps < 24.5 ? '24' : fps && fps < 27 ? '25' : drop ? '29.97df' : '30';
+      // which rate: by how long a frame took. A frame that cannot say (the first heard, or the first after a gap) is
+      // at the rate last measured; with none yet, it is taken at its word: 29.97 drop or 30
+      const rate: Rate = fps ? (fps < 24.5 ? '24' : fps < 27 ? '25' : drop ? '29.97df' : '30') : this.rate || (drop ? '29.97df' : '30');
+      if (fps) this.rate = rate;
       return { tc, drop, rate, fps, end: this.n };
     }
   }

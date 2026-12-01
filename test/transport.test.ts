@@ -112,6 +112,28 @@ test('chasing MTC: cues start as their times pass, a located time starts a cue p
   assert.equal(off.t.status().in, null);
 });
 
+test('chasing through a dropout: timecode that comes back where it would have been restarts nothing', () => {
+  const d = desk([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'media/song.wav', timecodeTrigger: '00:00:02:00' } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'audio', number: '2', file: 'media/bed.wav', timecodeTrigger: '00:00:02:20' } },
+  ], { settings: { source: 'ltc', rate: '30' } });
+  d.engine.setDuration('media/song.wav', 30);
+  d.engine.setDuration('media/bed.wav', 30);
+  const plays = (file: string) => d.audio2.calls.filter((c) => c[0] === 'play' && String(c[2].file).includes(file));
+  let f = 30;
+  for (; f < 70; f++) { d.advance(1 / 30); d.t.ltcIn({ tc: tc.fromFrames(f, '30'), rate: '30' }, d.now()); }
+  assert.equal(plays('song').length, 1);
+  // the cable drops out for two thirds of a second while the source runs on (cue 2's time goes by in the gap)
+  for (; f < 90; f++) d.advance(1 / 30);
+  assert.equal(d.t.status().in!.running, false);
+  for (; f < 100; f++) { d.advance(1 / 30); d.t.ltcIn({ tc: tc.fromFrames(f, '30'), rate: '30' }, d.now()); }
+  assert.equal(plays('song').length, 1, 'the song plays on: it is not started again');
+  const bed = plays('bed');
+  assert.equal(bed.length, 1);
+  assert.ok(Math.abs(bed[0][2].from - (91 - 80) / 30) < 0.1, `cue 2 starts where it would be by now: ${bed[0][2].from}`);
+  assert.deepEqual(d.engine.active().map((a) => a.number).sort(), ['1', '2']);
+});
+
 test('chasing LTC: each frame heard is the frame that just went by', () => {
   const d = desk([{ op: 'cue.add', cue: { type: 'wait', number: '9', duration: 3, timecodeTrigger: '00:00:02:00' } }], { settings: { source: 'ltc', rate: '30', catchUp: false, follow: false } });
   for (let f = 30; f < 75; f++) { d.advance(1 / 30); d.t.ltcIn({ tc: tc.fromFrames(f, '30'), rate: '30' }, d.now()); if (f === 58) assert.equal(d.engine.active().length, 0); if (f === 59) assert.deepEqual(d.engine.active().map((a) => a.number), ['9']); }
