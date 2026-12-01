@@ -77,6 +77,54 @@ test('the ceiling: nothing over it, and nothing done under it', () => {
   assert.ok(Math.abs(db(rms(ok)) + 12) < 0.05, 'under the ceiling, untouched');
 });
 
+test('ordinary speech, peaks and all, comes through the defaults untouched: the compressor reads its loudness, not its peaks', () => {
+  // six harmonics of 150 Hz in phase: a buzz with a crest of 10.8 dB, as a voiced vowel has, at −25 dBFS RMS
+  const n = SR, x = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let v = 0; for (let k = 1; k <= 6; k++) v += Math.cos(2 * Math.PI * 150 * k * i / SR); x[i] = v; }
+  const g = Math.pow(10, -25 / 20) / rms(x); for (let i = 0; i < n; i++) x[i] *= g;
+  assert.ok(Math.abs(db(peak(x)) - db(rms(x)) - 10.8) < 0.3, `the crest is ~10.8 dB: ${(db(peak(x)) - db(rms(x))).toFixed(1)}`);
+  const y = run(front(), x);
+  assert.ok(Math.abs(db(rms(y, last(y))) + 25) < 0.5, `−25 dBFS speech out at ${db(rms(y, last(y))).toFixed(2)}`);
+});
+
+test('a filter retuned while it plays keeps its state: no dropout, no click', () => {
+  const x = tone(300, -20, 0.5), k = front({ deesser: false, expander: false, comp: false });
+  const out = new Float32Array(x.length), at = Math.round(SR * 0.25);
+  for (let i = 0; i < x.length; i += 128) {
+    if (i === Math.floor(at / 128) * 128) k.set({ lowCut: 150, dsHz: 7000 });
+    const o = new Float32Array(Math.min(128, x.length - i)); k.process([x.subarray(i, i + o.length)], [o]); out.set(o, i);
+  }
+  const before = rms(out, at - 2400, at), after = rms(out, at, at + 2400);
+  assert.ok(Math.abs(db(after) - db(before)) < 1, `the level across the change: ${db(before).toFixed(2)} → ${db(after).toFixed(2)}`);
+  let jump = 0; for (let i = at - 480; i < at + 480; i++) jump = Math.max(jump, Math.abs(out[i] - out[i - 1]));
+  let usual = 0; for (let i = at - 4800; i < at - 480; i++) usual = Math.max(usual, Math.abs(out[i] - out[i - 1]));
+  assert.ok(jump < usual * 1.5, `no step bigger than the tone's own: ${jump.toFixed(4)} against ${usual.toFixed(4)}`);
+  const off = front({ lowCut: 100, deesser: false, expander: false, comp: false });
+  off.set({ lowCut: 0 }); off.set({ lowCut: 120 });
+  assert.equal(off.hp.length, 2, 'the low cut back on from off has its two filters again');
+});
+
+test('the ceiling turns its gain down, not only clips: what comes after a shout is held down while it lets go', () => {
+  const c = new chain.Ceiling({ sampleRate: SR, db: -3 });
+  const burst = tone(500, 0, 0.02), after = tone(500, -10, 0.8);
+  const x = new Float32Array(burst.length + after.length); x.set(burst); x.set(after, burst.length);
+  const y = run(c, x);
+  const ahead = burst.length, win = Math.round(SR * 0.005);
+  assert.ok(db(rms(y, ahead, ahead + win)) < -10 - 1, `−10 dBFS just after the shout is still turned down: ${db(rms(y, ahead, ahead + win)).toFixed(2)}`);
+  assert.ok(Math.abs(db(rms(y, y.length - win)) + 10) < 0.1, '…and is let go of, back to as it was');
+  c.set({ db: '' }); assert.equal(c.p.db, -3, 'an empty value is no value: the ceiling stays where it was');
+  c.set({ db: -6 }); assert.equal(c.p.db, -6);
+  const f = front({ lowCut: 100 }); f.set({ lowCut: '' }); assert.equal(f.p.lowCut, 100, 'nor does an empty low cut turn it off');
+});
+
+test('at 44.1 kHz too: hum taken down, speech left alone', () => {
+  const R = 44100, t = (hz: number, d: number, s: number) => Float32Array.from({ length: Math.round(R * s) }, (_, i) => Math.pow(10, d / 20) * Math.sqrt(2) * Math.sin(2 * Math.PI * hz * i / R));
+  const mk = () => new chain.MicFront({ sampleRate: R });
+  const hum = run(mk(), t(60, -26, 1)), v = run(mk(), t(1000, -26, 1)), end = (a: Float32Array) => a.length - Math.round(R * 0.25);
+  assert.ok(db(rms(hum, end(hum))) < -26 - 15);
+  assert.ok(Math.abs(db(rms(v, end(v))) + 26) < 0.5);
+});
+
 test('the front reports what came in and what it took off', () => {
   const k = front({ deesser: false, expander: false });
   run(k, tone(1000, -8, 0.3));
@@ -167,4 +215,48 @@ test('a Mics cue: its changes are checked as it is written, named in the list, a
   r.engine.audition(s.id('b'));
   assert.equal(fired.length, 1);
   assert.ok(r.audio.calls.some((c) => c[0] === 'play'), 'the sound in it still plays');
+});
+
+test('the rig as it is now: cues add to it, Reset keeps every mute, an edit lets go of what it changed, a removed mic takes its state', () => {
+  const strips = [{ id: 'mic1', name: 'Lead' }, { id: 'mic2', name: 'Second' }];
+  let live = mics.liveAfter({}, [{ strip: 'mic1', voice: 'robot', mute: true }, { strip: 'Second', level: -6 }, { strip: 'nobody', mute: true }], strips);
+  live = mics.liveAfter(live, [{ strip: 'mic1', level: 3 }], strips);
+  assert.deepEqual(live, { mic1: { strip: 'mic1', voice: 'robot', mute: true, level: 3 }, mic2: { strip: 'mic2', level: -6 } });
+  // Reset: voices, levels and mixes go back to the show's; a mute stays (a mic muted for an offstage actor stays muted)
+  assert.deepEqual(mics.liveAfterReset(live), { mic1: { strip: 'mic1', mute: true } });
+  // an Edit-mode change to the show's mute lets go of the cue's, so the show's is what is heard; the rest is kept
+  assert.deepEqual(mics.liveCleared(live, 'mic1', ['mute']), { ...live, mic1: { strip: 'mic1', voice: 'robot', level: 3 } });
+  assert.deepEqual(mics.liveCleared({ mic2: { strip: 'mic2', level: -6 } }, 'mic2', ['level']), {}, 'nothing left: the strip is gone from it');
+  // a strip removed (and one added again with its id) starts afresh
+  assert.deepEqual(mics.livePruned(live, ['mic2']), { mic2: { strip: 'mic2', level: -6 } });
+});
+
+test('a take: one raw mono file per mic and the rig’s stereo out, all as long as each other, take.json beside, listed newest first', () => {
+  const os = require('os') as typeof import('os'), fs = require('fs') as typeof import('fs'), path = require('path') as typeof import('path');
+  const takes = require('../core/audio/takes') as typeof import('../core/audio/takes');
+  const showDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ec-takes-'));
+  const dir = takes.takeDir(showDir, new Date(2026, 11, 1, 21, 4, 10));
+  assert.equal(path.relative(showDir, dir), path.join('recordings', '2026-12-01', '21-04-10'));
+  assert.equal(path.basename(takes.takeDir(showDir, new Date(2026, 11, 1, 21, 4, 10))), '21-04-10-2', 'a second take that second is not written over the first');
+  const w = new takes.TakeWriter(dir, [{ key: 'mic1', name: 'mic1 Lead', channels: 1 }, { key: 'mic2', name: 'mic2 A/B: "x"', channels: 1 }, { key: 'out', name: 'rig out', channels: 2 }], 48000, { strips: 2 });
+  const mono = (n: number, v: number) => { const b = Buffer.alloc(n * 2); for (let i = 0; i < n; i++) b.writeInt16LE(v, i * 2); return b; };
+  w.write('mic1', mono(4800, 1000)); w.write('mic1', mono(4800, 1000));
+  w.write('mic2', mono(2400, -500));
+  w.write('out', Buffer.alloc(9600 * 4));
+  w.write('nobody', mono(10, 1));
+  w.setRate(44100);
+  const info = w.close();
+  assert.deepEqual(info.tracks.map((t) => [t.file, t.frames]), [['mic1 Lead.wav', 9600], ['mic2 A B x.wav', 9600], ['rig out.wav', 9600]]);
+  const wav = fs.readFileSync(path.join(dir, 'mic2 A B x.wav'));
+  assert.deepEqual([wav.toString('latin1', 0, 4), wav.toString('latin1', 8, 12), wav.readUInt16LE(22), wav.readUInt32LE(24), wav.readUInt32LE(40), wav.length], ['RIFF', 'WAVE', 1, 44100, 9600 * 2, 44 + 9600 * 2]);
+  assert.equal(wav.readInt16LE(44), -500, 'its samples as written');
+  assert.equal(wav.readInt16LE(44 + 2400 * 2), 0, '…then silence to the end of the take');
+  assert.equal(fs.readFileSync(path.join(dir, 'rig out.wav')).readUInt16LE(22), 2);
+  const back = takes.readTake(dir);
+  assert.deepEqual([back.rate, back.tracks.length, back.tracks[0].frames, back.rig], [44100, 3, 9600, { strips: 2 }]);
+  assert.deepEqual(takes.listTakes(showDir).map((t) => t.name), ['2026-12-01 21-04-10'], 'the empty second take is not a take');
+  fs.rmSync(path.join(dir, 'mic1 Lead.wav'));
+  assert.throws(() => takes.readTake(dir), /mic1 Lead\.wav is not there/);
+  assert.throws(() => takes.readTake(showDir), /not a take/);
+  assert.deepEqual(takes.listTakes(null), []);
 });

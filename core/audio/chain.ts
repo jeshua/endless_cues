@@ -399,38 +399,44 @@ function factory() {
    * and 1.307; `lowCut` 0: none); a de-esser on the band above `deesser.hz`, split by a Linkwitz-Riley crossover
    * (each half two 2nd-order Butterworths in a row, so the halves add back flat and the split never colours the
    * voice when nothing is cut); an expander (below its threshold the level falls `ratio` times as fast: breath and
-   * stage noise between lines, never a gate); a compressor (only the loud lines come down; make-up after it).
+   * stage noise between lines, never a gate); a compressor on the voice's loudness (an RMS over about 20 ms, not its
+   * peaks: speech has peaks 10–12 dB over its level, and a peak detector would squeeze ordinary lines); make-up after.
    * Mono in (the first channel), the same on every channel out. Reports its input's peak and the gain it took off.
+   * A frequency changed while it plays retunes the filters it has, their state kept: nothing clicks or drops out.
    */
   class MicFront {
     declare sr: number; declare p: Record<string, number>; declare on: Record<string, boolean>; declare hp: Biquad[]; declare lo: Biquad[]; declare hi: Biquad[];
     declare dsEnv: number; declare dsG: number; declare exEnv: number; declare exG: number; declare cpEnv: number; declare cpGr: number;
-    declare peak: number; declare reduction: number; declare low: number; declare seen: number; declare minG: number; declare key: string;
+    declare peak: number; declare reduction: number; declare seen: number; declare minG: number;
     constructor({ sampleRate, ...p }: { sampleRate: number } & Loose) {
       this.sr = sampleRate; this.dsEnv = 0; this.dsG = 1; this.exEnv = 0; this.exG = 1; this.cpEnv = 0; this.cpGr = 0;
-      this.peak = 0; this.reduction = 0; this.low = 0; this.seen = 0; this.minG = 1; this.key = '';
+      this.peak = 0; this.reduction = 0; this.seen = 0; this.minG = 1;
       this.hp = []; this.lo = []; this.hi = [];
       this.set(p);
     }
     set(raw: Loose) {
       const prev = this.p || {}, pon = this.on || {};
       const d: Record<string, number> = { trim: 0, lowCut: 100, exThreshold: -55, exRatio: 2, exRelease: 150, dsHz: 5500, dsThreshold: -32, dsRatio: 4, dsMax: 10, cpThreshold: -20, cpRatio: 2.5, cpAttack: 6, cpRelease: 120, cpMakeup: 0 };
-      const v = (k: string) => (raw && raw[k] !== undefined && raw[k] !== null && Number.isFinite(Number(raw[k])) ? Number(raw[k]) : prev[k] !== undefined ? prev[k] : d[k]);
-      this.p = Object.fromEntries(Object.keys(d).map((k) => [k, v(k)]));
+      const given = (k: string) => !!raw && raw[k] !== undefined && raw[k] !== null && raw[k] !== '' && Number.isFinite(Number(raw[k]));
+      this.p = Object.fromEntries(Object.keys(d).map((k) => [k, given(k) ? Number(raw[k]) : prev[k] !== undefined ? prev[k] : d[k]]));
       const sw = (k: string, def: boolean) => (raw && typeof raw[k] === 'boolean' ? raw[k] as boolean : pon[k] !== undefined ? pon[k] : def);
       this.on = { expander: sw('expander', true), deesser: sw('deesser', true), comp: sw('comp', true) };
-      const key = `${this.p.lowCut}|${this.p.dsHz}`;
-      if (key === this.key) return;
-      this.key = key;
+      // the filters: retuned where they are (their state kept); made only when the low cut comes in from off
       const hz = this.p.lowCut;
-      this.hp = hz > 0 ? [new Biquad('hp', hz, 0.5412, this.sr), new Biquad('hp', hz, 1.3066, this.sr)] : [];
-      this.lo = [new Biquad('lp', this.p.dsHz, Math.SQRT1_2, this.sr), new Biquad('lp', this.p.dsHz, Math.SQRT1_2, this.sr)];
-      this.hi = [new Biquad('hp', this.p.dsHz, Math.SQRT1_2, this.sr), new Biquad('hp', this.p.dsHz, Math.SQRT1_2, this.sr)];
+      if (hz > 0) {
+        if (this.hp.length) { this.hp[0].set('hp', hz, 0.5412, this.sr); this.hp[1].set('hp', hz, 1.3066, this.sr); }
+        else this.hp = [new Biquad('hp', hz, 0.5412, this.sr), new Biquad('hp', hz, 1.3066, this.sr)];
+      } else this.hp = [];
+      if (this.lo.length) { for (const f of this.lo) f.set('lp', this.p.dsHz, Math.SQRT1_2, this.sr); for (const f of this.hi) f.set('hp', this.p.dsHz, Math.SQRT1_2, this.sr); }
+      else {
+        this.lo = [new Biquad('lp', this.p.dsHz, Math.SQRT1_2, this.sr), new Biquad('lp', this.p.dsHz, Math.SQRT1_2, this.sr)];
+        this.hi = [new Biquad('hp', this.p.dsHz, Math.SQRT1_2, this.sr), new Biquad('hp', this.p.dsHz, Math.SQRT1_2, this.sr)];
+      }
     }
     process(inp: Float32Array[], out: Float32Array[]) {
       const n = out[0].length, x = inp[0], p = this.p, sr = this.sr;
       const co = (ms: number) => Math.exp(-1 / (Math.max(0.05, ms) / 1000 * sr));
-      const det = co(5), dsDown = co(1), dsUp = co(60), exAtt = co(2), exRel = co(p.exRelease), cpAtt = co(p.cpAttack), cpRel = co(p.cpRelease);
+      const det = co(5), rms = co(20), dsDown = co(1), dsUp = co(60), exAtt = co(2), exRel = co(p.exRelease), cpAtt = co(p.cpAttack), cpRel = co(p.cpRelease);
       const trim = lin(p.trim), mk = this.on.comp ? lin(p.cpMakeup) : 1;
       let peak = this.peak;
       for (let i = 0; i < n; i++) {
@@ -442,6 +448,7 @@ function factory() {
         for (const f of this.lo) l = f.run(l);
         for (const f of this.hi) h = f.run(h);
         this.dsEnv = this.dsEnv * det + h * h * (1 - det);
+        if (this.dsEnv < 1e-20) this.dsEnv = 0;
         let dsWant = 1;
         if (this.on.deesser) { const lvl = 10 * Math.log10(this.dsEnv + 1e-12), over = lvl - p.dsThreshold; if (over > 0) dsWant = lin(-Math.min(p.dsMax, over * (1 - 1 / p.dsRatio))); }
         this.dsG = dsWant + (this.dsG - dsWant) * (dsWant < this.dsG ? dsDown : dsUp);
@@ -450,12 +457,14 @@ function factory() {
         // the expander: under its threshold, the level falls `ratio` times as fast (at most 40 dB)
         const sa = s < 0 ? -s : s;
         this.exEnv = sa > this.exEnv ? sa + (this.exEnv - sa) * exAtt : sa + (this.exEnv - sa) * exRel;
+        if (this.exEnv < 1e-20) this.exEnv = 0;
         let g = 1;
         if (this.on.expander) { const lvl = 20 * Math.log10(this.exEnv + 1e-9), under = p.exThreshold - lvl; const want = under > 0 ? lin(-Math.min(40, under * (p.exRatio - 1))) : 1; this.exG = want + (this.exG - want) * (want > this.exG ? exAtt : exRel); g = this.exG; }      // (opens at once for a word; closes slowly)
-        // the compressor: over its threshold, `ratio` to 1 (6 dB soft knee)
-        this.cpEnv = sa > this.cpEnv ? sa : this.cpEnv * det + sa * (1 - det);
+        // the compressor: on the loudness (mean square over ~20 ms), over its threshold `ratio` to 1 (6 dB soft knee)
+        this.cpEnv = this.cpEnv * rms + s * s * (1 - rms);
+        if (this.cpEnv < 1e-20) this.cpEnv = 0;
         if (this.on.comp) {
-          const over = 20 * Math.log10(this.cpEnv + 1e-9) - p.cpThreshold, W = 6, r = 1 - 1 / p.cpRatio;
+          const over = 10 * Math.log10(this.cpEnv + 1e-18) - p.cpThreshold, W = 6, r = 1 - 1 / p.cpRatio;
           const want = 2 * over < -W ? 0 : 2 * over > W ? over * r : r * (over + W / 2) * (over + W / 2) / (2 * W);
           this.cpGr = want + (this.cpGr - want) * (want > this.cpGr ? cpAtt : cpRel);
           g *= lin(-this.cpGr);
@@ -474,12 +483,16 @@ function factory() {
     meter() { const r = { peak: this.peak > 1e-6 ? 20 * Math.log10(this.peak) : -120, reduction: this.reduction }; this.peak = 0; return r; }
   }
 
-  /** A ceiling: nothing out of it over `db` (dBFS). Down at once, back over `release` ms, a hard clip behind it for
-   *  the one sample a turn-down is late. The last thing on a microphone's way out. Reports how far it pulled down. */
+  /** A ceiling: nothing out of it over `db` (dBFS). Its gain comes down at once to what holds the loudest channel
+   *  under it, and back over `release` ms; a hard clip behind it catches the one sample a turn-down is late. The last
+   *  thing on a microphone's way to its bus (after its level and pan). Reports how far it pulled down. */
   class Ceiling {
     declare sr: number; declare g: number; declare p: { db: number; release: number }; declare reduction: number; declare minG: number; declare seen: number;
     constructor({ sampleRate, ...p }: { sampleRate: number } & Loose) { this.sr = sampleRate; this.g = 1; this.reduction = 0; this.minG = 1; this.seen = 0; this.set(p); }
-    set(p: Loose) { const v = (k: 'db' | 'release', d: number) => (p && Number.isFinite(Number(p[k])) && p[k] !== null ? Number(p[k]) : this.p ? this.p[k] : d); this.p = { db: clamp(v('db', -3), -24, 0), release: clamp(v('release', 80), 5, 2000) }; }
+    set(p: Loose) {
+      const v = (k: 'db' | 'release', d: number) => (p && p[k] !== null && p[k] !== undefined && p[k] !== '' && Number.isFinite(Number(p[k])) ? Number(p[k]) : this.p ? this.p[k] : d);
+      this.p = { db: clamp(v('db', -3), -24, 0), release: clamp(v('release', 80), 5, 2000) };
+    }
     process(inp: Float32Array[], out: Float32Array[]) {
       const n = out[0].length, ceil = lin(this.p.db), rel = Math.exp(-1 / (this.p.release / 1000 * this.sr));
       for (let i = 0; i < n; i++) {

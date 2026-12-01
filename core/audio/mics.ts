@@ -230,6 +230,51 @@ function applyChanges(live: MicStrip[], changes: MicChange[]): { strips: MicStri
   return { strips, skipped };
 }
 
+// ── the rig as it is now ──────────────────────────────────────────────────
+// What Mics cues (and a hand in Show mode) have changed, strip by strip, over the show's own settings: `Live` is
+// { stripId: { strip, voice?, mute?, level?, mix? } }, only the keys something has changed. The host keeps it.
+export type Live = Record<string, MicChange>;
+type Key = 'voice' | 'mute' | 'level' | 'mix';
+const KEYS: Key[] = ['voice', 'mute', 'level', 'mix'];
+
+/** `live` after some changes, each to a strip named by its id or its name (one not in `strips` is left out). */
+function liveAfter(live: Live, changes: MicChange[], strips: Pick<MicStrip, 'id' | 'name'>[]): Live {
+  const out: Live = { ...live };
+  for (const c of changes) {
+    const s = strips.find((x) => x.id === c.strip) || strips.find((x) => x.name === c.strip);
+    if (!s) continue;
+    const next: MicChange = { ...(out[s.id] || { strip: s.id }), strip: s.id };
+    for (const k of KEYS) if (c[k] !== undefined) (next as unknown as Record<Key, unknown>)[k] = c[k];
+    out[s.id] = next;
+  }
+  return out;
+}
+/**
+ * `live` after Reset: every voice, level and mix back as the show has them, and **every mute kept**. Reset is the
+ * operator putting the show back to its top; a mic muted (by a cue, for an offstage actor, or by hand, for feedback)
+ * that Reset opened again could put a mic into the PA no one meant to hear. A mute is undone by a cue or a hand.
+ */
+function liveAfterReset(live: Live): Live {
+  const out: Live = {};
+  for (const [id, c] of Object.entries(live)) if (c.mute !== undefined) out[id] = { strip: id, mute: c.mute };
+  return out;
+}
+/** `live` with some keys of one strip let go of (an edit to the show in Edit mode: the show's value is the one heard). */
+function liveCleared(live: Live, strip: string, keys: Key[]): Live {
+  const was = live[strip];
+  if (!was) return live;
+  const next: MicChange = { ...was };
+  for (const k of keys) delete next[k];
+  const out = { ...live };
+  if (KEYS.some((k) => next[k] !== undefined)) out[strip] = next; else delete out[strip];
+  return out;
+}
+/** `live` for the strips there are: a strip removed takes what was changed on it (a new strip with its id starts afresh). */
+function livePruned(live: Live, ids: string[]): Live {
+  const keep = new Set(ids);
+  return Object.fromEntries(Object.entries(live).filter(([id]) => keep.has(id)));
+}
+
 /** The mic front kernel's settings for a strip (core/audio/chain.ts MicFront). */
 function frontOf(s: MicStrip) {
   const c = s.cleanup, on = c.on;
@@ -252,4 +297,4 @@ function changeText(c: MicChange, mics?: Pick<MicsSettings, 'voices' | 'strips'>
   return `${s ? s.name : c.strip}: ${parts.join(', ')}`;
 }
 
-export { MAX_STRIPS, CLEANUP, STRIP_RANGES, VOICES, defaults, defaultCleanup, newStrip, busFor, cleanMics, cleanStrip, cleanChanges, trouble, problems, voiceOf, applyChanges, frontOf, changeText };
+export { MAX_STRIPS, CLEANUP, STRIP_RANGES, VOICES, defaults, defaultCleanup, newStrip, busFor, cleanMics, cleanStrip, cleanChanges, trouble, problems, voiceOf, applyChanges, frontOf, changeText, liveAfter, liveAfterReset, liveCleared, livePruned };
