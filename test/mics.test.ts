@@ -1,0 +1,132 @@
+// The mic rig: its model (core/audio/mics.ts) and the kernels every mic runs through (core/audio/chain.ts MicFront, Ceiling),
+// measured on synthesised signals the way the rest of the sound design is.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as chain from '../core/audio/chain';
+import * as mics from '../core/audio/mics';
+
+const SR = 48000;
+const db = (x: number) => 20 * Math.log10(x + 1e-12);
+const rms = (a: Float32Array, from = 0, to = a.length) => { let s = 0; for (let i = from; i < to; i++) s += a[i] * a[i]; return Math.sqrt(s / Math.max(1, to - from)); };
+const peak = (a: Float32Array, from = 0, to = a.length) => { let m = 0; for (let i = from; i < to; i++) m = Math.max(m, Math.abs(a[i])); return m; };
+const tone = (hz: number, dbfs: number, secs: number) => Float32Array.from({ length: Math.round(SR * secs) }, (_, i) => Math.pow(10, dbfs / 20) * Math.sqrt(2) * Math.sin(2 * Math.PI * hz * i / SR));
+/** Run a kernel over a signal in worklet-sized blocks. */
+function run(k: { process(i: Float32Array[], o: Float32Array[]): void }, x: Float32Array) {
+  const out = new Float32Array(x.length);
+  for (let at = 0; at < x.length; at += 128) { const n = Math.min(128, x.length - at); const o = new Float32Array(n); k.process([x.subarray(at, at + n)], [o]); out.set(o, at); }
+  return out;
+}
+const front = (p: Record<string, unknown> = {}) => new chain.MicFront({ sampleRate: SR, ...p });
+const last = (a: Float32Array) => a.length - Math.round(SR * 0.25);       // measure the settled end
+
+test('the mic front leaves ordinary speech alone, and its split is flat when nothing is cut', () => {
+  for (const hz of [200, 1000, 3000, 5500, 8000]) {
+    const x = tone(hz, -26, 1), y = run(front({ deesser: false, expander: false, comp: false }), x);      // (the split stays in the path with the de-esser off)
+    assert.ok(Math.abs(db(rms(y, last(y))) - db(rms(x, last(x)))) < 0.3, `${hz} Hz at −26 dBFS comes out at the same level: ${db(rms(y, last(y))).toFixed(2)}`);
+  }
+  const x = tone(1000, -26, 1), y = run(front(), x);
+  assert.ok(Math.abs(db(rms(y, last(y))) + 26) < 0.5, `speech-level tone through everything at its defaults: ${db(rms(y, last(y))).toFixed(2)} dBFS`);
+});
+
+test('the low cut takes mains hum down and leaves the voice', () => {
+  const k = front({ lowCut: 100, deesser: false, expander: false, comp: false });
+  const hum = run(k, tone(60, -26, 1));
+  assert.ok(db(rms(hum, last(hum))) < -26 - 15, `60 Hz down by more than 15 dB: ${(db(rms(hum, last(hum))) + 26).toFixed(1)}`);
+  const v = run(front({ lowCut: 100, deesser: false, expander: false, comp: false }), tone(250, -26, 1));
+  assert.ok(Math.abs(db(rms(v, last(v))) + 26) < 1, '250 Hz within a dB');
+  const off = run(front({ lowCut: 0, deesser: false, expander: false, comp: false }), tone(60, -26, 1));
+  assert.ok(Math.abs(db(rms(off, last(off))) + 26) < 0.3, 'lowCut 0: nothing cut');
+});
+
+test('the de-esser turns a hard /s/ down, at most by its limit, and not the voice under it', () => {
+  const s = tone(7500, -14, 0.5), plain = run(front({ deesser: false, expander: false, comp: false }), s), cut = run(front({ expander: false, comp: false }), s);
+  const by = db(rms(plain, last(plain))) - db(rms(cut, last(cut)));
+  assert.ok(by > 4 && by <= 10.5, `a sibilant 18 dB over the threshold comes down ${by.toFixed(1)} dB (limit 10)`);
+  const low = run(front({ expander: false, comp: false }), tone(800, -14, 0.5));
+  assert.ok(Math.abs(db(rms(low, last(low))) + 14) < 0.5, 'a loud vowel is not de-essed');
+});
+
+test('the expander turns the noise between lines down, and a word back up at once', () => {
+  const k = front({ deesser: false, comp: false });
+  const noise = run(k, tone(1000, -70, 1));
+  assert.ok(db(rms(noise, last(noise))) < -70 - 10, `−70 dBFS (15 dB under −55, 2:1) comes down at least 10 dB: ${(db(rms(noise, last(noise))) + 70).toFixed(1)}`);
+  const word = run(k, tone(1000, -30, 0.2));
+  assert.ok(db(rms(word, word.length - 4800)) > -31, 'a word after it is through within 0.1 s');
+});
+
+test('the compressor brings a loud line down and leaves quiet ones', () => {
+  const k = () => front({ deesser: false, expander: false });
+  const loud = run(k(), tone(1000, -8, 1));
+  const by = -8 - db(rms(loud, last(loud)));
+  assert.ok(by > 5 && by < 9, `−8 dBFS (12 over −20, 2.5:1) comes down ~7 dB: ${by.toFixed(1)}`);
+  const quiet = run(k(), tone(1000, -30, 1));
+  assert.ok(Math.abs(db(rms(quiet, last(quiet))) + 30) < 0.3, 'under the threshold: as it was');
+});
+
+test('the ceiling: nothing over it, and nothing done under it', () => {
+  const c = new chain.Ceiling({ sampleRate: SR, db: -3 });
+  const shout = Float32Array.from(tone(500, 0, 0.5), (v, i) => (i % 9000 < 50 ? v * 1.8 : v));
+  const y = run(c, shout);
+  assert.ok(db(peak(y)) <= -3 + 1e-6, `held at −3 dBFS: ${db(peak(y)).toFixed(3)}`);
+  const ok = run(new chain.Ceiling({ sampleRate: SR, db: -3 }), tone(500, -12, 0.5));
+  assert.ok(Math.abs(db(rms(ok)) + 12) < 0.05, 'under the ceiling, untouched');
+});
+
+test('the front reports what came in and what it took off', () => {
+  const k = front({ deesser: false, expander: false });
+  run(k, tone(1000, -8, 0.3));
+  const m = k.meter();
+  assert.ok(m.peak > -6 && m.peak < -4, `the input's peak: ${m.peak.toFixed(1)}`);
+  assert.ok(m.reduction < -3, `the reduction: ${m.reduction.toFixed(1)}`);
+  assert.equal(k.meter().peak, -120, 'read once: the peak starts again');
+});
+
+test('the rig: a new show has none and it is off; strips are made on the next channel, on the voice bus', () => {
+  const d = mics.defaults();
+  assert.deepEqual([d.on, d.strips.length], [false, 0]);
+  const buses = [{ id: 'music', kind: 'music' }, { id: 'vocals', kind: 'voice' }];
+  const a = mics.newStrip(d, buses);
+  assert.deepEqual([a.id, a.channel, a.bus, a.lowCut, a.ceiling, a.cleanup.on], ['mic1', 1, 'vocals', 100, -3, true]);
+  const b = mics.newStrip({ strips: [a] }, [...buses, { id: 'live', kind: 'live' }]);
+  assert.deepEqual([b.id, b.channel, b.bus], ['mic2', 2, 'live']);
+});
+
+test('the rig is cleaned as it is read: numbers clamped, what cannot be understood left out and said', () => {
+  const { mics: m, warnings } = mics.cleanMics({ on: true, strips: [{ id: 'mic1', name: 'Lead', channel: 3, level: 99, trim: -50, cleanup: { comp: { ratio: 50 } } }, { id: 'mic1' }, { id: 'Bad Id' }, 'nonsense'], voices: { mine: { name: 'Mine', chain: { lowpass: { hz: 2000, slope: 12 } } }, 'BAD!': {} } }, [{ id: 'vocals', kind: 'voice' }]);
+  assert.equal(m.strips.length, 1);
+  const s = m.strips[0];
+  assert.deepEqual([s.name, s.channel, s.level, s.trim, s.cleanup.comp.ratio, s.cleanup.deesser.hz, s.bus], ['Lead', 3, 12, -24, 10, 5500, 'vocals']);
+  assert.equal(warnings.length, 4, warnings.join(' | '));
+  assert.deepEqual(Object.keys(m.voices), ['mine']);
+  assert.deepEqual(mics.trouble({ strips: [{ id: 'a' }, { id: 'a' }] }), ['settings.mics: two strips had the id a']);
+  assert.deepEqual(mics.trouble(undefined), []);
+});
+
+test('every built-in voice is a chain the sound design keeps as it is', () => {
+  for (const [id, v] of Object.entries(mics.VOICES)) {
+    assert.deepEqual(chain.cleanChain(v.chain), chain.cleanChain(chain.cleanChain(v.chain)), id);
+    assert.ok(chain.cleanChain(v.chain), `${id} has tools`);
+    if (v.eq) assert.ok(chain.cleanEq(v.eq), `${id}'s eq`);
+  }
+  assert.equal(mics.voiceOf('robot', { voices: {} })!.name, 'Robot');
+  assert.equal(mics.voiceOf('robot', { voices: { robot: { name: 'Ours' } } })!.name, 'Ours', 'the show’s own voice comes first');
+  assert.equal(mics.voiceOf('', { voices: {} }), null);
+});
+
+test('a Mics cue changes the strips it names and leaves the rest; what is not there is skipped and said', () => {
+  const m = { strips: [mics.newStrip({ strips: [] }, []), { ...mics.newStrip({ strips: [] }, []), id: 'mic2', name: 'Mic 2', channel: 2 }] };
+  const changes = mics.cleanChanges([{ strip: 'mic1', voice: 'robot', mute: true }, { strip: 'Mic 2', level: -6 }, { strip: 'mic9', mute: false }]);
+  const r = mics.applyChanges(m.strips, changes);
+  assert.deepEqual([r.strips[0].voice, r.strips[0].mute, r.strips[1].level, r.skipped], ['robot', true, -6, ['mic9']]);
+  assert.equal(m.strips[0].voice, '', 'the strips given are not changed');
+  assert.throws(() => mics.cleanChanges([{ strip: 'mic1' }]), /changes nothing/);
+  assert.throws(() => mics.cleanChanges('x'), /a list/);
+  assert.equal(mics.changeText({ strip: 'mic1', voice: 'robot', mute: true }, { ...m, voices: {} }), 'Mic 1: Robot, muted');
+});
+
+test('Check the show: a mic on a bus or a voice that is not there, two mics on one channel', () => {
+  const a = { ...mics.newStrip({ strips: [] }, []), bus: 'nowhere', voice: 'nobody' }, b = { ...mics.newStrip({ strips: [a] }, []), channel: 1 };
+  const p = mics.problems({ on: true, input: '', strips: [a, b], voices: {} }, [{ id: 'vocals' }]);
+  assert.deepEqual(p.map((x) => x.level), ['error', 'warning', 'warning']);
+  assert.deepEqual(mics.problems({ on: false, input: '', strips: [a, b], voices: {} }, []), [], 'a rig that is off says nothing');
+});

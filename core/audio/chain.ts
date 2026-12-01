@@ -17,6 +17,7 @@
  *   build(ctx, plan, env)      the Web Audio nodes for a plan, on ANY context (the live one, or an offline one to measure)
  *   PRESETS                    the built-in chains (Phone, Radio, …)
  *   Dynamics, Crusher, PitchShifter     the kernels the worklets run (and the tests run, in Node)
+ *   MicFront, Ceiling          a microphone's front (trim, low cut, de-esser, expander, compressor) and its last step (core/audio/mics.ts)
  *   WORKLETS                   the worklet module's source, made from those kernels
  *
  * This file has no dependency and loads three ways, as core/timecode/timecode.ts does: required by Node (the show
@@ -376,6 +377,124 @@ function factory() {
     }
   }
 
+  /** A biquad (RBJ's cookbook), mono, its state carried: the mic strip's filters. `kind`: 'hp' | 'lp'. */
+  class Biquad {
+    declare b0: number; declare b1: number; declare b2: number; declare a1: number; declare a2: number; declare x1: number; declare x2: number; declare y1: number; declare y2: number;
+    constructor(kind: 'hp' | 'lp', hz: number, q: number, sr: number) { this.x1 = this.x2 = this.y1 = this.y2 = 0; this.set(kind, hz, q, sr); }
+    set(kind: 'hp' | 'lp', hz: number, q: number, sr: number) {
+      const w = 2 * Math.PI * clamp(hz, 10, sr * 0.45) / sr, cs = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+      const b = kind === 'hp' ? [(1 + cs) / 2, -(1 + cs), (1 + cs) / 2] : [(1 - cs) / 2, 1 - cs, (1 - cs) / 2];
+      this.b0 = b[0] / a0; this.b1 = b[1] / a0; this.b2 = b[2] / a0; this.a1 = -2 * cs / a0; this.a2 = (1 - al) / a0;
+    }
+    run(x: number) {
+      const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
+      this.x2 = this.x1; this.x1 = x; this.y2 = this.y1; this.y1 = y < 1e-25 && y > -1e-25 ? 0 : y;
+      return this.y1;
+    }
+  }
+
+  /**
+   * The front of a microphone (core/audio/mics.ts): what every mic gets before its voice, so it holds with no
+   * effect on. In order: the performer's trim; a low cut (a 4th-order Butterworth high-pass: two biquads, Q 0.541
+   * and 1.307; `lowCut` 0: none); a de-esser on the band above `deesser.hz`, split by a Linkwitz-Riley crossover
+   * (each half two 2nd-order Butterworths in a row, so the halves add back flat and the split never colours the
+   * voice when nothing is cut); an expander (below its threshold the level falls `ratio` times as fast: breath and
+   * stage noise between lines, never a gate); a compressor (only the loud lines come down; make-up after it).
+   * Mono in (the first channel), the same on every channel out. Reports its input's peak and the gain it took off.
+   */
+  class MicFront {
+    declare sr: number; declare p: Record<string, number>; declare on: Record<string, boolean>; declare hp: Biquad[]; declare lo: Biquad[]; declare hi: Biquad[];
+    declare dsEnv: number; declare dsG: number; declare exEnv: number; declare exG: number; declare cpEnv: number; declare cpGr: number;
+    declare peak: number; declare reduction: number; declare low: number; declare seen: number; declare minG: number; declare key: string;
+    constructor({ sampleRate, ...p }: { sampleRate: number } & Loose) {
+      this.sr = sampleRate; this.dsEnv = 0; this.dsG = 1; this.exEnv = 0; this.exG = 1; this.cpEnv = 0; this.cpGr = 0;
+      this.peak = 0; this.reduction = 0; this.low = 0; this.seen = 0; this.minG = 1; this.key = '';
+      this.hp = []; this.lo = []; this.hi = [];
+      this.set(p);
+    }
+    set(raw: Loose) {
+      const prev = this.p || {}, pon = this.on || {};
+      const d: Record<string, number> = { trim: 0, lowCut: 100, exThreshold: -55, exRatio: 2, exRelease: 150, dsHz: 5500, dsThreshold: -32, dsRatio: 4, dsMax: 10, cpThreshold: -20, cpRatio: 2.5, cpAttack: 6, cpRelease: 120, cpMakeup: 0 };
+      const v = (k: string) => (raw && raw[k] !== undefined && raw[k] !== null && Number.isFinite(Number(raw[k])) ? Number(raw[k]) : prev[k] !== undefined ? prev[k] : d[k]);
+      this.p = Object.fromEntries(Object.keys(d).map((k) => [k, v(k)]));
+      const sw = (k: string, def: boolean) => (raw && typeof raw[k] === 'boolean' ? raw[k] as boolean : pon[k] !== undefined ? pon[k] : def);
+      this.on = { expander: sw('expander', true), deesser: sw('deesser', true), comp: sw('comp', true) };
+      const key = `${this.p.lowCut}|${this.p.dsHz}`;
+      if (key === this.key) return;
+      this.key = key;
+      const hz = this.p.lowCut;
+      this.hp = hz > 0 ? [new Biquad('hp', hz, 0.5412, this.sr), new Biquad('hp', hz, 1.3066, this.sr)] : [];
+      this.lo = [new Biquad('lp', this.p.dsHz, Math.SQRT1_2, this.sr), new Biquad('lp', this.p.dsHz, Math.SQRT1_2, this.sr)];
+      this.hi = [new Biquad('hp', this.p.dsHz, Math.SQRT1_2, this.sr), new Biquad('hp', this.p.dsHz, Math.SQRT1_2, this.sr)];
+    }
+    process(inp: Float32Array[], out: Float32Array[]) {
+      const n = out[0].length, x = inp[0], p = this.p, sr = this.sr;
+      const co = (ms: number) => Math.exp(-1 / (Math.max(0.05, ms) / 1000 * sr));
+      const det = co(5), dsDown = co(1), dsUp = co(60), exAtt = co(2), exRel = co(p.exRelease), cpAtt = co(p.cpAttack), cpRel = co(p.cpRelease);
+      const trim = lin(p.trim), mk = this.on.comp ? lin(p.cpMakeup) : 1;
+      let peak = this.peak;
+      for (let i = 0; i < n; i++) {
+        let s = x ? x[i] * trim : 0;
+        const a = s < 0 ? -s : s; if (a > peak) peak = a;
+        for (const f of this.hp) s = f.run(s);
+        // the de-esser: the top band's level against its threshold, down fast and back slowly
+        let l = s, h = s;
+        for (const f of this.lo) l = f.run(l);
+        for (const f of this.hi) h = f.run(h);
+        this.dsEnv = this.dsEnv * det + h * h * (1 - det);
+        let dsWant = 1;
+        if (this.on.deesser) { const lvl = 10 * Math.log10(this.dsEnv + 1e-12), over = lvl - p.dsThreshold; if (over > 0) dsWant = lin(-Math.min(p.dsMax, over * (1 - 1 / p.dsRatio))); }
+        this.dsG = dsWant + (this.dsG - dsWant) * (dsWant < this.dsG ? dsDown : dsUp);
+        // (a 4th-order Linkwitz-Riley's two halves are in phase: they add back to the voice, flat, with only its phase turned)
+        s = l + h * this.dsG;
+        // the expander: under its threshold, the level falls `ratio` times as fast (at most 40 dB)
+        const sa = s < 0 ? -s : s;
+        this.exEnv = sa > this.exEnv ? sa + (this.exEnv - sa) * exAtt : sa + (this.exEnv - sa) * exRel;
+        let g = 1;
+        if (this.on.expander) { const lvl = 20 * Math.log10(this.exEnv + 1e-9), under = p.exThreshold - lvl; const want = under > 0 ? lin(-Math.min(40, under * (p.exRatio - 1))) : 1; this.exG = want + (this.exG - want) * (want > this.exG ? exAtt : exRel); g = this.exG; }      // (opens at once for a word; closes slowly)
+        // the compressor: over its threshold, `ratio` to 1 (6 dB soft knee)
+        this.cpEnv = sa > this.cpEnv ? sa : this.cpEnv * det + sa * (1 - det);
+        if (this.on.comp) {
+          const over = 20 * Math.log10(this.cpEnv + 1e-9) - p.cpThreshold, W = 6, r = 1 - 1 / p.cpRatio;
+          const want = 2 * over < -W ? 0 : 2 * over > W ? over * r : r * (over + W / 2) * (over + W / 2) / (2 * W);
+          this.cpGr = want + (this.cpGr - want) * (want > this.cpGr ? cpAtt : cpRel);
+          g *= lin(-this.cpGr);
+        }
+        const gg = g * this.dsG;
+        if (gg < this.minG && sa > 1e-4) this.minG = gg;
+        const y = s * g * mk;
+        for (let c = 0; c < out.length; c++) out[c][i] = y;
+      }
+      this.peak = peak;
+      // (read and reset by the shell every few blocks: the most taken off since, in dB)
+      this.reduction = this.minG < 1 ? 20 * Math.log10(this.minG) : 0;
+      if ((this.seen = (this.seen + 1) % 32) === 0) { this.minG = 1; }
+    }
+    /** What the meters read since they last asked: the input's peak (dB) and the most taken off (dB, ≤ 0). */
+    meter() { const r = { peak: this.peak > 1e-6 ? 20 * Math.log10(this.peak) : -120, reduction: this.reduction }; this.peak = 0; return r; }
+  }
+
+  /** A ceiling: nothing out of it over `db` (dBFS). Down at once, back over `release` ms, a hard clip behind it for
+   *  the one sample a turn-down is late. The last thing on a microphone's way out. Reports how far it pulled down. */
+  class Ceiling {
+    declare sr: number; declare g: number; declare p: { db: number; release: number }; declare reduction: number; declare minG: number; declare seen: number;
+    constructor({ sampleRate, ...p }: { sampleRate: number } & Loose) { this.sr = sampleRate; this.g = 1; this.reduction = 0; this.minG = 1; this.seen = 0; this.set(p); }
+    set(p: Loose) { const v = (k: 'db' | 'release', d: number) => (p && Number.isFinite(Number(p[k])) && p[k] !== null ? Number(p[k]) : this.p ? this.p[k] : d); this.p = { db: clamp(v('db', -3), -24, 0), release: clamp(v('release', 80), 5, 2000) }; }
+    process(inp: Float32Array[], out: Float32Array[]) {
+      const n = out[0].length, ceil = lin(this.p.db), rel = Math.exp(-1 / (this.p.release / 1000 * this.sr));
+      for (let i = 0; i < n; i++) {
+        let peak = 0;
+        for (let c = 0; c < out.length; c++) { const x = inp[c] || inp[0]; const a = x ? Math.abs(x[i]) : 0; if (a > peak) peak = a; }
+        const want = peak > ceil ? ceil / peak : 1;
+        this.g = want < this.g ? want : want + (this.g - want) * rel;
+        if (this.g < this.minG) this.minG = this.g;
+        for (let c = 0; c < out.length; c++) { const x = inp[c] || inp[0]; const y = x ? x[i] * this.g : 0; out[c][i] = y > ceil ? ceil : y < -ceil ? -ceil : y; }
+      }
+      this.reduction = this.minG < 1 ? 20 * Math.log10(this.minG) : 0;
+      if ((this.seen = (this.seen + 1) % 32) === 0) this.minG = 1;
+    }
+  }
+
   // The worklets: each a thin shell round a kernel. A `set` message moves its settings; 'stop' ends it.
   const WORKLET_TAIL = `
 const shell = (name, make) => registerProcessor(name, class extends AudioWorkletProcessor {
@@ -385,11 +504,13 @@ const shell = (name, make) => registerProcessor(name, class extends AudioWorklet
     if (!this.on) return false;
     const out = outputs[0]; if (!out || !out.length) return true;
     this.k.process(inputs[0] || [], out);
-    if (this.k.reduction !== undefined && (this.n = (this.n + 1) % 32) === 0) this.port.postMessage({ reduction: this.k.reduction });
+    if (this.k.reduction !== undefined && (this.n = (this.n + 1) % 32) === 0) this.port.postMessage(this.k.meter ? this.k.meter() : { reduction: this.k.reduction });
     return true;
   }
 });
 shell('ec-dynamics', (o) => new Chain.Dynamics(o));
+shell('ec-mic', (o) => new Chain.MicFront(o));
+shell('ec-ceiling', (o) => new Chain.Ceiling(o));
 shell('ec-crush', (o) => new Chain.Crusher(o));
 shell('ec-pitch', (o) => new Chain.PitchShifter(o));
 `;
@@ -627,7 +748,7 @@ shell('ec-pitch', (o) => new Chain.PitchShifter(o));
     return Object.keys(out).length ? out : null;
   }
 
-  return { TOOLS, EQ_BANDS, PRESETS, OFFER, SWEEPABLE, TAIL_MAX, cleanChain, cleanEq, cleanSweep, bandOf, plan, build, impulse, Dynamics, Crusher, PitchShifter, WORKLET_TAIL };
+  return { TOOLS, EQ_BANDS, PRESETS, OFFER, SWEEPABLE, TAIL_MAX, cleanChain, cleanEq, cleanSweep, bandOf, plan, build, impulse, Dynamics, Crusher, PitchShifter, MicFront, Ceiling, Biquad, WORKLET_TAIL };
 }
 
 const api = factory();
@@ -639,4 +760,4 @@ export type BuiltChain = ReturnType<typeof api.build>;
 export const SOURCE = `(${factory})()`;
 /** The worklet module's source: the kernels and their processors. */
 export const WORKLETS = `const Chain = ${SOURCE};\n${api.WORKLET_TAIL}`;
-export const { TOOLS, EQ_BANDS, PRESETS, OFFER, SWEEPABLE, TAIL_MAX, cleanChain, cleanEq, cleanSweep, bandOf, plan, build, impulse, Dynamics, Crusher, PitchShifter, WORKLET_TAIL } = api;
+export const { TOOLS, EQ_BANDS, PRESETS, OFFER, SWEEPABLE, TAIL_MAX, cleanChain, cleanEq, cleanSweep, bandOf, plan, build, impulse, Dynamics, Crusher, PitchShifter, MicFront, Ceiling, Biquad, WORKLET_TAIL } = api;
