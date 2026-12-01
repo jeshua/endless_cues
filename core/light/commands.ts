@@ -103,7 +103,8 @@ function evaluate(text: unknown, patch: CompiledPatch): { levels: Levels; errors
     for (const key of new Set(insts)) {
       const def = patch.instruments.get(key)!.def;
       const value = cmd.value as LightValue;    // every line without an error has one
-      const params = cmd.param === 'colour' ? (['red', 'green', 'blue'].every((c) => def.byKey.has(c)) ? ['red', 'green', 'blue'] : [])
+      // (a colour is the whole mix: an RGBW or RGBA light's white or amber goes to 0 with it, or #ff0000 comes out pink)
+      const params = cmd.param === 'colour' ? (['red', 'green', 'blue'].every((c) => def.byKey.has(c)) ? ['red', 'green', 'blue', ...['white', 'amber'].filter((c) => def.byKey.has(c))] : [])
         : cmd.param ? (def.byKey.has(cmd.param) ? [cmd.param] : []) : [def.default];
       // "front = pass" lets go of everything this cue said about it; "front.red = pass" of that one parameter
       if (value.kind === 'pass' && !cmd.param) { for (const p of def.params) levels.delete(`${key}.${p.key}`); hit++; continue; }
@@ -111,7 +112,7 @@ function evaluate(text: unknown, patch: CompiledPatch): { levels: Levels; errors
         const k = `${key}.${p}`;
         const info = def.byKey.get(p)!;
         if (value.kind === 'pass') levels.delete(k);
-        else levels.set(k, value.kind === 'home' ? info.home : value.kind === 'colour' ? value.rgb[i] : round(value.v, info.bits));
+        else levels.set(k, value.kind === 'home' ? info.home : value.kind === 'colour' ? (value.rgb[i] ?? 0) : round(value.v, info.bits));
         hit++;
       });
     }

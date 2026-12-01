@@ -176,6 +176,9 @@ test('OSC control: a property is written with a cue.set edit, and Show mode refu
   assert.equal(cue('a').name, 'Blackout');
   r.say('/cue/1/number 1.5');
   assert.equal(cue('a').number, '1.5', 'a float that is a cue number is written as text, not as 1.50000002');
+  assert.equal(r.say('/cue/1.5/number 2').reply.status, 'error', 'a number another cue has is refused');
+  assert.equal(r.say('/cue/10.*/number 7').reply.status, 'error', 'one number is never given to several cues');
+  assert.deepEqual([cue('b').number, cue('g1').number, cue('g2').number], ['2', '10.1', '10.2']);
   r.say('/cue/1.5/number A1');
   r.say('/cue/A1/notes "two words"');
   assert.equal(cue('a').notes, 'two words');

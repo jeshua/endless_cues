@@ -121,7 +121,9 @@ test('light commands: instruments, groups, all, parameters, colours, ranges and 
 test('light commands: top to bottom, the later line wins; pass carves an exception; notes are skipped', () => {
   assert.deepEqual(levelsOf('all = 0\nfront = 60'), { ...Object.fromEntries(Object.keys(levelsOf('all = 0')).map((k) => [k, 0])), 'front.intensity': 60 });
   assert.deepEqual(levelsOf('wash = 50\nfront = pass'), { 'side l.intensity': 50 });
-  assert.deepEqual(levelsOf('colour.colour = #ffffff\ncyc.red = pass'), { 'cyc.green': 100, 'cyc.blue': 100, 'par.red': 100, 'par.green': 100, 'par.blue': 100 });
+  assert.deepEqual(levelsOf('colour.colour = #ffffff\ncyc.red = pass'), { 'cyc.green': 100, 'cyc.blue': 100, 'par.red': 100, 'par.green': 100, 'par.blue': 100, 'par.white': 0 });
+  // a colour is the whole mix: an RGBW light's white goes to 0 with it, so red is red and not pink
+  assert.deepEqual(levelsOf('par.white = 50\npar.colour = #ff0000'), { 'par.red': 100, 'par.green': 0, 'par.blue': 0, 'par.white': 0 });
   assert.deepEqual(levelsOf('# the opening look\n\n// warm\nfront = 10'), { 'front.intensity': 10 });
 });
 

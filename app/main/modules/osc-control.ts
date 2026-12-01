@@ -341,6 +341,12 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
       if (!how && arg === 'toggle' && p.flag) how = 'toggle';
       if (!p.set && !p.flag && !p.seconds) return err(`${method} can only be read`);
       if (cues.some((c) => c.isList)) return err('a cue list’s properties can only be read from here');
+      // a number is one cue's: never given to several at once, nor to a cue when another has it (/go/5 must reach one cue)
+      if (method === 'number' && text(arg) !== '') {
+        if (cues.length > 1) return err(`${cues.length} cues match: a number is one cue’s`);
+        const other = show.findByNumber(v.doc, text(arg));
+        if (other && other.id !== cues[0].id) return err(`number ${text(arg)} is another cue’s${other.name ? ` (${other.name})` : ''}`);
+      }
       const ops: Edit[] = [];
       const want = new Map<string, boolean>();             // cue id -> armed, as asked
       try {

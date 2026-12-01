@@ -419,7 +419,9 @@ function importQlab(buffer: Buffer, { file = '' }: { file?: string } = {}) {
   const v4 = /^4\./.test(String(root.QLabShortVersionString || '')) || /\.qlab4(backup)?$/i.test(file);
   const endAtFileEnd: string[] = [];             // (QLab 4) cues whose End at may be nothing but the end of the file
   const top: Archived = Buffer.isBuffer(root.cueLists) ? unarchive(root.cueLists) as Archived : root.cueLists;
-  const baseDir = file ? path.dirname(file) : '';
+  // (a QLab backup is kept in "<name> backups" beside the workspace, and its media paths are still the workspace's: from
+  // that folder's parent)
+  const baseDir = !file ? '' : /\.qlab\dbackup$/i.test(file) && / backups$/i.test(path.dirname(file)) ? path.dirname(path.dirname(file)) : path.dirname(file);
   const title = text(root.workspaceName) || (file ? path.basename(file).replace(/\.qlab\d(backup)?$/i, '') : 'Imported show');
   const doc = show.newShow(title);
   const issues: ImportIssue[] = [];

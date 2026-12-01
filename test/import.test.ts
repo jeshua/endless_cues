@@ -129,6 +129,9 @@ test('a QLab 4 workspace is read: sounds found beside it, a relative fade, its n
   assert.equal(report.qlabVersion, '4.7');
   const bed = byNumber(doc, 'Q1'), sting = byNumber(doc, 'Q2'), dip = byNumber(doc, 'Q3'), osc = byNumber(doc, 'Q4');
   assert.equal(bed.file, path.join(__dirname, 'fixtures/audio/four-bed.wav'));          // beside the workspace, not where QLab last saw it
+  // a backup QLab kept in "<name> backups" finds the same sounds: its paths are the workspace's
+  const backup = path.join(__dirname, 'fixtures/small backups/small (Backup 2026-12-01).qlab4backup');
+  assert.equal(byNumber(importQlab(fs.readFileSync(file), { file: backup }).doc, 'Q1').file, bed.file);
   // (a mono file on QLab's default crosspoints plays on output 1 alone: hard left here, the pan's 3 dB taken off its level)
   assert.deepEqual([bed.continue, bed.postWait, Math.round(bed.gainDb!), bed.pan], ['auto-continue', 3, -9, -100]);
   assert.deepEqual([sting.from, sting.cutAt], [0.5, 1]);
