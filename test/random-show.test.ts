@@ -1,7 +1,8 @@
 /** Long random runs against the core: edits, undo and redo mixed with the operator's controls on a fake clock, and
  *  show files damaged on disk. Every run is seeded: a failure names its seed and step, and `RANDOM_SEED=<n>` runs
  *  that seed alone (`RANDOM_TRACE=1`: with the steps before it and the engine's log). For a longer hunt:
- *  `RANDOM_COUNT=<seeds>`, `RANDOM_STEPS=<steps>`, and `RANDOM_ALL=1` to go on past a failure and list them all. */
+ *  `RANDOM_COUNT=<seeds>`, `RANDOM_FROM=<first seed>`, `RANDOM_STEPS=<steps>`, and `RANDOM_ALL=1` to go on past a
+ *  failure and list them all. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
@@ -37,6 +38,7 @@ type Rand = ReturnType<typeof random>;
 const SEEDS = process.env.RANDOM_SEED ? [Number(process.env.RANDOM_SEED)] : null;
 const STEPS = Number(process.env.RANDOM_STEPS) || 0;
 const COUNT = Number(process.env.RANDOM_COUNT) || 0;
+const FROM = Number(process.env.RANDOM_FROM) || 0;
 
 // ── a fake clock whose waiting timers can be counted ────────────────────────
 
@@ -348,7 +350,7 @@ function play(seed: number, steps: number) {
 
 test('edits, undo and redo while the show plays: the show, the playhead and what sounds stay sound', () => {
   const failed: string[] = [];
-  for (const seed of SEEDS || Array.from({ length: COUNT || 25 }, (_, i) => 1000 + i)) {
+  for (const seed of SEEDS || Array.from({ length: COUNT || 25 }, (_, i) => (FROM || 1000) + i)) {
     try { play(seed, STEPS || 300); } catch (err) { if (!process.env.RANDOM_ALL) throw err; failed.push((err as Error).message.split('\n').slice(0, 12).join('\n')); }
   }
   assert.deepEqual(failed, []);
@@ -401,7 +403,7 @@ function damage(r: Rand, text: string) {
 
 test('a show file damaged on disk opens, or says it cannot be read, and the saved versions bring it back', () => {
   const failed: string[] = [];
-  for (const seed of SEEDS || Array.from({ length: COUNT || 40 }, (_, i) => 5000 + i)) {
+  for (const seed of SEEDS || Array.from({ length: COUNT || 40 }, (_, i) => (FROM || 5000) + i)) {
     try { openDamaged(seed); } catch (err) { if (!process.env.RANDOM_ALL) throw err; failed.push((err as Error).message.split('\n').slice(0, 3).join(' ')); }
   }
   assert.deepEqual(failed, []);
