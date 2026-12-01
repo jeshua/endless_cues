@@ -553,6 +553,23 @@ test('sound that is lost is not sound that finished: no auto-follow, no next son
   r.engine.audioLost(); r.engine.audioLost();      // with nothing more to lose, nothing happens
 });
 
+test('Fade All drops a paused Wait cue: Resume afterwards starts nothing', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'w', cue: { type: 'wait', number: '1', duration: 5, continue: 'auto-follow' } },
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '2', file: 'a.wav' } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.go();
+  r.advance(1);
+  r.engine.pause();
+  r.engine.fadeAll(1);
+  r.advance(2);
+  assert.equal(r.engine.fades.size, 0, 'nothing is left paused');
+  r.engine.resume();
+  r.advance(10);
+  assert.ok(!r.audio.playing.has(s.id('a')), 'the Wait did not run out and start 2');
+});
+
 test('a loop with a Start and no End goes round from its Start, not from the top of its file', () => {
   const s = build([
     { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'bed.wav', loop: true, from: 12 } },

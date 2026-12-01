@@ -787,10 +787,15 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.following.clear();
     for (const id of [...this.playlists.keys()]) this.endPlaylist(id);
     for (const id of [...this.waits.keys()]) this.cancelWait(id);
+    // (as panic does: a Wait cue or a value's fade, paused or not, is dropped, not left paused for Resume to start)
+    for (const [id, f] of this.fades) { this.clock.clearTimeout(f.timer); this.fades.delete(id); }
+    this.releaseThen.clear();
+    if (this.held) { this.held = false; for (const k of [...this.running.keys()]) this.release(k); }
     for (const [id, r] of [...this.running]) {
       if (r.pausedAt != null) this.stopAudio(id);
       else this.fadeAudio(id, SILENT_DB, secs, true, `fadeall:${id}`);
     }
+    this.loaded = null;
     this.log(`FADE ALL OUT ${secs} s`);
     this.changed();
   }

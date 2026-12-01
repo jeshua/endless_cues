@@ -299,8 +299,7 @@ function stopAll(run: Run, hard: boolean) {
   const { engine } = run;
   if (hard) { engine.panic(); engine.panic(); } else engine.fadeAll(run.r.pick([0, 1, 3]));
   run.time.advance(3700);
-  // (Fade All leaves a paused Wait cue, or a paused value fade, paused: it fades sounds and drops what waits to fire)
-  const fades = [...engine.fades].filter(([, f]) => hard || f.pausedAt == null).map(([k]) => k);
+  const fades = [...engine.fades].map(([k]) => k);
   const left = { running: [...engine.running.keys()], waits: [...engine.waits.keys()], fades, playing: [...run.audio.playing.keys()], following: [...engine.following.keys()], timers: run.time.pending() };
   assert.deepEqual(left, { running: [], waits: [], fades: [], playing: [], following: [], timers: 0 }, `nothing is left after ${hard ? 'a hard stop' : 'fade all'}`);
   run.orphans.clear();         // (a deleted cue's sound was among them)
