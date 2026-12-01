@@ -290,6 +290,8 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
       check('a recording of the show is written to the show folder', !!(stopped && fs.existsSync(stopped.file) && fs.statSync(stopped.file).size > 44 + 20000 && fs.readFileSync(stopped.file).readUInt32LE(40) === fs.statSync(stopped.file).size - 44), [started, stopped]);
       if (stopped) fs.rmSync(path.dirname(stopped.file), { recursive: true, force: true });
     }
+    // the mic rig's takes: Record writes each mic raw into the show folder, Replay plays a take back into the mics (smoke-mics.ts)
+    if (host.document.showDir) await part('smoke-mics-takes', async () => { await (require('./smoke-mics') as typeof import('./smoke-mics')).micTakeChecks({ host, win, check, until, page, sleep }); });
     // a drop-down left alone is not rewritten as the page redraws (it was, ten times a second: an open menu flickered and stuck)
     win.webContents.send('ec-menu', 'settings');
     await page(`(async () => { for (let i = 0; i < 40 && !document.querySelector('.modal'); i++) await new Promise((r) => setTimeout(r, 50)); const b = [...document.querySelectorAll('.modal nav button')].find((x) => x.textContent === 'Audio'); if (b) b.click(); })()`);

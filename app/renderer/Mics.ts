@@ -6,6 +6,7 @@
 // Colour means what it means everywhere: green is signal coming in, red a mute (and a meter near the ceiling),
 // yellow a strip a cue or a hand has changed that the show does not hold.
 import { html, useState, cmd, edit, cx } from './lib.js';
+import type { Command } from './lib.js';
 import { TextBox } from './Inspector.js';
 import type { State, CueIndex } from './lib.js';
 import type { MicStrip, MicChange, MicVoice } from '../../core/audio/mics';
@@ -14,7 +15,8 @@ import { newStrip } from '../../core/audio/mics.js';
 type Typed = Event & { target: HTMLInputElement };
 type Picked = Event & { target: HTMLSelectElement };
 /** The rig as the host has it now (host.ts `snapshot`: mics). */
-interface MicsNow { live: Record<string, MicChange>; input: { ok: boolean; label: string; channels?: number; detail?: string } | null; muted: boolean; meters: Record<string, { in: number; out: number; gr: number }>; voices: { id: string; name: string; help: string }[] }
+interface MicsNow { live: Record<string, MicChange>; input: { ok: boolean; label: string; channels?: number; detail?: string; missing?: string[] } | null; muted: boolean; meters: Record<string, { in: number; out: number; gr: number }>; voices: { id: string; name: string; help: string }[];
+  recording: { started: number; dir: string } | null; replay: { name: string; loop: boolean; strips: string[] } | null; takes: { dir: string; name: string; tracks: number }[] }
 
 const setRig = (path: string, value: unknown, label: string) => edit([{ op: 'show.set', path: `settings.mics.${path}`, value }], label);
 /** A meter: −60 … 0 dBFS as a bar, red over −6. */
@@ -31,15 +33,21 @@ function Strip({ st, live, now, s, voices, selected, onSelect, editing }: {
   const changed = !!live && (['voice', 'mute', 'level', 'mix'] as const).some((k) => live[k] !== undefined && live[k] !== st[k]);
   const m = now.meters[st.id] || { in: -60, out: -60, gr: 0 };
   // (Edit mode: the show; Show mode: the rig as it is now)
+  // (Edit mode: the show, and what a cue had changed of that setting let go of, so the show's is what is heard)
   const put = (k: 'voice' | 'mute' | 'level' | 'mix' | 'pan' | 'name' | 'channel' | 'bus' | 'lowCut', v: unknown, label: string) => {
-    if (editing || !['voice', 'mute', 'level', 'mix'].includes(k)) setRig(`strips.${st.id}.${k}`, v, label);
+    const now = ['voice', 'mute', 'level', 'mix'].includes(k);
+    if (editing || !now) { setRig(`strips.${st.id}.${k}`, v, label); if (now && live && live[k as 'voice' | 'mute' | 'level' | 'mix'] !== undefined) cmd({ op: 'mics-clear', strip: st.id, keys: [k] }); }
     else cmd({ op: 'mics-set', strip: st.id, [k]: v });
   };
+  const noInput = !!(now.input && now.input.missing && now.input.missing.includes(st.id));
+  const replayed = !!(now.replay && now.replay.strips.includes(st.id));
   const channels = Math.max(16, (now.input && now.input.channels) || 0);
   const muted = eff.mute || now.muted;
   return html`<div class=${cx('mic-strip', selected && 'sel', changed && 'changed', muted && 'muted')} data-mic=${st.id} onClick=${onSelect}>
     <div class="mic-top">
       ${editing ? html`<${TextBox} value=${st.name} onCommit=${(v: string) => { if (v.trim()) put('name', v.trim().slice(0, 40), 'rename a mic'); }} />` : html`<span class="nm">${st.name}</span>`}
+      ${noInput ? html`<span class="chip bad" data-mic-no-input title=${`The input gives ${now.input && now.input.channels} channel${now.input && now.input.channels === 1 ? '' : 's'}: this mic has nothing on its channel`}>no input</span>` : null}
+      ${replayed ? html`<span class="chip" title="A take is playing into this mic in place of its input">take</span>` : null}
       <select class="mic-ch" title="The input channel this mic is on" disabled=${!editing} value=${String(st.channel)} onChange=${(e: Picked) => put('channel', Number(e.target.value), 'mic channel')}>
         ${Array.from({ length: channels }, (_, i) => html`<option value=${String(i + 1)}>in ${i + 1}</option>`)}</select>
       <button class=${cx('btn small mic-mute', muted && 'danger on')} data-mic-mute title=${now.muted ? 'Every mic is muted (Mute all)' : 'Mute this mic'} onClick=${(e: Event) => { e.stopPropagation(); put('mute', !eff.mute, eff.mute ? 'unmute a mic' : 'mute a mic'); }}>${muted ? 'Muted' : 'Mute'}</button>
@@ -95,6 +103,9 @@ export function MicsDrawer({ s, sel, byId, close, say }: { s: State; sel: string
     if (editing) setRig(`strips.${chosen}.voice`, v, 'mic voice'); else cmd({ op: 'mics-set', strip: chosen, voice: v });
   };
   const inp = now.input;
+  const [take, setTake] = useState('');
+  const rec = now.recording, rep = now.replay;
+  const run = async (c: Command) => { const r = await cmd(c); if (r && r.error) say(String(r.error), true); };
   const inputs = ((s.mixer as { inputs?: unknown[] }).inputs || []).map(String);
   const status = !rig.on ? 'off' : !rig.strips.length ? 'no mics' : !inp ? 'opening…' : inp.ok ? `${inp.label}${inp.channels ? ` · ${inp.channels} in` : ''}` : `not open: ${inp.detail || ''}`;
   return html`<div class="drawer-pane mics" tabIndex=${0} onKeyDown=${keyed} data-mics>
@@ -113,7 +124,18 @@ export function MicsDrawer({ s, sel, byId, close, say }: { s: State; sel: string
             <option value="">This computer’s default input</option>
             ${rig.input && !inputs.includes(rig.input) ? html`<option value=${rig.input}>${rig.input} (not connected)</option>` : null}
             ${inputs.map((n) => html`<option value=${n}>${n}</option>`)}</select></div>
+        ${rep ? html`<div class="mic-banner" data-mics-replay><b>Replaying a take</b> (${rep.name})${rep.loop ? ', round and round' : ''}: the mics are off until it ends.
+          <button class="btn small" onClick=${() => run({ op: 'mics-replay', on: false })}>Stop</button></div>` : null}
         ${rig.strips.map((st) => html`<${Strip} key=${st.id} st=${st} live=${now.live[st.id]} now=${now} s=${s} voices=${voices} selected=${chosen === st.id} onSelect=${() => setChosen(st.id)} editing=${editing} />`)}
+        <div class="lx-section">Takes</div>
+        <div class="row-flex lx-actions">
+          <button class=${cx('btn small', rec && 'danger on')} data-mics-record disabled=${!!rep || !rig.strips.length} onClick=${() => run({ op: 'mics-record', on: !rec })}
+            title="Each mic as it comes in (before its clean-up and voice), and the rig's out, into the show folder's recordings">${rec ? html`● Stop · <span class="mono">${Math.round((Date.now() - rec.started) / 1000)} s</span>` : '● Record'}</button>
+          <select data-mics-take value=${take} disabled=${!!rec || !now.takes.length} onChange=${(e: Picked) => setTake(e.target.value)} title="A take to replay">
+            ${now.takes.length ? now.takes.map((t) => html`<option value=${t.dir}>${t.name}</option>`) : html`<option value="">no takes yet</option>`}</select>
+          <button class="btn small" data-mics-replay-go disabled=${!!rec || !now.takes.length} onClick=${() => run({ op: 'mics-replay', on: !rep, take: take || undefined })}
+            title="Play the take into the mics in place of their inputs, through their clean-up and voices: set them without the performers there">${rep ? 'Stop replay' : 'Replay'}</button>
+        </div>
         ${editing ? html`<div class="row-flex lx-actions">
           <button class="btn small" data-mics-add onClick=${add} disabled=${rig.strips.length >= 16}>+ Add a mic</button>
           <button class="btn small" onClick=${fromCue} title="The selected cue's sound design becomes a voice the mics can have">New voice from the selected cue</button>
