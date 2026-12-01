@@ -1407,171 +1407,251 @@ async function record({ on }: Cmd<'record'>) {
   window.cueAudio.report({ type: 'recording', rate: ctx.sampleRate });
 }
 
-// ── The mic rig (core/audio/mics.ts) ──────────────────────────────────────
+// ── The mic rig (core/audio/mics.ts, docs/specs/19-mics.md) ─────────────────
 // Each strip is open for as long as the rig is on, whatever plays or stops: Panic, Fade All, a Stop and Reset never
 // reach it (it is not a voice). One input device for the whole rig, opened once, its channels split; a strip is:
 //
-//   its channel ─▶ front (trim, low cut, de-esser, expander, compressor: a worklet) ─┬─▶ dry (1 − mix) ──┐
-//                                                                                   └─▶ voice ─▶ wet (mix) ┴─▶ ceiling ─▶ mute ─▶ level ─▶ pan ─▶ its bus
+//   its channel ─▶ feed ─▶ front (trim, low cut, de-esser, expander, compressor) ─┬─▶ dry (1 − mix) ──────┐
+//                                                                                 └─▶ voice ─▶ wet (mix) ┴─▶ sum ─▶ mute ─▶ level ─▶ pan ─▶ ceiling ─▶ its bus
 //
+// The ceiling is last, after the level and the pan: whatever the level (up to +12 dB), nothing reaches the bus over it.
 // A new voice is built beside the old one and the two crossfade (VOICE_XF): never a gap, never a click. A level or a
-// mix moves over the command's `secs`; a mute over MUTE_S. Its bus hears it, so the ducker keys from it as from any
-// live sound. A test run (`silent`) opens no device: each strip is fed a quiet tone of its own instead.
-const VOICE_XF = 0.05, MUTE_S = 0.02;
-interface RigVoice { key: string; fx: BuiltChain | null; wet: GainNode }
-interface RigLive { id: string; cfg: import('./preload').RigStrip; feed: GainNode; front: AudioWorkletNode | GainNode; dry: GainNode; sum: GainNode; ceiling: AudioWorkletNode | GainNode;
-  mute: GainNode; level: GainNode; pan: PanStage; tap: AnalyserNode; voice: RigVoice | null; meter: { peak: number; reduction: number; ceil: number }; lastIn?: { peak: number; gr: number }; stand?: OscillatorNode; joined?: number }
-const rig = { on: false, input: '', strips: new Map<string, RigLive>(), dev: null as null | { label: string; stream: MediaStream | null; src: MediaStreamAudioSourceNode | null; split: ChannelSplitterNode | null; channels: number; lost: boolean }, opening: 0 };
+// mix moves over the command's `secs`; a mute over MUTE_S; a change of channel crossfades too. Its bus hears it, so
+// the ducker keys from it as from any live sound. A test run (`silent`) opens no device: each strip is fed a quiet
+// tone of its own instead.
+//
+// The device: opened once, asking for as many channels as the strips need; how many it gives is read from its
+// track (Chromium may give two whatever the interface has). A strip on a channel it does not give has no input,
+// and says so; it never makes the device be opened again. A device that goes (its cable pulled) is opened again
+// only when that same device comes back: never another input in its place (a laptop's own microphone into the PA).
+const VOICE_XF = 0.05, MUTE_S = 0.02, CHANNEL_XF = 0.03;
+type RigCfg = import('./preload').RigStrip;
+interface RigVoice { key: string; fx: BuiltChain | null; wet: GainNode; from: AudioNode }
+interface RigLive { id: string; cfg: RigCfg; feed: GainNode; front: AudioWorkletNode | GainNode; dry: GainNode; sum: GainNode; ceiling: AudioWorkletNode | GainNode;
+  mute: GainNode; level: GainNode; pan: PanStage; tap: AnalyserNode; voice: RigVoice | null; meter: { peak: number; reduction: number; ceil: number }; lastIn?: { peak: number; gr: number };
+  stand?: { osc: OscillatorNode; gain: GainNode }; joined?: number; take?: AudioWorkletNode; replay?: AudioBufferSourceNode }
+interface RigTake { nodes: AudioWorkletNode[]; out: AudioWorkletNode | null; quiet: GainNode; left: number }
+interface RigDevice { label: string; deviceId: string; groupId: string; stream: MediaStream; src: MediaStreamAudioSourceNode; split: ChannelSplitterNode; channels: number; lost: boolean }
+const rig = {
+  on: false, input: '', strips: new Map<string, RigLive>(), dev: null as RigDevice | null,
+  // the device last opened, to open again when it comes back (never another in its place)
+  known: null as null | { label: string; deviceId: string; groupId: string },
+  opening: null as Promise<void> | null, again: false, missingSaid: '',
+  out: null as GainNode | null, take: null as RigTake | null,
+  replaying: null as null | { sources: AudioBufferSourceNode[]; ended: number; loop: boolean },
+};
 const rigBuf = new Float32Array(256);
-const voiceKey = (s: import('./preload').RigStrip) => (s.voice ? JSON.stringify([s.voice, s.chain || null, s.eq || null]) : '');
+const voiceKey = (s: RigCfg) => (s.voice ? JSON.stringify([s.voice, s.chain || null, s.eq || null]) : '');
+const isWorklet = (n: AudioNode): n is AudioWorkletNode => 'port' in n;
+/** A gain moved to `lin` over `secs` in a straight line, from wherever it is (holding a ramp under way: no jump). */
+function rigRamp(p: AudioParam, lin: number, secs: number) {
+  const now = ctx.currentTime;
+  if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(now); else { const v = p.value; p.cancelScheduledValues(now); p.setValueAtTime(v, now); }
+  p.linearRampToValueAtTime(lin, now + Math.max(0.005, secs));
+}
 function rigWorklet(name: 'ec-mic' | 'ec-ceiling', opts: Record<string, unknown>, onMeter?: (m: { peak?: number; reduction?: number }) => void): AudioWorkletNode | GainNode {
-  if (!fxEnv.worklets) { window.cueAudio.report({ type: 'operror', op: 'mics', key: '', detail: `the mic rig's ${name === 'ec-mic' ? 'clean-up' : 'ceiling'} is not ready yet: the mic passes without it until the rig is set again` }); return ctx.createGain(); }
-  // (the front is mono: one channel of the input; the ceiling is stereo: a voice's reverb may be wide, a mono mic is on both sides)
+  if (!fxEnv.worklets) { window.cueAudio.report({ type: 'operror', op: 'mics', key: '', detail: `the mic rig's ${name === 'ec-mic' ? 'clean-up' : 'ceiling'} is not ready yet: the mic passes without it until it is (it is built again then)` }); return ctx.createGain(); }
+  // (the front is mono: one channel of the input; the ceiling is stereo: after the pan, and a voice's reverb may be wide)
   const ch = name === 'ec-mic' ? 1 : 2;
   const n = new AudioWorkletNode(ctx, name, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [ch], channelCount: ch, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: opts });
   if (onMeter) n.port.onmessage = (e) => onMeter(e.data || {});
   return n;
 }
-/** A strip's voice: its chain (none: '' ) fed from the front, ending in its wet gain (at 0: it is faded in). */
+/** A strip's voice: its chain fed from the front, ending in its wet gain (at 0: it is faded in). None: null. */
 function rigVoice(st: RigLive): RigVoice | null {
   const c = st.cfg;
   if (!c.voice) return null;
   const pl = Chain.plan(c.chain, c.eq);
   const wet = ctx.createGain(); wet.gain.value = 0;
-  let fx: BuiltChain | null = null;
-  if (pl.stages.length) { fx = Chain.build(ctx, pl, fxEnv); said(`mic:${st.id}`, fx); st.front.connect(fx.input); fx.output.connect(wet); }
-  else st.front.connect(wet);
+  let fx: BuiltChain | null = null, from: AudioNode = wet;
+  if (pl.stages.length) { fx = Chain.build(ctx, pl, fxEnv); said(`mic:${st.id}`, fx); from = fx.input; fx.output.connect(wet); }
+  st.front.connect(from);
   wet.connect(st.sum);
-  return { key: voiceKey(c), fx, wet };
+  return { key: voiceKey(c), fx, wet, from };
 }
-function dropVoice(v: RigVoice | null, after: number) {
+/** A voice let go of: the front no longer feeds it, and its nodes are gone once its fade (and any tail) is over. */
+function dropVoice(st: RigLive, v: RigVoice | null, after: number) {
   if (!v) return;
-  setTimeout(() => { try { v.wet.disconnect(); } catch { /* gone */ } if (v.fx) v.fx.dispose(); }, after * 1000);
+  setTimeout(() => {
+    try { st.front.disconnect(v.from); } catch { /* not joined */ }
+    try { v.wet.disconnect(); } catch { /* gone */ }
+    if (v.fx) v.fx.dispose();
+  }, after * 1000);
 }
 /** The strip's voice and its wet/dry as its settings say: a new voice crossfades with the old over VOICE_XF. */
 function rigBlend(st: RigLive, secs: number) {
   const c = st.cfg, mix = c.voice ? Math.max(0, Math.min(1, c.mix)) : 0;
-  const want = voiceKey(c);
-  const lin = (p: AudioParam, v: number, s: number) => { const now = ctx.currentTime; p.cancelScheduledValues(now); p.setValueAtTime(p.value, now); p.linearRampToValueAtTime(v, now + Math.max(0.005, s)); };
-  if ((st.voice ? st.voice.key : '') !== want) {
+  if ((st.voice ? st.voice.key : '') !== voiceKey(c)) {
     const old = st.voice;
     st.voice = rigVoice(st);
-    if (old) { lin(old.wet.gain, 0, VOICE_XF); dropVoice(old, VOICE_XF + 0.1 + (old.fx ? old.fx.tailSecs || 0 : 0)); }
-    if (st.voice) lin(st.voice.wet.gain, mix, VOICE_XF);
-    lin(st.dry.gain, 1 - mix, VOICE_XF);
+    if (old) { rigRamp(old.wet.gain, 0, VOICE_XF); dropVoice(st, old, VOICE_XF + 0.1 + (old.fx ? old.fx.tailSecs || 0 : 0)); }
+    if (st.voice) rigRamp(st.voice.wet.gain, mix, VOICE_XF);
+    rigRamp(st.dry.gain, 1 - mix, VOICE_XF);
     return;
   }
-  if (st.voice) lin(st.voice.wet.gain, mix, Math.max(VOICE_XF, secs));
-  lin(st.dry.gain, 1 - mix, Math.max(VOICE_XF, secs));
+  if (st.voice) rigRamp(st.voice.wet.gain, mix, Math.max(VOICE_XF, secs));
+  rigRamp(st.dry.gain, 1 - mix, Math.max(VOICE_XF, secs));
 }
+/** The strip joined to its channel of the device (or not: a replay, a channel the device does not give, no device). */
 function rigJoin(st: RigLive) {
-  if (st.joined !== undefined) { try { if (rig.dev && rig.dev.split) rig.dev.split.disconnect(st.feed, st.joined); } catch { /* not joined */ } st.joined = undefined; }
-  if (SILENT) return;
+  if (st.joined !== undefined) { try { if (rig.dev) rig.dev.split.disconnect(st.feed, st.joined); } catch { /* not joined */ } st.joined = undefined; }
+  if (SILENT || rig.replaying) return;
   const d = rig.dev;
-  if (!d || !d.split || d.lost) return;
+  if (!d || d.lost) return;
   const ch = st.cfg.channel - 1;
   if (ch < d.channels) { d.split.connect(st.feed, ch); st.joined = ch; }
 }
-function rigBuild(c: import('./preload').RigStrip): RigLive {
+/** The strips on a channel the device does not give: said up when that changes. */
+function rigMissing() {
+  const d = rig.dev;
+  const missing = SILENT || !d ? [] : [...rig.strips.values()].filter((st) => st.cfg.channel > d.channels).map((st) => st.id);
+  const key = missing.join(',');
+  if (key === rig.missingSaid || !d) return;
+  rig.missingSaid = key;
+  window.cueAudio.report({ type: 'mics-input', ok: true, label: d.label, channels: d.channels, missing });
+}
+function rigBuild(c: RigCfg): RigLive {
   const st = { id: c.id, cfg: c, meter: { peak: -120, reduction: 0, ceil: 0 }, voice: null } as Partial<RigLive> as RigLive;
   st.feed = ctx.createGain(); st.feed.channelCount = 1; st.feed.channelCountMode = 'explicit';
   st.front = rigWorklet('ec-mic', { ...c.front }, (m) => { if (typeof m.peak === 'number') st.meter.peak = Math.max(st.meter.peak, m.peak); if (typeof m.reduction === 'number') st.meter.reduction = Math.min(st.meter.reduction, m.reduction); });
   st.dry = ctx.createGain(); st.sum = ctx.createGain();
-  st.ceiling = rigWorklet('ec-ceiling', { db: c.ceiling }, (m) => { if (typeof m.reduction === 'number') st.meter.ceil = Math.min(st.meter.ceil, m.reduction); });
   st.mute = ctx.createGain(); st.mute.gain.value = c.mute ? 0 : 1;
   st.level = ctx.createGain(); st.level.gain.value = toLin(c.level);
   st.pan = panStage(c.pan);
+  st.ceiling = rigWorklet('ec-ceiling', { db: c.ceiling }, (m) => { if (typeof m.reduction === 'number') st.meter.ceil = Math.min(st.meter.ceil, m.reduction); });
   st.tap = ctx.createAnalyser(); st.tap.fftSize = 256;
   st.feed.connect(st.front);
   st.front.connect(st.dry).connect(st.sum);
-  st.sum.connect(st.ceiling).connect(st.mute).connect(st.level).connect(st.pan.inp);
-  st.pan.out.connect(st.tap);
-  st.pan.out.connect(busIn(c.bus));
+  st.sum.connect(st.mute).connect(st.level).connect(st.pan.inp);
+  st.pan.out.connect(st.ceiling);
+  st.ceiling.connect(st.tap);
+  st.ceiling.connect(busIn(c.bus));
+  if (rig.out) st.ceiling.connect(rig.out);
   if (SILENT) {
     // a stand-in for the mic: a quiet tone of its own (−26 dBFS), so a test run sees each strip move on its meters
-    const o = ctx.createOscillator(); o.frequency.value = 220 + 110 * ((c.channel - 1) % 8); const g = ctx.createGain(); g.gain.value = 0.07;
-    o.connect(g).connect(st.feed); o.start(); st.stand = o;
+    const osc = ctx.createOscillator(); osc.frequency.value = 220 + 110 * ((c.channel - 1) % 8); const gain = ctx.createGain(); gain.gain.value = rig.replaying ? 0 : 0.07;
+    osc.connect(gain).connect(st.feed); osc.start(); st.stand = { osc, gain };
   }
   rigBlend(st, 0);
   rigJoin(st);
   return st;
 }
-function rigUpdate(st: RigLive, c: import('./preload').RigStrip, secs: number) {
+function rigUpdate(st: RigLive, c: RigCfg, secs: number) {
   const was = st.cfg;
   st.cfg = c;
-  if (JSON.stringify(was.front) !== JSON.stringify(c.front) && 'port' in st.front) st.front.port.postMessage({ set: c.front });
-  if (was.ceiling !== c.ceiling && 'port' in st.ceiling) st.ceiling.port.postMessage({ set: { db: c.ceiling } });
-  if (was.mute !== c.mute) ramp(st.mute.gain, c.mute ? -60 : 0, MUTE_S);
-  if (was.level !== c.level) glide(st.level.gain, c.level, secs > 0 ? secs : 0.03);
-  if (was.pan !== c.pan) { const [l, r] = Lanes.panGains(c.pan); st.pan.l.gain.setTargetAtTime(l, ctx.currentTime, 0.01); st.pan.r.gain.setTargetAtTime(r, ctx.currentTime, 0.01); }
-  if (was.bus !== c.bus) { try { st.pan.out.disconnect(busIn(was.bus)); } catch { /* gone */ } st.pan.out.connect(busIn(c.bus)); }
+  if (JSON.stringify(was.front) !== JSON.stringify(c.front) && isWorklet(st.front)) st.front.port.postMessage({ set: c.front });
+  if (was.ceiling !== c.ceiling && isWorklet(st.ceiling)) st.ceiling.port.postMessage({ set: { db: c.ceiling } });
+  if (was.mute !== c.mute) rigRamp(st.mute.gain, c.mute ? 0 : 1, MUTE_S);
+  if (was.level !== c.level) rigRamp(st.level.gain, toLin(c.level), secs > 0 ? secs : 0.03);
+  if (was.pan !== c.pan) { const [l, r] = Lanes.panGains(c.pan); rigRamp(st.pan.l.gain, l, 0.03); rigRamp(st.pan.r.gain, r, 0.03); }
+  if (was.bus !== c.bus) { try { st.ceiling.disconnect(busIn(was.bus)); } catch { /* gone */ } st.ceiling.connect(busIn(c.bus)); }
   rigBlend(st, secs);
-  if (was.channel !== c.channel) rigJoin(st);
+  if (was.channel !== c.channel) {
+    // (a change of channel crossfades: down, joined to the new one, back up)
+    rigRamp(st.feed.gain, 0, CHANNEL_XF);
+    setTimeout(() => { rigJoin(st); rigRamp(st.feed.gain, 1, CHANNEL_XF); }, CHANNEL_XF * 1000 + 5);
+  }
 }
 function rigDrop(st: RigLive) {
-  ramp(st.mute.gain, -60, MUTE_S);
+  rigRamp(st.mute.gain, 0, MUTE_S);
   setTimeout(() => {
-    try { if (st.joined !== undefined && rig.dev && rig.dev.split) rig.dev.split.disconnect(st.feed, st.joined); } catch { /* gone */ }
-    if (st.stand) { try { st.stand.stop(); } catch { /* stopped */ } }
-    for (const w of [st.front, st.ceiling]) if ('port' in w) w.port.postMessage('stop');
-    for (const n of [st.feed, st.front, st.dry, st.sum, st.ceiling, st.mute, st.level, st.pan.out, st.tap]) { try { n.disconnect(); } catch { /* gone */ } }
+    try { if (st.joined !== undefined && rig.dev) rig.dev.split.disconnect(st.feed, st.joined); } catch { /* gone */ }
+    if (st.stand) { try { st.stand.osc.stop(); } catch { /* stopped */ } }
+    for (const w of [st.front, st.ceiling]) if (isWorklet(w)) w.port.postMessage('stop');
+    for (const n of [st.feed, st.front, st.dry, st.sum, st.mute, st.level, st.pan.out, st.ceiling, st.tap]) { try { n.disconnect(); } catch { /* gone */ } }
     dropPan({ pan: st.pan } as Voice);
-    dropVoice(st.voice, 0);
+    dropVoice(st, st.voice, 0);
   }, (MUTE_S * 3 + 0.05) * 1000);
 }
 function rigClose() {
   const d = rig.dev;
   rig.dev = null;
   if (!d) return;
-  if (d.stream) for (const t of d.stream.getTracks()) t.stop();
-  for (const n of [d.src, d.split]) { try { if (n) n.disconnect(); } catch { /* gone */ } }
+  for (const st of rig.strips.values()) { if (st.joined !== undefined) { try { d.split.disconnect(st.feed, st.joined); } catch { /* gone */ } st.joined = undefined; } }
+  for (const t of d.stream.getTracks()) t.stop();
+  for (const n of [d.src, d.split]) { try { n.disconnect(); } catch { /* gone */ } }
 }
-/** The rig's input device: opened once (every channel it has), its strips joined to their channels. Said up when it
- *  opens, when it cannot, and when it goes; a device that comes back (devicechange) is opened again. */
-async function rigOpen() {
-  const label = rig.input, mine = ++rig.opening;
-  rigClose();
-  if (SILENT) { window.cueAudio.report({ type: 'mics-input', ok: true, label: label || 'a stand-in (test run)', channels: 8 }); return; }
-  const want = Math.max(1, ...[...rig.strips.values()].map((s) => s.cfg.channel));
+/** The input device the rig opens: the one named; with none named, the system's default as it is now, the first time.
+ *  Opened again after it went: only the device that was open (by its id, or its group and name), never another. */
+async function rigDevice(again: boolean): Promise<{ deviceId?: { exact: string }; why?: string }> {
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+  if (again && rig.known) {
+    const k = rig.known;
+    const same = all.find((d) => d.deviceId === k.deviceId && d.deviceId !== 'default') || all.find((d) => d.groupId === k.groupId && d.label === k.label && d.deviceId !== 'default');
+    return same ? { deviceId: { exact: same.deviceId } } : { why: `${k.label || 'the input'} is not back yet` };
+  }
+  if (!rig.input) return {};
+  const found = all.find((d) => d.label === rig.input || d.deviceId === rig.input);
+  return found ? { deviceId: { exact: found.deviceId } } : { why: `there is no input named ${rig.input}` };
+}
+/** Open the rig's device (one open at a time: asked again meanwhile, it runs once more when this one is done). */
+function rigOpen(again = false) {
+  if (rig.opening) { rig.again = true; return rig.opening; }
+  rig.opening = rigOpenNow(again).finally(() => { rig.opening = null; if (rig.again) { rig.again = false; if (rig.on) rigOpen(!!rig.dev && rig.dev.lost); } });
+  return rig.opening;
+}
+async function rigOpenNow(again: boolean) {
+  if (SILENT) { rigClose(); window.cueAudio.report({ type: 'mics-input', ok: true, label: rig.input || 'a stand-in (test run)', channels: 8, missing: [] }); return; }
+  const want = Math.max(2, ...[...rig.strips.values()].map((s) => s.cfg.channel));
+  const label = rig.input || (rig.known && again ? rig.known.label : 'the default input');
   try {
-    let deviceId: { exact: string } | undefined;
-    if (label) {
-      const found = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audioinput' && (d.label === label || d.deviceId === label));
-      if (!found) throw new Error(`there is no input named ${label}`);
-      deviceId = { exact: found.deviceId };
-    }
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: Math.max(2, want) } } });
-    if (mine !== rig.opening || !rig.on) { for (const t of stream.getTracks()) t.stop(); return; }
-    const src = ctx.createMediaStreamSource(stream), channels = src.channelCount || 1, split = ctx.createChannelSplitter(Math.max(1, channels));
+    const pick = await rigDevice(again);
+    if (pick.why) throw new Error(pick.why);
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: pick.deviceId, echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: want } } });
+    if (!rig.on) { for (const t of stream.getTracks()) t.stop(); return; }
+    rigClose();
+    const track = stream.getAudioTracks()[0], set = track ? track.getSettings() : {};
+    // (how many channels the device gives, from its track: an AudioNode's own channelCount is 2 whatever comes in)
+    const channels = Math.max(1, Number(set.channelCount) || 1);
+    const src = ctx.createMediaStreamSource(stream), split = ctx.createChannelSplitter(channels);
     src.connect(split);
-    rig.dev = { label, stream, src, split, channels, lost: false };
-    for (const t of stream.getTracks()) t.addEventListener('ended', () => { if (rig.dev && rig.dev.stream === stream) { rig.dev.lost = true; window.cueAudio.report({ type: 'mics-input', ok: false, lost: true, label: label || 'the default input', detail: 'the input has gone (unplugged?): the mics are silent until it is back' }); } });
+    // the device as it really is (with none named, "default" is whatever is the default now: kept by its own id)
+    let deviceId = String(set.deviceId || ''), groupId = String(set.groupId || ''), name = track ? track.label : label;
+    if (!deviceId || deviceId === 'default') {
+      const real = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.groupId === groupId && name.endsWith(d.label));
+      if (real) { deviceId = real.deviceId; name = real.label; }
+    }
+    rig.known = { label: name, deviceId, groupId };
+    const dev: RigDevice = rig.dev = { label: name, deviceId, groupId, stream, src, split, channels, lost: false };
+    if (track) track.addEventListener('ended', () => {
+      if (rig.dev !== dev) return;
+      dev.lost = true;
+      for (const st of rig.strips.values()) rigJoin(st);
+      window.cueAudio.report({ type: 'mics-input', ok: false, lost: true, label: name, detail: `${name} has gone (unplugged?): the mics are silent until it is back` });
+    });
     for (const st of rig.strips.values()) rigJoin(st);
+    rig.missingSaid = '\u0000';
     ctx.resume();
-    window.cueAudio.report({ type: 'mics-input', ok: true, label: label || (stream.getAudioTracks()[0] || { label: 'the default input' }).label, channels });
+    window.cueAudio.report({ type: 'mics-input', ok: true, label: name, channels, missing: [...rig.strips.values()].filter((st) => st.cfg.channel > channels).map((st) => st.id) });
+    rig.missingSaid = [...rig.strips.values()].filter((st) => st.cfg.channel > channels).map((st) => st.id).join(',');
     devices();
   } catch (err) {
-    if (mine === rig.opening) window.cueAudio.report({ type: 'mics-input', ok: false, label: label || 'the default input', detail: String((err as Error).message || err) });
+    window.cueAudio.report({ type: 'mics-input', ok: false, label, detail: String((err as Error).message || err) });
   }
 }
-/** The whole rig, from the host: strips built, changed or let go to match; the input opened or changed. */
+/** The whole rig, from the host: strips built, changed or let go to match; the input opened when it is asked for anew. */
 async function setRig({ on, input, strips, secs }: Cmd<'mics'>) {
   await fxReady;
   const want = on ? strips || [] : [];
-  const wasOn = rig.on;
+  const wasOn = rig.on, wasInput = rig.input;
   rig.on = !!on;
+  if (rig.on && !rig.out) { rig.out = ctx.createGain(); rig.out.channelCount = 2; rig.out.channelCountMode = 'explicit'; }
   for (const [id, st] of rig.strips) if (!want.some((c) => c.id === id)) { rigDrop(st); rig.strips.delete(id); }
   for (const c of want) {
     const st = rig.strips.get(c.id);
+    // (one built while the worklets were not there is built again now that they are)
+    if (st && fxEnv.worklets && (!isWorklet(st.front) || !isWorklet(st.ceiling))) { rigDrop(st); rig.strips.set(c.id, rigBuild(c)); continue; }
     if (st) rigUpdate(st, c, Number(secs) || 0); else rig.strips.set(c.id, rigBuild(c));
   }
-  if (!rig.on) { rigClose(); rig.input = ''; return; }
-  const need = Math.max(1, ...want.map((c) => c.channel));
-  if (!wasOn || (input || '') !== rig.input || !rig.dev || rig.dev.lost || (rig.dev.channels < need && !SILENT)) { rig.input = input || ''; await rigOpen(); }
+  if (!rig.on) { if (rig.replaying) rigReplayStop(); rigClose(); rig.input = ''; rig.known = null; return; }
+  rig.input = input || '';
+  // (opened when the rig comes on, or another input is named: never because a strip asks for a channel the device lacks)
+  if (!wasOn || rig.input !== wasInput) { rig.known = null; await rigOpen(false); }
+  else rigMissing();
 }
-// (a device plugged in or out: a rig whose input is gone, or never opened, tries again)
-navigator.mediaDevices.addEventListener('devicechange', () => { if (rig.on && (!rig.dev || rig.dev.lost)) rigOpen(); });
-/** The strips' meters since the last look: in, out (after the level), and the most taken off. */
+// (a device plugged in or out: a rig whose device went is opened again if, and only if, that device is back)
+navigator.mediaDevices.addEventListener('devicechange', () => { if (rig.on && rig.dev && rig.dev.lost) rigOpen(true); });
+/** The strips' meters since the last look: in, out (to the bus), and the most taken off. */
 function rigMeters() {
   if (!rig.strips.size) return undefined;
   const out: Record<string, { in: number; out: number; gr: number }> = {};
@@ -1586,6 +1666,86 @@ function rigMeters() {
     if (fresh) st.meter = { peak: -120, reduction: 0, ceil: 0 };
   }
   return out;
+}
+
+// Record: each strip's input as it comes in (before its trim, clean-up and voice), and the rig's out, as 16-bit
+// samples a quarter of a second at a time, to the host, which writes the files (core/audio/takes.ts). Every track is
+// taken from the same render quantum on, so the files line up. Stopped, each flushes what it has and says so.
+const TAKE_WORKLET = `registerProcessor('ec-take', class extends AudioWorkletProcessor {
+  constructor(o) { super(); this.ch = (o.processorOptions || {}).channels || 1; this.n = Math.round(sampleRate / 4); this.buf = new Int16Array(this.n * this.ch); this.at = 0; this.on = true;
+    this.port.onmessage = () => { this.on = false; }; }
+  process(inputs) {
+    if (!this.on) { const out = this.buf.slice(0, this.at); this.port.postMessage({ pcm: out, done: true }, [out.buffer]); return false; }
+    const inp = inputs[0] || [], b = this.buf;
+    for (let i = 0; i < 128; i++) {
+      for (let c = 0; c < this.ch; c++) { const x = inp[c] || inp[0]; const v = x ? x[i] : 0; b[this.at++] = Math.max(-32768, Math.min(32767, Math.round(v * 32767))); }
+      if (this.at >= b.length) { const out = b.slice(); this.port.postMessage({ pcm: out }, [out.buffer]); this.at = 0; }
+    }
+    return true;
+  }
+});`;
+let takeModule: Promise<void> | null = null;
+async function rigRecord({ on, keys }: Cmd<'mics-rec'>) {
+  if (!on) {
+    const t = rig.take;
+    if (!t) { window.cueAudio.report({ type: 'mics-rec', done: true }); return; }
+    for (const n of [...t.nodes, ...(t.out ? [t.out] : [])]) n.port.postMessage('stop');
+    return;
+  }
+  if (rig.take) return;
+  if (!takeModule) takeModule = ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([TAKE_WORKLET], { type: 'application/javascript' })));
+  await takeModule;
+  const quiet = ctx.createGain(); quiet.gain.value = 0; quiet.connect(ctx.destination);
+  const t: RigTake = { nodes: [], out: null, quiet, left: 0 };
+  const node = (key: string, channels: number, from: AudioNode) => {
+    const n = new AudioWorkletNode(ctx, 'ec-take', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: channels, channelCountMode: 'explicit', channelInterpretation: channels === 1 ? 'discrete' : 'speakers', processorOptions: { channels } });
+    t.left++;
+    n.port.onmessage = (e) => {
+      const d = e.data || {};
+      if (d.pcm && d.pcm.length) window.cueAudio.report({ type: 'mics-rec', key, rate: ctx.sampleRate, pcm: new Uint8Array(d.pcm.buffer) });
+      if (d.done) { try { from.disconnect(n); n.disconnect(); } catch { /* gone */ } if (--t.left === 0) { try { quiet.disconnect(); } catch { /* gone */ } if (rig.take === t) rig.take = null; window.cueAudio.report({ type: 'mics-rec', done: true }); } }
+    };
+    from.connect(n); n.connect(quiet);
+    return n;
+  };
+  for (const key of keys || []) { const st = rig.strips.get(key); if (st) t.nodes.push(node(key, 1, st.feed)); }
+  if (rig.out) t.out = node('out', 2, rig.out);
+  rig.take = t;
+}
+// Replay: a take's files into the strips' feeds in place of the device (and of a test run's stand-ins), all starting
+// at the same moment; the mics are off until it ends or is stopped, and then each strip is given its input back.
+async function rigReplay({ on, files, loop }: Cmd<'mics-replay'>) {
+  if (!on) { rigReplayStop(); return; }
+  if (rig.replaying) rigReplayStop(true);
+  try {
+    const bufs = await Promise.all((files || []).map(async (f) => ({ f, buf: await ctx.decodeAudioData(await (await fetch(f.url)).arrayBuffer()) })));
+    const at = ctx.currentTime + 0.15;
+    const r: NonNullable<typeof rig.replaying> = { sources: [], ended: 0, loop: !!loop };
+    rig.replaying = r;
+    for (const st of rig.strips.values()) { rigJoin(st); if (st.stand) rigRamp(st.stand.gain.gain, 0, 0.02); }
+    for (const { f, buf } of bufs) {
+      const st = rig.strips.get(f.strip);
+      if (!st) continue;
+      const n = ctx.createBufferSource(); n.buffer = buf; n.loop = !!loop;
+      n.connect(st.feed); n.start(at);
+      st.replay = n;
+      n.onended = () => { try { n.disconnect(); } catch { /* gone */ } if (++r.ended === r.sources.length && rig.replaying === r) rigReplayStop(); };
+      r.sources.push(n);
+    }
+    if (!r.sources.length) { rig.replaying = null; window.cueAudio.report({ type: 'mics-replay', ok: false, detail: 'none of its files is a mic the rig has' }); return; }
+    ctx.resume();
+    window.cueAudio.report({ type: 'mics-replay', ok: true });
+  } catch (err) {
+    rigReplayStop(true);
+    window.cueAudio.report({ type: 'mics-replay', ok: false, detail: String((err as Error).message || err) });
+  }
+}
+function rigReplayStop(quietly = false) {
+  const r = rig.replaying;
+  rig.replaying = null;
+  if (r) for (const n of r.sources) { n.onended = null; try { n.stop(); n.disconnect(); } catch { /* stopped */ } }
+  for (const st of rig.strips.values()) { st.replay = undefined; rigJoin(st); if (st.stand) rigRamp(st.stand.gain.gain, 0.07, 0.02); }
+  if (r && !quietly) window.cueAudio.report({ type: 'mics-replay', ok: true, ended: true });
 }
 
 // ── MIDI ──────────────────────────────────────────────────────────────────
@@ -1773,7 +1933,7 @@ function where({ keys }: Cmd<'where'>) {
   }
 }
 ops.where = where;
-ops.mics = setRig;
+ops.mics = setRig; ops['mics-rec'] = rigRecord; ops['mics-replay'] = rigReplay;
 ops.dmx = dmxLevels; ops['dmx-close'] = dmxClose;        // (the host calls dmxOpen itself)
 navigator.mediaDevices.addEventListener('devicechange', devices);
 // The output going away under the sound (the interface's USB cable): the context says so, or stops.

@@ -66,6 +66,9 @@ export interface AudioCommands {
   'ltc-in': { on?: boolean; input?: string; channel?: number };
   // the mic rig (app/audio/rig.ts): the whole rig each time; `secs`: how long a level or a mix takes to move there
   mics: { on?: boolean; input?: string; strips?: RigStrip[]; secs?: number };
+  // the rig's takes (app/audio/audio.ts): Record each strip's input raw (and the rig out); Replay files into the strips
+  'mics-rec': { on?: boolean; keys?: string[] };
+  'mics-replay': { on?: boolean; files?: { strip: string; url: string }[]; loop?: boolean };
   // USB DMX (core/light/usb.ts): a universe's newest levels, and its interface let go of (it is opened by the host
   // calling the window's `dmxOpen`, not by a command: app/main/host.ts says why)
   dmx: { id: number; levels: Uint8Array | number[] };
@@ -99,7 +102,12 @@ export interface AudioEvents {
   ltc: { key: string; ok: boolean; detail?: string };
   'ltc-in': { ok: boolean; detail?: string };
   // the mic rig's input: open (with its channels), or not (and why); `lost`: it was open and has gone
-  'mics-input': { ok: boolean; label: string; channels?: number; detail?: string; lost?: boolean };
+  // (`missing`: the strips on a channel the device does not give: they have no input)
+  'mics-input': { ok: boolean; label: string; channels?: number; detail?: string; lost?: boolean; missing?: string[] };
+  // a take's samples, a quarter of a second of one track (`key`: a strip's id, or 'out'), and `done` when the last have come
+  'mics-rec': { key?: string; rate?: number; pcm?: Uint8Array; done?: boolean };
+  // a replay that could not start (`ok` false), or that has ended and given the strips back their inputs
+  'mics-replay': { ok: boolean; ended?: boolean; detail?: string };
   'tc-in': { frame: { tc: TC; rate: Rate }; at: number };
   'dmx-usb': { id: number; state: 'open' | 'failed' | 'lost'; detail?: string };
   operror: { op: string; key: string; detail: string };

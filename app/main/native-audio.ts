@@ -46,7 +46,7 @@ export function routeOf(op: string, engine: AudioEngine): 'window' | 'native' {
 const EVENT_TYPES: Record<AudioEvent['type'], true> = {
   ready: true, duration: true, mode: true, decoded: true, ir: true, missing: true, ended: true, where: true, error: true,
   devices: true, sink: true, outputs: true, outch: true, 'midi-ports': true, 'midi-in': true, 'tc-in': true, ltc: true,
-  'ltc-in': true, 'mics-input': true, 'dmx-usb': true, rec: true, recording: true, operror: true, ctx: true, level: true, pcm: true, peaks: true, monitor: true,
+  'ltc-in': true, 'mics-input': true, 'mics-rec': true, 'mics-replay': true, 'dmx-usb': true, rec: true, recording: true, operror: true, ctx: true, level: true, pcm: true, peaks: true, monitor: true,
 };
 
 /** A command as the native engine is given it: the window's, with paths for URLs and no bytes. */
