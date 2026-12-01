@@ -22,6 +22,18 @@ The whole app, as it is now (what changed in each version follows).
 
 ## Unreleased
 
+## 0.3.0-alpha.16 · 2026-12-01
+- **Fixed: incoming timecode that dropped out for a moment restarted every cue it had started.** A cable glitch or a busy source that went quiet for more than a quarter of a second, then came back where it would have been, started each running timecode cue again from where the time then was. Now a return to where the time should be is taken as a dropout: what is playing plays on, and a cue whose time went by in the gap starts that far in. A real locate still starts cues afresh.
+- **Fixed: LTC heard again after a gap was read as 24 fps for a frame,** which could make triggers written at 25 or 30 fps quietly drop out. The rate measured before the gap is kept.
+- **Fixed: a fade overtaken by a later one could still stop the sound.** Fade out and stop over 10 s, then bring the sound back up 3 s in: at 10 s the sound was cut. The last fade on a sound now has the last word. A panic or Fade All still takes a sound out.
+- **Fixed: stopping a cue during its post-wait could still start the next cue by itself** when it was stopped by its own second trigger (Stop or Panic), by a Reset cue, or by a Fade set to stop it. Every way of stopping it now cancels what it was counting down to.
+- **Fixed: a disarmed cue skipped its pre-wait as well as its action,** so the cues that auto-continue from it came early. It now keeps its time.
+- **Fixed: Audition (V) with an audition pair set sent everything under the cue,** not only its sound: a video went to the stage, lighting cues and network, MIDI and device messages went out. An audition is now only heard; the rest is held back, with a line in the log.
+- **Fixed: a MIDI Show Control STOP ended the cue,** so the desk's RESUME had nothing to carry on. STOP now pauses it, as desks mean it. ALL_OFF is still the panic.
+- **Fixed: an OSC remote could give two cues the same number** (`/cue/…/number`), after which `/go/<number>` reached only one of them. A number another cue has is now refused.
+- **Fixed: a colour sent to an RGBW or RGBA light left its white or amber where it was,** so red could come out pink. A colour now sets them to 0.
+- **Fixed: a QLab backup (`.qlab5backup` in its "backups" folder) imported with its sounds missing.** Its media is now found where the workspace's is.
+
 ## 0.3.0-alpha.15 · 2026-11-30
 - **Fixed: when the sound output was lost, a playlist whose song had been deleted or moved while it played went on to its next song by itself.** Every playlist now ends when the output is lost.
 - **Fixed: Fade All left a paused Wait cue, or a paused fade of a value, paused,** so a Resume afterwards could start it again and fire the next cue. Fade All now drops them, as Panic does.
