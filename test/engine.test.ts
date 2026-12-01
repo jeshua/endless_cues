@@ -553,6 +553,20 @@ test('sound that is lost is not sound that finished: no auto-follow, no next son
   r.engine.audioLost(); r.engine.audioLost();      // with nothing more to lose, nothing happens
 });
 
+test('sound that is lost ends a playlist whose song was deleted while it played: no next song', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'pl', cue: { type: 'group', number: '1', mode: 'playlist', children: [{ type: 'audio', ref: 'p1', file: 'p1.wav' }, { type: 'audio', ref: 'p2', file: 'p2.wav' }] } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.go();
+  assert.ok(r.audio.playing.has(s.id('p1')));
+  r.engine.load(show.toEngineDoc(applyOps(s.doc, [{ op: 'cue.remove', id: s.id('p1') }]).doc));   // (the song carries on)
+  r.engine.audioLost();
+  r.advance(1);
+  assert.ok(!r.audio.playing.has(s.id('p2')), 'the playlist did not go on to its next song');
+  assert.ok(!r.engine.running.size);
+});
+
 test('Fade All drops a paused Wait cue: Resume afterwards starts nothing', () => {
   const s = build([
     { op: 'cue.add', ref: 'w', cue: { type: 'wait', number: '1', duration: 5, continue: 'auto-follow' } },

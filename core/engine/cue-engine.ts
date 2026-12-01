@@ -663,7 +663,9 @@ class CueEngine extends EventEmitter<EngineEvents> {
     const gone = [...this.running.keys()];
     if (!gone.length) return;
     for (const id of [...this.following.keys()]) if (gone.some((k) => k === id || this.isInside(k, id))) this.following.delete(id);
-    for (const gid of [...this.playlists.keys()]) if (gone.some((k) => this.isInside(k, gid))) this.endPlaylist(gid);
+    // (every playlist ends: its song was cut off with the rest, even one whose cue was since moved out of it or deleted,
+    // which is no longer found inside it)
+    for (const gid of [...this.playlists.keys()]) this.endPlaylist(gid);
     for (const id of gone) this.stopAudio(id);
     this.log(`AUDIO LOST: ${gone.length} sound${gone.length === 1 ? '' : 's'} cut off; nothing follows from ${gone.length === 1 ? 'it' : 'them'}`);
     this.changed();
