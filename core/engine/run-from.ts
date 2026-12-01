@@ -30,6 +30,7 @@ import * as show from '../show/show';
 import type { Cue, ShowDoc } from '../show/types';
 import * as midi from '../net/midi';
 import { cleanLimits } from '../audio/curves';
+import * as mics from '../audio/mics';
 
 const STOP = Symbol('reached');
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -38,7 +39,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export interface RunSound { id: string; number: string; name: string; db: number; at: number; why: string; kind: 'mic' | 'picture' | 'sound' }
 /** A cue fired again for what it set: kind device | network | midi | light | mix. */
 export interface RunSend { id: string; number: string; name: string; kind: string }
-export interface RunPlan { error?: undefined; from: string; list: string; sounds: RunSound[]; sends: RunSend[]; left: string[]; reachedByContinue: boolean; text: string }
+/** `mics`: the mic rig as the Mics cues before it leave it (core/audio/mics.ts Live), each strip's last word on each thing. */
+export interface RunPlan { error?: undefined; from: string; list: string; sounds: RunSound[]; sends: RunSend[]; left: string[]; reachedByContinue: boolean; text: string; mics: mics.Live }
 export interface RunPlanError { error: 'run from a cue at the top of a list' | 'that cue is not one the playhead stops on (light cues are off)' }
 
 function plan(doc: ShowDoc, fromId: string, { durations = {}, skipLights = false, disarmed = null, maxSecs = 6 * 3600 }: { durations?: Record<string, number>; skipLights?: boolean; disarmed?: Iterable<string> | null; maxSecs?: number } = {}): RunPlan | RunPlanError {
@@ -70,6 +72,7 @@ function plan(doc: ShowDoc, fromId: string, { durations = {}, skipLights = false
   // what was set on the equipment and the mixer, by what: the last word on each thing wins
   const last = new Map<string, { id: string; seq: number; kind: string }>();           // what it set -> { id, seq, kind }
   let seq = 0;
+  let rigNow: mics.Live = {};
   const said = (key: string, cue: EngineCue | null | undefined, kind: string) => { if (key && cue && cue.id) last.set(key, { id: cue.id, seq: ++seq, kind }); };
   const addressOf = (m: unknown) => { const s = String(m || '').trim(); return s.startsWith('/') ? s.split(/\s+/)[0] : s; };
   sim = new CueEngine({
@@ -84,6 +87,8 @@ function plan(doc: ShowDoc, fromId: string, { durations = {}, skipLights = false
     },
     lights: (cue) => said('light desk', cue, 'light'),
     mix: (cue) => { for (const bus of Object.keys(cue.levels || {})) said(`mix ${bus}`, cue, 'mix'); },
+    // (a Mics cue: each strip's last word on its voice, mute, level and mix, as the rig would be left)
+    mics: (cue) => { rigNow = mics.liveAfter(rigNow, Array.isArray(cue.mics) ? cue.mics : [], (doc.settings.mics || { strips: [] }).strips); },
   });
   sim.dmxHook = (action, cue) => { if (action === 'run') said(`dmx ${cue.id}`, cue, 'light'); };
   sim.skipLights = !!skipLights;
@@ -149,18 +154,18 @@ function plan(doc: ShowDoc, fromId: string, { durations = {}, skipLights = false
   const latest = new Map<string, { id: string; seq: number; kind: string }>();
   for (const v of last.values()) { const was = latest.get(v.id); if (!was || v.seq > was.seq) latest.set(v.id, v); }
   const sends = [...latest.values()].sort((a, b) => a.seq - b.seq).map((v) => { const src: Partial<Cue> = byId.get(v.id) || {}; return { id: v.id, number: src.number || '', name: src.name || (sim.byId.get(v.id) || {}).name || '', kind: v.kind }; });
-  const out: RunPlan = { from: fromId, list: list.name, sounds, sends, left, reachedByContinue: reached, text: '' };
+  const out: RunPlan = { from: fromId, list: list.name, sounds, sends, left, reachedByContinue: reached, text: '', mics: rigNow };
   out.text = describe(out);
   return out;
 }
 
 /** "Starts 3 sounds and sets 2 devices." in as few words as it takes. */
-function describe(p: Pick<RunPlan, 'sounds' | 'sends'>) {
+function describe(p: Pick<RunPlan, 'sounds' | 'sends'> & Partial<Pick<RunPlan, 'mics'>>) {
   const n = (k: string) => p.sounds.filter((x) => x.kind === k).length, s = (k: string) => p.sends.filter((x) => x.kind === k).length;
   const parts = [
     n('sound') ? `starts ${plural(n('sound'), 'sound')}` : '', n('mic') ? `opens ${plural(n('mic'), 'microphone')}` : '', n('picture') ? `shows ${plural(n('picture'), 'picture')}` : '',
     s('device') ? `sets ${plural(s('device'), 'device')}` : '', s('network') ? `sends ${plural(s('network'), 'message')}` : '', s('midi') ? `sends ${plural(s('midi'), 'MIDI message')}` : '',
-    s('light') ? `sets the lights${s('light') > 1 ? ` (${s('light')} cues)` : ''}` : '', s('mix') ? 'sets the mixer' : '',
+    s('light') ? `sets the lights${s('light') > 1 ? ` (${s('light')} cues)` : ''}` : '', s('mix') ? 'sets the mixer' : '', p.mics && Object.keys(p.mics).length ? 'sets the mics' : '',
   ].filter(Boolean);
   if (!parts.length) return 'Nothing to bring back: it starts from silence.';
   const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;

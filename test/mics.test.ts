@@ -260,3 +260,20 @@ test('a take: one raw mono file per mic and the rig’s stereo out, all as long 
   assert.throws(() => takes.readTake(showDir), /not a take/);
   assert.deepEqual(takes.listTakes(null), []);
 });
+
+test('Run from here leaves the mic rig as the Mics cues before the cue would: each mic’s last word on each thing', () => {
+  const runFrom = require('../core/engine/run-from') as typeof import('../core/engine/run-from');
+  const base = show.newShow('rf');
+  const a = mics.newStrip(base.settings.mics, base.settings.audio.buses), b = { ...mics.newStrip({ strips: [a] }, base.settings.audio.buses), name: 'Second' };
+  const s = build([
+    { op: 'show.set', path: 'settings.mics', value: { on: true, input: '', strips: [a, b], voices: {} } },
+    { op: 'cue.add', ref: 'm1', cue: { type: 'mics', number: '1', mics: [{ strip: 'mic1', voice: 'robot', mute: true }, { strip: 'Second', level: -6 }] } },
+    { op: 'cue.add', ref: 'm2', cue: { type: 'mics', number: '2', mics: [{ strip: 'mic1', mute: false }] } },
+    { op: 'cue.add', ref: 'm3', cue: { type: 'memo', number: '3' } },
+    { op: 'cue.add', ref: 'm4', cue: { type: 'mics', number: '4', mics: [{ strip: 'mic1', voice: 'giant' }] } },
+  ]);
+  const p = runFrom.plan(s.doc, s.id('m3'));
+  assert.ok(!p.error);
+  assert.deepEqual((p as import('../core/engine/run-from').RunPlan).mics, { mic1: { strip: 'mic1', voice: 'robot', mute: false }, mic2: { strip: 'mic2', level: -6 } }, 'cue 4, after it, is not counted');
+  assert.match((p as import('../core/engine/run-from').RunPlan).text, /sets the mics/i);
+});
