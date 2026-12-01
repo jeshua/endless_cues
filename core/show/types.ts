@@ -13,7 +13,9 @@ import type { cleanShape, cleanEnvelope } from '../audio/curves';
 import type { cleanAutomation } from '../audio/lanes';
 import type { cleanCart } from './cart';
 import type { defaults as lightDefaults } from '../light/patch';
-import type { MicsSettings } from '../audio/mics';
+import type { MicsSettings, MicChange } from '../audio/mics';
+/** A Mics cue's change to one strip of the mic rig (core/audio/mics.ts). */
+export type { MicChange };
 
 export type { CueFields, CueType };
 

@@ -6,6 +6,9 @@ import * as chain from '../core/audio/chain';
 import * as mics from '../core/audio/mics';
 import * as show from '../core/show/show';
 import { applyOps } from '../core/show/ops';
+import { coerce, fieldOf, defaultName } from '../core/show/cue-types';
+import { rig, build } from './helpers';
+import type { EngineCue } from '../core/engine/cue-engine';
 
 const SR = 48000;
 const db = (x: number) => 20 * Math.log10(x + 1e-12);
@@ -145,4 +148,23 @@ test('the rig is edited with show.set: a strip by its id, the list whole; a brok
   // through a save and a load, as it was
   const back = show.normalise(JSON.parse(show.stringify(doc))).doc;
   assert.deepEqual(back.settings.mics, doc.settings.mics);
+});
+
+test('a Mics cue: its changes are checked as it is written, named in the list, and handed to the host when it fires', () => {
+  const f = fieldOf('mics', 'mics')!;
+  assert.deepEqual(coerce(f, [{ strip: 'mic1', voice: 'robot' }]), { ok: true, value: [{ strip: 'mic1', voice: 'robot' }] });
+  assert.equal(coerce(f, [{ strip: 'mic1' }]).ok, false);
+  assert.equal(defaultName({ id: 'x', type: 'mics', mics: [{ strip: 'mic1', mute: true }, { strip: 'mic2', mute: true }] }), 'Mics: mic1, mic2');
+  const s = build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'mics', number: '1', mics: [{ strip: 'mic1', voice: 'giant', mute: false }], duration: 2 } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'group', number: '2', children: [{ type: 'mics', ref: 'c', mics: [{ strip: 'mic1', mute: true }] }, { type: 'audio', ref: 'd', file: 'x.wav' }] } },
+  ]);
+  const fired: EngineCue[] = [];
+  const r = rig(s.doc, { mics: (c) => fired.push(c) });
+  r.engine.go();
+  assert.deepEqual([fired.length, fired[0].mics, fired[0].duration], [1, [{ strip: 'mic1', voice: 'giant', mute: false }], 2]);
+  // an audition is only heard: it never changes a performer's mic
+  r.engine.audition(s.id('b'));
+  assert.equal(fired.length, 1);
+  assert.ok(r.audio.calls.some((c) => c[0] === 'play'), 'the sound in it still plays');
 });

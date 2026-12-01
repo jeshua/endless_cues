@@ -242,6 +242,8 @@ export interface EngineOptions {
   audio: EngineAudio;
   send?: (message: string, cue: EngineCue) => void;
   mix?: (cue: EngineCue) => void;
+  /** a Mics cue: its changes to the mic rig (the host keeps the rig and tells the audio window) */
+  mics?: (cue: EngineCue) => void;
   lights?: (cue: EngineCue) => void;
   midi?: (cue: EngineCue) => void;
   run?: (cue: EngineCue, offset: number) => number;
@@ -300,6 +302,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
   playlists: ById<{ order: string[]; at: number; current: string | null; timer: Timer }>;
   entered: Map<string, number>;
   mixHook: (cue: EngineCue) => void;
+  micsHook: (cue: EngineCue) => void;
   lightsHook: (cue: EngineCue) => void;
   dmxHook: (action: DmxAction, cue: EngineCue, light: EngineCue) => void;
   panicFade: number;
@@ -352,7 +355,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
   /** an audition (V, with a pair to hear it in): the cues under it, until a little after its longest pre-wait */
   auditioning?: { ids: Set<string>; until: number } | null;
 
-  constructor({ audio, send, mix, lights, midi, run, clock, log, panicFade, random, video, limits }: EngineOptions) {
+  constructor({ audio, send, mix, mics, lights, midi, run, clock, log, panicFade, random, video, limits }: EngineOptions) {
     super();
     this.video = video || {};       // the stage: where a cue with a picture is drawn
     // The show's level limits ({ min, max } dB, Settings ▸ Audio): every level a cue or a fade asks for goes through
@@ -366,6 +369,7 @@ class CueEngine extends EventEmitter<EngineEvents> {
     this.playlists = new Map();     // playlist group id -> { order, at, current, timer }: one child after another
     this.entered = new Map();       // a "start first and enter" group at the playhead -> how many of its children have gone
     this.mixHook = mix || (() => {});
+    this.micsHook = mics || (() => {});
     this.lightsHook = lights || (() => {});
     // the app's own lights (a Light cue that holds levels): the host sets this. (action, cue, x): 'run' when the cue
     // goes, 'fade' when a Fade aimed at it goes (x: the Light cue), 'done' when either has run its time
@@ -1993,6 +1997,9 @@ class CueEngine extends EventEmitter<EngineEvents> {
         f.done();
         break;
       }
+      case 'mics':
+        try { this.micsHook(cue); } catch (err) { this.log(`mics cue ${cue.id}: ${(err as Error).message}`); }
+        break;
       case 'mix':
         try { this.mixHook(cue); } catch (err) { this.log(`mix cue ${cue.id}: ${(err as Error).message}`); }
         break;

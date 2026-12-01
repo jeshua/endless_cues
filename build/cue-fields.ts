@@ -18,7 +18,7 @@ const KINDS: Record<string, string> = {
   text: 'string', longtext: 'string', file: 'string', patch: 'string', bus: 'string', cue: 'string', input: 'string',
   camera: 'string', device: 'string', command: 'string', cell: 'string', color: 'string',
   number: 'number', seconds: 'number', db: 'number', bool: 'boolean', numbers: 'number[]',
-  args: 'DeviceArgs', levels: 'BusLevels', markers: 'Marker[]', regions: 'Region[]', tempo: 'Tempo', matrix: 'Matrix',
+  args: 'DeviceArgs', micChanges: 'MicChange[]', levels: 'BusLevels', markers: 'Marker[]', regions: 'Region[]', tempo: 'Tempo', matrix: 'Matrix',
   eq: 'Eq', chain: 'Chain', sweep: 'Sweep', shape: 'Shape', envelope: 'Envelope', automation: 'Automation',
 };
 

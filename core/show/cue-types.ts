@@ -12,6 +12,7 @@
  *   | eq (four bands on one sound) | chain (the tools one sound is played through) | sweep (what of a chain a Fade moves): core/audio/chain.ts
  *   | shape (a fade's curve: 'linear', 's-curve' or custom points) | envelope (a level drawn over a sound's length)
  *   | automation (the other lines drawn over it: pan, and settings of its chain): core/audio/lanes.ts
+ *   | micChanges (a Mics cue's changes to the mic rig: [{ strip, voice?, mute?, level?, mix? }]): core/audio/mics.ts
  *   | device (a device's id) | command (the id of one of that device's commands) | args ({ key: value } for that command's
  *     parameters): core/rig/devices.ts
  *
@@ -429,6 +430,14 @@ const TYPES: Record<string, TypeDef> = {
       { key: 'duration', kind: 'seconds', label: 'Duration', default: 2 },
     ],
   },
+  mics: {
+    label: 'Mics', glyph: '🎚',
+    summary: 'Changes the mic rig: a voice, a mute or a level on any of its mics.',
+    fields: [
+      { key: 'mics', kind: 'micChanges', label: 'Changes', help: '[{ strip, voice?, mute?, level?, mix? }]: each mic named is changed; the rest stay as they are. A voice changes at once (crossfaded, never a gap); a level moves over the duration.' },
+      { key: 'duration', kind: 'seconds', label: 'Duration', default: 0, tip: 'How long a level or a mix takes to move. A voice or a mute changes at once.' },
+    ],
+  },
   music: {
     label: 'Jump', glyph: '⤳',
     summary: 'Moves a playing track to another place in it.',
@@ -488,7 +497,7 @@ for (const [type, def] of Object.entries(TYPES)) for (const f of def.fields || [
   if (tip) f.tip = tip;
 }
 
-const TYPE_ORDER: CueType[] = ['group', 'audio', 'fade', 'stop', 'start', 'pause', 'devamp', 'load', 'goto', 'arm', 'disarm', 'reset', 'target', 'wait', 'memo', 'mic', 'network', 'device', 'midi', 'midifile', 'timecode', 'light', 'mix', 'music', 'video', 'text', 'camera', 'script', 'section'];
+const TYPE_ORDER: CueType[] = ['group', 'audio', 'fade', 'stop', 'start', 'pause', 'devamp', 'load', 'goto', 'arm', 'disarm', 'reset', 'target', 'wait', 'memo', 'mic', 'mics', 'network', 'device', 'midi', 'midifile', 'timecode', 'light', 'mix', 'music', 'video', 'text', 'camera', 'script', 'section'];
 
 function fieldsOf(type: string): Field[] {
   const t = TYPES[type];
@@ -573,6 +582,10 @@ function coerce(field: Field, value: unknown): Coerced {
     case 'numbers':
       if (!Array.isArray(value) || value.some((n) => !Number.isFinite(Number(n)))) return { ok: false, why: `${field.label}: a list of numbers` };
       return { ok: true, value: value.map(Number) };
+    case 'micChanges': {
+      try { const v = require('../audio/mics').cleanChanges(value); return { ok: true, value: v.length ? v : undefined }; }
+      catch (err) { return { ok: false, why: (err as Error).message }; }
+    }
     case 'levels': {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return { ok: false, why: 'levels: { bus: dB }' };
       const out: Record<string, number> = {};
@@ -669,6 +682,7 @@ function defaultName(cue: Cue, byId?: CueIndex | null, depth = 0): string {
     case 'text': return cue.text ? String(cue.text).trim().split('\n')[0].slice(0, 40) : 'Text';
     case 'camera': return `Camera${cue.camera ? ` ${cue.camera}` : ''}`;
     case 'mic': return `Mic${cue.input ? ` ${cue.input}` : ''}${Number(cue.channel) > 1 ? ` in ${cue.channel}` : ''}`;
+    case 'mics': { const n = Array.isArray(cue.mics) ? cue.mics.length : 0; return n ? `Mics: ${cue.mics!.map((c) => c.strip).slice(0, 3).join(', ')}${n > 3 ? ', …' : ''}` : 'Mics'; }
     case 'midi': return cue.midi ? `MIDI ${cue.midi}` : 'MIDI';
     case 'midifile': return cue.file ? String(cue.file).split(/[\\/]/).pop()!.replace(/\.[a-z0-9]+$/i, '') : 'MIDI File';
     case 'timecode': return `${cue.output === 'ltc' ? 'LTC' : 'MTC'} from ${cue.timecode || '01:00:00:00'}`;

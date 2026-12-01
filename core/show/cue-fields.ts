@@ -1,9 +1,9 @@
 // Written by build/cue-fields.ts from the cue types table (core/show/cue-types.ts): never edited by hand.
 // `npm run cue-fields` writes it again; test/cue-fields.test.ts fails while it is behind the table.
-import type { Automation, BusLevels, Chain, DeviceArgs, Envelope, Eq, Marker, Matrix, Region, Shape, Sweep, Tempo } from './types';
+import type { Automation, BusLevels, Chain, DeviceArgs, Envelope, Eq, Marker, Matrix, MicChange, Region, Shape, Sweep, Tempo } from './types';
 
 /** The cue types, in the table's order. */
-export type CueType = "section" | "group" | "audio" | "mic" | "video" | "text" | "camera" | "fade" | "stop" | "start" | "pause" | "load" | "reset" | "target" | "goto" | "arm" | "disarm" | "devamp" | "wait" | "memo" | "network" | "device" | "midi" | "midifile" | "timecode" | "light" | "mix" | "music" | "script";
+export type CueType = "section" | "group" | "audio" | "mic" | "video" | "text" | "camera" | "fade" | "stop" | "start" | "pause" | "load" | "reset" | "target" | "goto" | "arm" | "disarm" | "devamp" | "wait" | "memo" | "network" | "device" | "midi" | "midifile" | "timecode" | "light" | "mix" | "mics" | "music" | "script";
 
 /** Every field the table gives a cue (each type has some of them: TYPES[type].fields, and COMMON on every cue). */
 export interface CueFields {
@@ -141,7 +141,7 @@ export interface CueFields {
   layer?: number;
   /** Hold at end: The last frame stays up until stopped. (video) */
   holdEnd?: boolean;
-  /** Still for: A still’s time up. Empty: until stopped. (11 types) */
+  /** Still for: A still’s time up. Empty: until stopped. (12 types) */
   duration?: number;
   /** Text: A new line here is a new line on the stage. (text) */
   text?: string;
@@ -221,6 +221,8 @@ export interface CueFields {
   lightCue?: string;
   /** Desk follows: The desk runs it after the one before; not fired from here. (light) */
   follows?: boolean;
+  /** Changes: [{ strip, voice?, mute?, level?, mix? }]: each mic named is changed; the rest stay as they are. A voice changes at once (crossfaded, never a gap); a level moves over the duration. (mics) */
+  mics?: MicChange[];
   /** Loop end (music) */
   end?: number;
   /** Loop from: With Loop there: the loop starts here, not where it lands. (music) */
