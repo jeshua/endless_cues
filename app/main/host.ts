@@ -63,6 +63,7 @@ import * as clipboard from '../../core/show/clipboard';
 import * as templates from '../../core/show/templates';
 import * as routing from '../../core/audio/routing';
 import * as kinds from '../../core/audio/kinds';
+import * as micsModel from '../../core/audio/mics';
 import * as Chain from '../../core/audio/chain';
 import * as cartOf from '../../core/show/cart';
 import * as sections from '../../core/show/sections';
@@ -186,6 +187,9 @@ interface Commands {
   'assistant-config': { config?: Record<string, unknown> };
   'turn-on': {};
   override: { what: string; on?: boolean };
+  // the mic rig as it is now (not the show): every mic muted at once, or one strip changed by a hand (Show mode too)
+  'mics-mute-all': { on?: boolean };
+  'mics-set': { strip: string; voice?: string; mute?: boolean; level?: number; mix?: number; secs?: number };
   backups: {};
   'backup-now': {};
   'restore-backup': { name: string };
@@ -230,12 +234,13 @@ export type AudioEvent =
   | { type: 'tc-in'; frame: Parameters<Transport['ltcIn']>[0]; at?: number }
   | { type: 'ltc'; ok: boolean; key?: string; detail?: string }
   | { type: 'ltc-in'; ok: boolean; detail?: string }
+  | { type: 'mics-input'; ok: boolean; label: string; channels?: number; detail?: string; lost?: boolean }
   | { type: 'dmx-usb'; id: number; state: 'open' | 'failed' | 'lost'; detail?: string }
   | { type: 'rec'; rate: number; at?: number; pcm: ArrayBufferView }
   | { type: 'recording'; rate: number }
   | { type: 'operror'; op: string; key?: string; detail?: string }
   | { type: 'ctx'; state?: string; error?: unknown; late?: unknown }
-  | { type: 'level'; monitor?: number | null; db?: number; channels: Meter[] | null; buses: Record<string, number>; outs?: number[]; ducking?: boolean; ducked?: string[]; limiting?: boolean; voices: number; cues?: Record<string, number>; xruns?: number; starved?: number; load?: number }
+  | { type: 'level'; monitor?: number | null; db?: number; channels: Meter[] | null; buses: Record<string, number>; outs?: number[]; ducking?: boolean; ducked?: string[]; limiting?: boolean; voices: number; cues?: Record<string, number>; mics?: Record<string, { in: number; out: number; gr: number }>; xruns?: number; starved?: number; load?: number }
   | { type: 'pcm'; file: string; samples: Float32Array; rate: number; error?: undefined }
   | { type: 'pcm'; file: string; samples: null; rate?: number; error: string }
   | { type: 'peaks'; file: string; bins?: number; peaks?: number[] | null; rms?: number[] }
@@ -256,6 +261,8 @@ type Found = ReturnType<typeof tempoMap> | null;
 interface Learner<T> { resolve: (v: T | null) => void; timer: ReturnType<typeof setTimeout> }
 /** What the host knows of the running app, apart from the show: the audio window's reports, the mode, what was said. */
 interface HostRun {
+  /** the mic rig: its input as the audio window last said, every strip muted at once (a hand on the rig), the strips' meters */
+  micsInput?: { ok: boolean; label: string; channels?: number; detail?: string } | null; micsMuted?: boolean; micMeters?: Record<string, { in: number; out: number; gr: number }>;
   audioReady: boolean; devices: AudioDevice[]; device: string; deviceOk: boolean; deviceDetail: string;
   level: Meter[] | null; busPeaks: Record<string, number>; limiting: boolean;
   mode: string; notice: { text: string; at: number; until: number } | null; muted: boolean;
@@ -394,6 +401,34 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   const nameOf = (key: string) => { const c = engine.byId.get(key); return c ? `${c.number ? `${c.number} ` : ''}${c.name || c.id}` : String(key); };
   const dbText = (d: unknown) => (Number(d) <= -60 ? 'silence' : `${Number(d) > 0 ? '+' : ''}${Math.round(Number(d) * 10) / 10} dB`);
   const mixLevels = new Map<string, number>();        // bus -> the level a Mix cue has taken it to (until Reset, or a hand on its knob)
+  // the mic rig as it is now: what Mics cues (and a hand in Show mode) have changed, strip by strip, over the show's
+  // own settings, until Reset. Panic, Fade All and Stop never touch it: a performer's mic is never cut by them.
+  const micsLive = new Map<string, micsModel.MicChange>();
+  let micsSent = '', micsNativeSaid = false;
+  function sendMics(secs = 0) {
+    const m = micsModel.cleanMics(document.doc.settings.mics, document.doc.settings.audio.buses).mics;
+    const live = micsModel.applyChanges(m.strips, [...micsLive.values()]).strips;
+    const strips = m.on ? live.map((x) => { const v = micsModel.voiceOf(x.voice, m); return { id: x.id, channel: x.channel, bus: x.bus, level: x.level, pan: x.pan, mute: x.mute || !!state.micsMuted, mix: x.mix, ceiling: x.ceiling, front: micsModel.frontOf(x), voice: v ? x.voice : '', chain: v ? v.chain || null : null, eq: v ? v.eq || null : null }; }) : [];
+    const key = JSON.stringify([m.on, m.input, strips]);
+    if (key === micsSent) return;
+    // (the native engine has no microphones yet: the rig is Web Audio's, and says so once a sitting)
+    if (m.on && router.status().using === 'native' && !micsNativeSaid) { micsNativeSaid = true; notice('The mic rig plays on the Web Audio engine: with the native engine chosen (Settings ▸ Audio), its mics are not heard yet.', 12000); }
+    micsSent = key;
+    if (!m.on) { state.micsInput = null; state.micMeters = {}; }
+    audioCmd({ op: 'mics', on: m.on, input: m.input, strips, secs });
+  }
+  /** A change to the rig as it is now, not to the show (a Mics cue; a hand on a strip in Show mode). */
+  function changeMics(changes: micsModel.MicChange[], secs: number, why: string) {
+    const m = document.doc.settings.mics;
+    for (const c of changes) {
+      const s = m.strips.find((x) => x.id === c.strip || x.name === c.strip);
+      if (!s) { showLog.add('error', `${why}: there is no mic “${c.strip}”`); continue; }
+      micsLive.set(s.id, { ...(micsLive.get(s.id) || { strip: s.id }), ...c, strip: s.id });
+      showLog.add('cue', `🎚 ${micsModel.changeText({ ...c, strip: s.id }, m)}`);
+    }
+    sendMics(secs);
+    schedulePush();
+  }
   const tempos = new Map<string, Found>();         // file -> what was found in it: { bpm, first, confidence, others } | null (kept in a cue only when asked)
   const tempoWaits = new Map<string, ((found: Found) => void)[]>();     // file -> the callers waiting for its sound to come back from the audio window
   const pcmWaits = new Map<string, ((pcm: { samples: Float32Array; rate: number } | null) => void)[]>();     // file -> the callers waiting for the sound itself (Find loops)
@@ -581,6 +616,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const secs = Number(cue.duration) || 0;
       for (const [bus, db] of Object.entries(cue.levels || {})) { audioCmd({ op: 'bus', name: bus, db, secs }); mixLevels.set(bus, Number(db) || 0); }
     },
+    mics: (cue) => changeMics(Array.isArray(cue.mics) ? cue.mics : [], Number(cue.duration) || 0, `Mics cue ${cue.number || ''}`.trim()),
     lights: (cue) => {
       const m = running.get('lighting-desk');
       lightFails.delete(cue.id);
@@ -922,6 +958,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     // the monitor feed: a mono copy of outputs 1–2 on one more output (the audio window counts outputs from 0)
     const mon: Partial<NonNullable<typeof a.monitor>> = a.monitor || {};
     audioCmd({ op: 'monitor', on: !!mon.on, out: Math.max(2, Math.round(Number(mon.out) || 3) - 1), db: Number.isFinite(Number(mon.db)) ? Number(mon.db) : -12 });
+    sendMics();
   }
   function probe() {
     if (!state.audioReady) return;
@@ -941,7 +978,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (document && document !== doc && !document.showDir) document.dropJournal();
     document = doc;
     state.imported = null;
-    if (!keep) mixLevels.clear();
+    if (!keep) { mixLevels.clear(); micsLive.clear(); state.micsMuted = false; }
     document.on('change', ({ reason }: { reason: string }) => applyDocument(reason));
     document.on('proposal', () => schedulePush());
     if (!keep) { stopRecording(); playlog.endAll(); transport.stop(); engine.reset(); audioCmd({ op: 'stopAll' }); stage.clear(); lightFails.clear(); lastLoad.clear(); rig.opened(); }
@@ -1039,7 +1076,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         if (router.status().using === 'native' || relist) { relist = false; audioCmd({ op: 'devices' }); }      // (the window lists its own as it opens)
         if (want.id && want.id !== 'default' && !smoke) audioCmd({ op: 'sink', id: want.id });
         irSent.clear(); decodeSent.clear();          // (a new engine has no impulse responses and nothing decoded)
-        sendMixer(); probe(); decodedKey = ''; decodeAhead(); ltcInKey = ''; listenForLtc();
+        micsSent = ''; sendMixer(); probe(); decodedKey = ''; decodeAhead(); ltcInKey = ''; listenForLtc();
         schedulePush();
         break;
       }
@@ -1077,6 +1114,14 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // LTC: a frame heard on the input (and when its last bit ended); and an output that could not carry it
       case 'tc-in': transport.ltcIn(ev.frame, clockOf(ev.at)); break;
       case 'ltc': if (!ev.ok) { log(`[timecode] LTC ${ev.key || ''}: ${ev.detail}`); notice(`LTC is not going out: ${ev.detail}`, 8000); } break;
+      case 'mics-input': {
+        const was = state.micsInput;
+        state.micsInput = { ok: ev.ok, label: ev.label, channels: ev.channels, detail: ev.detail };
+        if (!ev.ok && (!was || was.ok)) { log(`[mics] ${ev.label}: ${ev.detail || 'not open'}`); showLog.add('error', `mic rig: ${ev.label}: ${ev.detail || 'not open'}`); notice(`The mic rig's input: ${ev.detail || 'it could not be opened'}`, 10000); }
+        else if (ev.ok && was && !was.ok) { log(`[mics] ${ev.label} is back`); notice(`The mic rig's input is back (${ev.label}).`, 5000); }
+        schedulePush();
+        break;
+      }
       case 'ltc-in': state.ltcIn = ev.ok ? '' : String(ev.detail || 'the input could not be opened'); if (!ev.ok) log(`[timecode] LTC in: ${state.ltcIn}`); schedulePush(); break;
       // the show's sound being recorded: 16-bit stereo, a quarter of a second at a time, straight to the file
       case 'rec': if (recording) { recording.rate = ev.rate; const b = Buffer.from(ev.pcm.buffer, ev.pcm.byteOffset, ev.pcm.byteLength); try { fs.writeSync(recording.fd, b); recording.bytes += b.length; } catch (err) { log(`[rec] ${(err as Error).message}`); stopRecording(); notice(`Recording stopped: ${(err as Error).message}`, 8000); } } break;
@@ -1109,7 +1154,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         }
         else if (ev.state === 'running' && state.deviceOk === false && !state.deviceDetail.includes('could not')) { state.deviceOk = true; state.deviceDetail = ''; schedulePush(); }
         break;
-      case 'level': state.monitorPeak = ev.monitor == null ? null : ev.monitor; state.level = ev.channels; state.busPeaks = ev.buses; state.outPeaks = ev.outs || []; state.ducking = !!ev.ducking; state.ducked = ev.ducked || []; state.limiting = !!ev.limiting && ev.voices > 0; state.voices = ev.voices; state.cuePeaks = ev.cues || {};
+      case 'level': state.monitorPeak = ev.monitor == null ? null : ev.monitor; state.level = ev.channels; state.busPeaks = ev.buses; state.outPeaks = ev.outs || []; state.ducking = !!ev.ducking; state.ducked = ev.ducked || []; state.limiting = !!ev.limiting && ev.voices > 0; state.voices = ev.voices; state.cuePeaks = ev.cues || {}; state.micMeters = ev.mics || {};
         // (the native engine says when the device played a buffer it had not filled: a click or a gap, put in the show log)
         if (typeof ev.xruns === 'number' && ev.xruns > xrunsSaid) { if (xrunsSaid >= 0) showLog.add('warning', `The native audio engine missed ${ev.xruns - xrunsSaid} audio buffer${ev.xruns - xrunsSaid === 1 ? '' : 's'} (a click or a gap in the sound).`); xrunsSaid = ev.xruns; }
         break;
@@ -1335,6 +1380,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       cueLevels: state.cuePeaks || {},
       modules: moduleStates(),
       light: lighting.snapshot(),
+      // the mic rig as it is now (core/audio/mics.ts): what cues have changed over the show's settings, the input, the meters
+      mics: { live: Object.fromEntries(micsLive), input: state.micsInput || null, muted: !!state.micsMuted, meters: state.micMeters || {}, voices: Object.entries(micsModel.VOICES).map(([id, v]) => ({ id, name: v.name, help: v.help || '' })) },
       mode: state.mode,
       imported: state.imported || null,
       added: state.added || null,
@@ -1458,7 +1505,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'panic': { const hard = c.hard || performance.now() / 1000 - engine.lastPanic < 1.5; engine.panic(); if (c.hard) engine.panic(); if (hard) { playlog.endAll(); audioCmd({ op: 'stopAll' }); } lighting.panic(hard, engine.panicFade); break; }
       // with a cue named: that cue alone is put back as the show has it (stopped, unloaded, armed as written, re-aimed)
       case 'reset': if (c.id != null || c.number != null) { engine.resetCue(idOf(c)!); engine.changed(); break; }
-        engine.reset(); playlog.endAll(); audioCmd({ op: 'stopAll' }); stage.clear(); mixLevels.clear(); lightFails.clear(); lighting.reset(); sendMixer(); break;
+        engine.reset(); playlog.endAll(); audioCmd({ op: 'stopAll' }); stage.clear(); mixLevels.clear(); micsLive.clear(); state.micsMuted = false; lightFails.clear(); lighting.reset(); sendMixer(); break;
       case 'pause': engine.pause(idOf(c)); break;
       case 'resume': engine.resume(idOf(c)); break;
       case 'toggle': { const id = idOf(c); if (id) (engine.isPaused(id) ? engine.resume(id) : engine.pause(id)); break; }
@@ -1740,6 +1787,23 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         return { on: true };
       }
       // an output held back for a rehearsal, or let go again: { what: 'osc' | 'midi' | 'timecode' | 'dmx', on } (on left out: the other way)
+      case 'mics-mute-all': {
+        state.micsMuted = c.on === undefined ? !state.micsMuted : !!c.on;
+        showLog.add('cue', state.micsMuted ? '🎚 every mic muted' : '🎚 the mics are open again');
+        sendMics(); schedulePush();
+        return { muted: state.micsMuted };
+      }
+      case 'mics-set': {
+        const change: micsModel.MicChange = { strip: String(c.strip || '') };
+        if (typeof c.voice === 'string') change.voice = c.voice;
+        if (typeof c.mute === 'boolean') change.mute = c.mute;
+        if (Number.isFinite(Number(c.level)) && c.level !== undefined) change.level = Math.max(-60, Math.min(12, Number(c.level)));
+        if (Number.isFinite(Number(c.mix)) && c.mix !== undefined) change.mix = Math.max(0, Math.min(1, Number(c.mix)));
+        if (!document.doc.settings.mics.strips.some((x) => x.id === change.strip)) return { error: `no mic “${change.strip}”` };
+        if (Object.keys(change).length === 1) return { error: 'nothing to change: a voice, mute, level or mix' };
+        changeMics([change], Number(c.secs) || 0, 'by hand');
+        break;
+      }
       case 'override': {
         if (!OVERRIDES.some((o) => o.id === c.what)) return { error: `no such output (${OVERRIDES.map((o) => o.id).join(', ')})` };
         overrides[c.what] = c.on === undefined ? !overrides[c.what] : !!c.on;

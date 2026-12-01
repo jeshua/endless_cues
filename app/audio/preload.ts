@@ -17,6 +17,11 @@ export interface Own { eq?: EqValue | null; chain?: ChainValue | null; audition?
 /** One rule of the ducker, as the host sends it (core/audio/kinds.ts duckRules). */
 export type DuckerRule = Partial<Omit<DuckRule, 'keys' | 'range'>> & { keys?: (string | undefined)[]; range?: string };
 
+/** One strip of the mic rig as the audio window builds it (app/audio/rig.ts): core/audio/mics.ts's strip, its voice
+ *  looked up (`chain`, `eq`) and its front's settings worked out (`front`: mics.frontOf). */
+export interface RigStrip { id: string; channel: number; bus: string; level: number; pan: number; mute: boolean; mix: number; ceiling: number;
+  front: Record<string, number | boolean>; voice: string; chain?: ChainValue | null; eq?: EqValue | null }
+
 /** What the host tells the audio window, by `op` (app/audio/audio.ts says what each does). */
 export interface AudioCommands {
   play: { key: string; url?: string; gainDb?: number; from?: number; loop?: boolean; exact?: boolean; bus?: string; mic?: { input?: string; channel: number }; own?: Own; rate?: number; preservePitch?: boolean;
@@ -59,6 +64,8 @@ export interface AudioCommands {
   record: { on?: boolean };
   ltc: Omit<LtcCmd, 'op'>;
   'ltc-in': { on?: boolean; input?: string; channel?: number };
+  // the mic rig (app/audio/rig.ts): the whole rig each time; `secs`: how long a level or a mix takes to move there
+  mics: { on?: boolean; input?: string; strips?: RigStrip[]; secs?: number };
   // USB DMX (core/light/usb.ts): a universe's newest levels, and its interface let go of (it is opened by the host
   // calling the window's `dmxOpen`, not by a command: app/main/host.ts says why)
   dmx: { id: number; levels: Uint8Array | number[] };
@@ -91,6 +98,8 @@ export interface AudioEvents {
   'midi-in': { port: string; bytes: number[]; at: number };
   ltc: { key: string; ok: boolean; detail?: string };
   'ltc-in': { ok: boolean; detail?: string };
+  // the mic rig's input: open (with its channels), or not (and why); `lost`: it was open and has gone
+  'mics-input': { ok: boolean; label: string; channels?: number; detail?: string; lost?: boolean };
   'tc-in': { frame: { tc: TC; rate: Rate }; at: number };
   'dmx-usb': { id: number; state: 'open' | 'failed' | 'lost'; detail?: string };
   operror: { op: string; key: string; detail: string };
@@ -99,6 +108,8 @@ export interface AudioEvents {
   ctx: { state: AudioContextState | 'stalled' | 'moving'; error?: true; late?: true };
   level: { monitor: number | null; ducking: boolean; ducked: string[]; db: number; channels: { peak: number; rms: number }[]; buses: Record<string, number>; outs: number[];
     cues: Record<string, number>; voices: number; limiting: boolean;
+    /** the mic rig's strips: what came in (dBFS), what went to the bus (dBFS) and the most taken off (dB, ≤ 0) */
+    mics?: Record<string, { in: number; out: number; gr: number }>;
     /** the native engine's (docs/specs/18-native-audio.md): buffers the device played that it never filled, since it
      *  started; frames a streamed sound had nothing decoded for, since it started; the busiest buffer since the last
      *  level, as a share of the buffer's own time */
