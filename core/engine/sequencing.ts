@@ -80,7 +80,7 @@ export function sequencing({ SILENT_DB }: { SILENT_DB: number }) {
     panicCue(id: string) {
       this.following.delete(this.topOf(id));
       this.leavePlaylists(id);
-      for (const k of [...this.waits.keys()]) if (this.within(k, id)) this.cancelWait(k);
+      for (const [k, w] of [...this.waits]) if (this.within(k, id) || (w.post && w.from && this.within(w.from, id))) this.cancelWait(k);
       for (const [k, f] of [...this.fades]) if ((f.wait || f.run) && this.within(f.target, id)) { this.clock.clearTimeout(f.timer); this.fades.delete(k); }      // (and running timecode or a MIDI file: the host sees its entry go)
       for (const [k, r] of [...this.running]) {
         if (!this.within(k, id)) continue;

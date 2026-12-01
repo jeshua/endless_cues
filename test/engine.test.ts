@@ -41,6 +41,32 @@ test('a fade with stop-target fades, then stops its target', () => {
   assert.ok(!r.audio.playing.has(s.id('a')));
 });
 
+test('the last fade on a sound has the last word: one it overtakes neither sets the level nor stops it', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'media/pre.wav', gainDb: -6 } },
+    { op: 'cue.add', ref: 'out', cue: { type: 'fade', number: '2', target: '@a', db: -60, duration: 10, stopTarget: true } },
+    { op: 'cue.add', ref: 'back', cue: { type: 'fade', number: '3', target: '@a', db: -3, duration: 2 } },
+    { op: 'cue.add', ref: 'dip', cue: { type: 'fade', number: '4', target: '@a', db: -20, duration: 10 } },
+    { op: 'cue.add', ref: 'up', cue: { type: 'fade', number: '5', target: '@a', db: 0, duration: 1 } },
+  ]);
+  const r = rig(s.doc);
+  const level = () => (r.engine.active().find((x) => x.id === s.id('a')) as SoundLine | undefined)?.db;
+  // out and stop over 10 s; 3 s in, brought back up: at 10 s it is still playing, where it was brought to
+  r.engine.go(); r.engine.go(); r.advance(3); r.engine.go(); r.advance(8);
+  assert.ok(r.audio.playing.has(s.id('a')), 'not stopped by the fade it was brought back from');
+  assert.equal(r.audio.playing.get(s.id('a'))!.db, -3);
+  assert.equal(level(), -3);
+  // a long dip overtaken by a short move up: the dip ending later does not put the level back down
+  r.engine.go(); r.advance(1); r.engine.go(); r.advance(12);
+  assert.equal(level(), 0);
+  assert.ok(!r.engine.isLive(s.id('dip')));
+  // …and a panic still takes it out: a fade fired while it goes does not bring it back
+  const p = rig(s.doc, { panicFade: 2 });
+  p.engine.go(); p.engine.panic();
+  p.engine.fire(s.id('back')); p.advance(2.1);
+  assert.ok(!p.audio.playing.has(s.id('a')));
+});
+
 test('a group fires its children together, each after its own pre-wait, and fades the others', () => {
   const s = basic();
   const r = rig(s.doc);
@@ -97,6 +123,44 @@ test('disarmed cues are skipped; Arm and Disarm cues flip a target', () => {
   assert.equal(r.audio.calls.length, 0);
   r.engine.go(); r.engine.go();
   assert.deepEqual(r.audio.calls[0].slice(0, 2), ['play', s.id('a')]);
+});
+
+test('a disarmed cue skips its action, not its time: what continues from it comes when it would have', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'a.wav', armed: false, preWait: 3, postWait: 1, continue: 'auto-continue' } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'audio', number: '2', file: 'b.wav' } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.go();
+  r.advance(3.9);
+  assert.equal(r.audio.calls.length, 0, 'nothing yet: 1 is disarmed, and its pre-wait and post-wait still count');
+  r.advance(0.2);
+  assert.deepEqual(r.audio.calls.map((c) => c.slice(0, 2)), [['play', s.id('b')]]);
+});
+
+test('an audition is only heard: what under it is not sound is held back', () => {
+  const s = build([
+    { op: 'cue.add', ref: 'z', cue: { type: 'memo', number: '9' } },
+    { op: 'cue.add', ref: 'g', cue: { type: 'group', number: '1', children: [
+      { type: 'audio', ref: 'a', file: 'a.wav' },
+      { type: 'network', ref: 'n', message: '/eos/cue/1/5/fire' },
+      { type: 'light', ref: 'l', lightCue: '5' },
+      { type: 'fade', ref: 'f', target: '@a', db: -10, duration: 1, preWait: 1 },
+      { type: 'goto', ref: 't', target: '@z' },
+    ] } },
+  ]);
+  const r = rig(s.doc);
+  r.engine.setPlayhead(s.id('g'));
+  r.engine.audition(s.id('g'));
+  r.advance(3);
+  assert.deepEqual(r.audio.calls.filter((c) => c[0] === 'play').map((c) => c[1]), [s.id('a')]);
+  assert.ok(r.audio.calls.some((c) => c[0] === 'fade' && c[2] === -10), 'a Fade of its own sound still moves it');
+  assert.deepEqual([r.sent, r.lights], [[], []], 'no message and no lighting cue went out');
+  assert.equal(r.engine.playhead, s.id('g'), 'and the playhead was not moved');
+  // the same group from a GO does all of it
+  r.engine.endAudition();
+  r.engine.start(s.id('g'));
+  assert.deepEqual([r.sent.length, r.lights.length], [1, 1]);
 });
 
 test('GoTo moves the playhead; Pause then Start resumes', () => {
@@ -508,6 +572,29 @@ test('a cue stopped in its post-wait does not start the next one; left alone, it
   // and 2 is still a cue of its own
   r.engine.start(s.id('b'));
   assert.ok(r.audio.playing.has(s.id('b')));
+});
+
+test('every way of stopping a cue in its post-wait keeps the next one from starting', () => {
+  const made = (second?: string) => build([
+    { op: 'cue.add', ref: 'a', cue: { type: 'audio', number: '1', file: 'a.wav', continue: 'auto-continue', postWait: 10, ...(second ? { secondTrigger: second } : {}) } },
+    { op: 'cue.add', ref: 'b', cue: { type: 'audio', number: '2', file: 'b.wav' } },
+    { op: 'cue.add', ref: 'f', cue: { type: 'fade', number: '8', target: '@a', db: -60, duration: 2, stopTarget: true } },
+    { op: 'cue.add', ref: 'x', cue: { type: 'reset', number: '9', target: '@a' } },
+  ]);
+  const ways: [string, string | undefined, (r: Rig, s: Built) => void][] = [
+    ['its second trigger, stop', 'stop', (r, s) => r.engine.start(s.id('a'))],
+    ['its second trigger, panic', 'panic', (r, s) => r.engine.start(s.id('a'))],
+    ['a Reset cue', undefined, (r, s) => r.engine.start(s.id('x'))],
+    ['a Fade that stops it', undefined, (r, s) => r.engine.start(s.id('f'))],
+  ];
+  for (const [why, second, stop] of ways) {
+    const s = made(second), r = rig(s.doc, { panicFade: 1 });
+    r.engine.go(); r.advance(4);
+    stop(r, s);
+    r.advance(20);
+    assert.ok(!r.audio.playing.has(s.id('a')), `${why}: 1 is stopped`);
+    assert.ok(!r.audio.playing.has(s.id('b')), `${why}: 2 does not come in by itself`);
+  }
 });
 
 test('a cue paused in its post-wait holds the wait with it', () => {

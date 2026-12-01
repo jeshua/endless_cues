@@ -810,7 +810,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         else if (msg.cue === undefined) cmd({ op: 'go', from: 'msc' });
       }
       else if (msg.command === 'load') { if (cue) { engine.setPlayhead(engine.topOf(cue.id)); rowsFor = -1; } }      // standing by: the playhead goes to it
-      else if (msg.command === 'stop') { if (cue) engine.stopCue(cue.id); else if (msg.cue === undefined) cmd({ op: 'panic' }); }
+      // (MSC's STOP halts a cue where it is and RESUME carries it on: a pause, as a desk means it. ALL_OFF is the panic)
+      else if (msg.command === 'stop') { if (cue) engine.pause(cue.id); else if (msg.cue === undefined) engine.pause(null); }
       else if (msg.command === 'resume') engine.resume(cue ? cue.id : null);
       else if (msg.command === 'all-off') cmd({ op: 'panic' });
       else if (msg.command === 'reset') cmd({ op: 'reset' });
@@ -1435,7 +1436,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   function run(c: HostCommand): HostResult | Promise<HostResult> | null {
     if (!c || typeof c.op !== 'string') return { error: 'no command' };
-    if (['go', 'start', 'fire', 'panic', 'reset'].includes(c.op)) audition.clear();   // only what V itself starts is an audition
+    if (['go', 'start', 'fire', 'panic', 'reset'].includes(c.op)) { audition.clear(); engine.endAudition(); }   // only what V itself starts is an audition
     // a command that names a cue which is not there is refused: it must never fall through to "everything"
     if ((c.number != null || c.id != null) && ['pause', 'resume', 'toggle', 'stop', 'fire', 'start', 'reset', 'load', 'release'].includes(c.op) && !idOf(c as CueNamed)) return { error: `no cue ${c.number != null ? `numbered ${c.number}` : c.id}` };
     if (state.mode === 'show' && EDITS.has(c.op)) return { error: 'Show mode: editing is locked' };
@@ -1516,7 +1517,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         return document.edit([{ op: 'cue.set', id: c.id, props: { tempo: next } }], { label: { split: 'tempo change', join: 'tempo change removed', one: 'beat one', nudge: 'grid moved', set: 'tempo' }[c.edit.do] || 'tempo' });
       }
       case 'tempo-of': return { tempo: tempos.get(c.file || '') || null, known: tempos.has(c.file || '') };
-      case 'fire': { const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: 'no such cue' }; if (routing.settingsOf(document.doc.settings.audio).audition) audition.mark(engine.byId.get(id)!); engine.fire(id); engine.changed(); break; }
+      // (V: with an audition pair, the cue's sound goes to that pair and nothing of it is seen or sent; without one, it plays as a GO would)
+      case 'fire': { const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: 'no such cue' }; if (routing.settingsOf(document.doc.settings.audio).audition) { audition.mark(engine.byId.get(id)!); engine.audition(id); } else engine.fire(id); engine.changed(); break; }
       // start, as a trigger or a remote does: the cue and the sequence that continues from it; the playhead stays
       // (a start that says where it came from, a hotkey, a cart, a remote: the same cue started the same way again within
       // the double-GO time is a bounce, ignored and said so. One that does not say is the app's own, and goes.)

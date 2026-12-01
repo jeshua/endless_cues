@@ -79,7 +79,7 @@ On a bus, such a file is folded to two channels where the bus's pan meets it (fo
 
 ### Audition to its own pair
 
-`settings.audio.auditionOut` (Settings ▸ Audio) names a pair for V. With it set, an auditioned cue's sounds go straight into that pair and nowhere else: past the bus entirely (its fader, mute and ducking do not apply, and it does not trigger the ducker), with the cue's own level and eq. Unset, V plays the cue as a GO would.
+`settings.audio.auditionOut` (Settings ▸ Audio) names a pair for V. With it set, an auditioned cue's sounds go straight into that pair and nowhere else: past the bus entirely (its fader, mute and ducking do not apply, and it does not trigger the ducker), with the cue's own level and eq. And an audition is only heard: under it, what is not sound (a picture, a lighting cue, a message to a desk or a prop, MIDI, timecode, a Mix cue, a Start, Load or GoTo) is held back, with a line in the log, and a Fade, Stop, Pause or Devamp acts only on a sound inside the audition (`engine.audition`). Unset, V plays the cue as a GO would.
 
 The host decides what is an audition (`Audition` in `core/audio/routing.ts`): V marks the cue and everything under it; a sound starting from a marked cue is sent to the pair and its mark is spent. GO, a start, a launch, Panic and Reset clear the marks first, and a mark expires two seconds after the longest pre-wait under the auditioned cue. The bias is deliberate: a sound that was meant for the house must never end up only in the headphones. A cue fired by an OSC, MIDI, clock or hotkey trigger inside that short window, while its own audition is still waiting on a pre-wait, would go to the audition pair; that is the one known gap. There is no "always audition" switch.
 

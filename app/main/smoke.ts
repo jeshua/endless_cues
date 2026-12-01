@@ -658,6 +658,17 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
       host.cmd({ op: 'playhead', id: first });
       host.midiIn([0xf0, 0x7f, 0x7f, 0x02, 0x01, 0x05, 0x37, 0x37, 0xf7], 'desk');
       check('show control LOAD puts the playhead on the cue it names', snap().engine.playhead === (host.document.doc.lists[0].cues.find((c) => c.number === '77') || {}).id, snap().engine.playhead);
+      // …GO starts it, STOP holds it where it is and RESUME carries it on (a desk's STOP is a pause, not an end)
+      const msc77 = (command: number) => host.midiIn([0xf0, 0x7f, 0x7f, 0x02, 0x01, command, 0x37, 0x37, 0xf7], 'desk');
+      const line77 = () => (snap().engine.active || []).find((a: { number?: string }) => a.number === '77') as { paused?: boolean } | undefined;
+      msc77(0x01);
+      const went = await until(() => !!line77() && !line77()!.paused, 2000);
+      msc77(0x02);
+      const halted = await until(() => !!line77() && !!line77()!.paused, 2000);
+      msc77(0x03);
+      const back = await until(() => !!line77() && !line77()!.paused, 2000);
+      check('show control STOP pauses the cue it names and RESUME carries it on', went && halted && back, [went, halted, back]);
+      host.cmd({ op: 'stop', number: '77' });
       host.cmd({ op: 'playhead', id: first });
       // the Triggers tab, and the table of every trigger in the show
       host.cmd({ op: 'edit', ops: [{ op: 'cue.set', id: '#77', props: { hotkey: 'shift+7', midiTrigger: 'note 60' } }, { op: 'cue.set', id: '#TC2', props: { hotkey: 'shift+7' } }], label: 'triggers' });

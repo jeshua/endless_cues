@@ -191,6 +191,11 @@ export interface Fade {
   run?: string;
   light?: boolean;
   sent?: number | null;
+  /** a sound's level moving (fadeAudio), `stops`: and the sound stopping at its end; `overtaken`: a later fade on the
+   *  sound has the last word, and this one runs out its time without touching the sound */
+  level?: boolean;
+  overtaken?: boolean;
+  stops?: boolean;
 }
 
 /** A music move worked out at its GO (blendPlan), carried out when it fires. */
@@ -263,6 +268,9 @@ interface Moment { d: number; xf: { xf: number; blend: string }; t: number; to?:
 /** A place a scene's music cue loops a track (holdsOf). */
 export interface Hold { id: string; start: number; end: number; number: string; name: string }
 
+// what an audition plays: sound, and the cues that only shape the time; and what it lets act on a sound of its own
+const AUDITION_PLAYS = new Set(['group', 'audio', 'mic', 'wait', 'memo', 'section']);
+const AUDITION_ON_SOUND = new Set(['fade', 'stop', 'pause', 'devamp', 'release']);
 const BEAT_LEAD = 0.08;         // s: a downbeat closer than this to the GO is too near to land on; the next one is used
 const PANIC_FADE = 1.0;         // s: Esc fades everything out over this
 const PANIC_HARD_WINDOW = 1.5;  // s: Esc again inside this stops dead
@@ -341,6 +349,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
   /** a playlist crossfading into the cue it fires */
   fadeInOnce?: number;
   startDepth?: number;
+  /** an audition (V, with a pair to hear it in): the cues under it, until a little after its longest pre-wait */
+  auditioning?: { ids: Set<string>; until: number } | null;
 
   constructor({ audio, send, mix, lights, midi, run, clock, log, panicFade, random, video, limits }: EngineOptions) {
     super();
@@ -752,7 +762,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
       f.startedAt += now - f.pausedAt; f.pausedAt = null;
       const r = this.running.get(f.target);
       // (a shaped fade goes on along what is left of its shape)
-      if (f.rate) { if (r) this.audio.rate && this.audio.rate(f.target, f.to!, Math.max(0, left)); }
+      if (f.overtaken) { /* (the sound is another fade's now) */ }
+      else if (f.rate) { if (r) this.audio.rate && this.audio.rate(f.target, f.to!, Math.max(0, left)); }
       else if (r && r.fade && r.fade.shape && left > 0) this.audio.fade(f.target, r.fade.to, left, undefined, r.fade.shape, Math.max(0, 1 - left / f.total));
       else if (r && r.fade) this.audio.fade(f.target, r.fade.to, Math.max(0, left));
       f.timer = this.clock.setTimeout(f.done, f.net || f.steps ? 0 : Math.max(0, left) * 1000);       // (a faded network value goes on ticking; a script finds its own place)
@@ -1438,7 +1449,18 @@ class CueEngine extends EventEmitter<EngineEvents> {
   fire(id: string, offset = 0, preWaited = false): 'second' | undefined {
     const cue = this.byId.get(id);
     if (!cue) return;
-    if (this.disarmed.has(id)) { this.log(`skipped (disarmed): ${cue.number || id} ${cue.name}`); return; }
+    // disarmed: its action is skipped, its time is not. Its pre-wait still counts down (so what continues from it comes
+    // when it would have, and a cue disarmed to rehearse without it leaves the rest of the sequence on time)
+    if (this.disarmed.has(id)) {
+      const wait = Math.max(0, this.preWaitOf(cue) - offset);
+      this.log(`skipped (disarmed): ${cue.number || id} ${cue.name}${wait > 0 ? `, its pre-wait of ${Math.round(wait * 100) / 100} s still counted` : ''}`);
+      if (wait > 0) {
+        this.cancelWait(id);
+        const timer = this.clock.setTimeout(() => { this.waits.delete(id); this.changed(); }, wait * 1000);
+        this.waits.set(id, { timer, startedAt: this.clock.now(), total: wait });
+      }
+      return;
+    }
     // fired again while it is still running: what its "second trigger" says, in place of starting it again
     if (!preWaited && cue.secondTrigger && cue.secondTrigger !== 'restart' && this.isLive(id)) { this.secondAction(cue); return 'second'; }
     this.played.add(id);
@@ -1622,7 +1644,35 @@ class CueEngine extends EventEmitter<EngineEvents> {
     for (const id of [...this.playlists.keys()]) if (!mine(id) && others(id)) this.endPlaylist(id);
   }
 
+  /** V: the cue is heard, in the audition pair, and nothing else happens. Its sound plays (and what fades, stops or
+   *  lets go of that sound); a picture, a lighting cue, a message to a desk or a prop, MIDI, timecode, a bus's level,
+   *  a Start, Load or GoTo, and anything aimed outside it, are held back: an audition is never seen or sent. */
+  audition(id: string) {
+    const cue = this.byId.get(id);
+    if (!cue) return;
+    const ids = new Set<string>();
+    let longest = 0;
+    const walk = (c: EngineCue, wait: number) => { const w = wait + (Number(c.preWait) || 0); longest = Math.max(longest, w); ids.add(c.id); for (const k of c.children || []) walk(k, w); };
+    walk(cue, 0);
+    this.auditioning = { ids, until: this.clock.now() + longest + 2 };
+    this.log(`AUDITION ${cue.number || id} ${cue.name}`);
+    this.fire(id);
+    this.changed();
+  }
+  endAudition() { this.auditioning = null; }
+  /** Why a cue firing now is held back by an audition, or '' when it is not. */
+  heldByAudition(cue: EngineCue): string {
+    const a = this.auditioning;
+    if (!a || !a.ids.has(cue.id)) return '';
+    if (this.clock.now() > a.until) { this.auditioning = null; return ''; }
+    if (AUDITION_PLAYS.has(cue.type)) return '';
+    if (AUDITION_ON_SOUND.has(cue.type) && cue.target && a.ids.has(cue.target)) return '';
+    return 'an audition is only heard';
+  }
+
   act(cue: EngineCue, offset = 0) {
+    const held = this.heldByAudition(cue);
+    if (held) { this.log(`  ↳ held back: ${cue.number || cue.id} ${cue.name || cue.type} (${held})`); return; }
     if (cue.type !== 'group' && Number(cue.fadeOthers) > 0) this.fadeOutOthers(cue);
     switch (cue.type) {
       case 'group': {
@@ -1749,6 +1799,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
         if ((this.byId.get(cue.target) || {}).type === 'light') { this.lightFade(cue, 'fade', this.byId.get(cue.target)!, Number(cue.duration) || 0); break; }
         if (!this.running.has(cue.target)) break;      // nothing to fade: QLab does nothing too
         this.moved.set(cue.id, new Set([cue.target!]));
+        // faded out to stop, not finished: what was to follow it does not (as a Stop cue; unless this Fade is part of it)
+        if (cue.stopTarget && this.topOf(cue.target!) !== top) { this.following.delete(this.topOf(cue.target!)); this.dropPostWaits(cue.target!); }
         // A duck's fades are `relative`: dB from the sound's own level (its cue's gainDb, the
         // operator's trim included), so a track trimmed to -8 dips from -8 and comes back to -8, not
         // to the level the cue list was built with (an absolute return would undo the trim at every duck).
@@ -2209,6 +2261,13 @@ class CueEngine extends EventEmitter<EngineEvents> {
   fadeAudio(id: string, db: number, secs: number, stopWhenDone: boolean, fadeId: string, shape?: Shape | null) {
     const r = this.running.get(id);
     if (!r) return;
+    // the last word wins: a fade still moving this sound's level is overtaken (it runs out its time, and neither sets the
+    // level nor stops the sound when it ends). Except a sound on its way out by the engine's doing (a panic, a Fade
+    // All, its own fade out, a playlist moving on, a bus's soft stop): that goes out, and only another stop moves it.
+    const older = [...this.fades].filter(([k, f]) => k !== fadeId && f.level && !f.overtaken && f.target === id);
+    const leaving = (k: string, f: Fade) => f.stops && (this.byId.get(k.split(':')[0]) || {}).type !== 'fade';
+    if (!stopWhenDone && older.some(([k, f]) => leaving(k, f))) { this.log(`  ↳ ${id} is on its way out: a fade to ${Math.round(db)} dB is not done`); return; }
+    for (const [, f] of older) f.overtaken = true;
     db = this.lim(db);
     // (a shape on a fader is made into points for this fade's two levels, from where the sound is now)
     if (shape === 'fader' || shape === 'fader-linear') shape = faderPoints(shape, r.fade ? r.fade.to : r.db, db) as Shape | undefined;
@@ -2219,16 +2278,18 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (shape && secs > 0) this.audio.fade(id, db, secs, undefined, shape, 0); else this.audio.fade(id, db, secs);
     // a picture on its way out goes with its sound (a Fade and stop, a panic, "fade and stop others", its own fade out)
     if (r.pic && secs > 0 && (stopWhenDone || String(fadeId).startsWith('tail:'))) this.movePicture(id, { opacity: 0 }, secs);
-    const done = () => {
-      this.fades.delete(fadeId);
+    const f: Fade = { timer: null, startedAt, total: secs, target: id, level: true, stops: stopWhenDone, done: () => {} };
+    f.done = () => {
+      if (this.fades.get(fadeId) === f) this.fades.delete(fadeId);
+      if (f.overtaken) { this.changed(); return; }
       const cur = this.running.get(id);
       if (cur) { cur.db = db; cur.fade = null; }
       if (stopWhenDone) this.stopAudio(id);
       this.changed();
     };
-    if (secs <= 0) { done(); return; }
-    const timer = this.clock.setTimeout(done, secs * 1000);
-    this.fades.set(fadeId, { timer, startedAt, total: secs, target: id, done });
+    if (secs <= 0) { f.done(); return; }
+    f.timer = this.clock.setTimeout(f.done, secs * 1000);
+    this.fades.set(fadeId, f);
   }
 
   /** The app's own lights move for `total` s on behalf of `cue` (a Light cue, or a Fade aimed at one): the host is told
@@ -2287,6 +2348,11 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (w) { this.clock.clearTimeout(w.timer); this.waits.delete(id); }
   }
 
+  /** `id` was stopped, so what its post-wait was counting down to (the next cue, by auto-continue) does not start. */
+  dropPostWaits(id: string) {
+    for (const [k, w] of [...this.waits]) if (w.post && w.from === id) { this.cancelWait(k); this.log(`  ↳ ${k} will not follow: ${id} was stopped in its post-wait`); }
+  }
+
   /** Stop a cue and everything under it: waits cancelled, audio stopped. */
   stopTree(id: string, soft = false) {
     const cue = this.byId.get(id);
@@ -2294,8 +2360,8 @@ class CueEngine extends EventEmitter<EngineEvents> {
     if (!cue) { this.stopAudio(id); return; }
     this.endPlaylist(id);
     this.cancelWait(id);
-    // (stopped on purpose: the cue it would have started when its post-wait ran out does not start)
-    if (soft) for (const [k, w] of [...this.waits]) if (w.post && w.from === id) { this.cancelWait(k); this.log(`  ↳ ${k} will not follow: ${id} was stopped in its post-wait`); }
+    // (stopped: the cue it would have started when its post-wait ran out does not start)
+    this.dropPostWaits(id);
     for (const k of [id, `hold:${id}`]) if (this.fades.has(k)) { this.clock.clearTimeout(this.fades.get(k)!.timer); this.fades.delete(k); }
     // (`soft`: a Stop cue or the operator's stop; a sound on a bus that fades its stops goes out over that time: sound-kinds.ts)
     if (cue.type === 'audio' || cue.type === 'mic' || cue.type === 'picture') { if (!(soft && this.softStop(id))) this.stopAudio(id); }
