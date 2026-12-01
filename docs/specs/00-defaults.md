@@ -67,6 +67,8 @@ mode; keeping a marker and finding or correcting a tempo are edits and wait for 
 | The safety limiter (a ceiling at −0.3 dBFS on each output pair) | **On** (`settings.audio.limiter`) | Settings ▸ Audio; show | It does nothing to sound that would not clip; left for the owner to decide. |
 | Level limits (−60 … +12 dB) | On | Settings ▸ Audio; show | A range. |
 | The monitor feed | Off | Settings ▸ Audio; show | |
+| The mic rig (microphones open all show, each with a voice) | **Off**, with no strips (`settings.mics.on`) | The Mics drawer (View ▸ Mics): **Use a mic rig**; show | Off, it opens no input. On, every strip is open from the moment the show is: its mic is heard until it is muted. Panic and Fade All never mute a mic ([19](19-mics.md)). |
+| A mic's clean-up (low cut, expander, de-esser, compressor) and ceiling | On, for a strip once it is made | The strip, in the Mics drawer | What a theatre head mic needs before any voice; each part has its own switch. |
 | Reverb and delay sends | Off (no send on any bus) | The bus | |
 | Upcoming sounds read into memory ahead of their GO | On | None | This is what makes a GO immediate. |
 | A waveform's peaks | Read when a view asks to draw that sound | None | |

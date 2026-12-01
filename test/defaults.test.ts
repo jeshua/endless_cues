@@ -18,6 +18,7 @@ function clever(doc: ShowDoc) {
   const s = doc.settings, on: string[] = [];
   if (s.audio.ducking && s.audio.ducking.on) on.push('ducking');
   if (s.audio.monitor.on) on.push('the monitor feed');
+  if (s.mics && (s.mics.on || s.mics.strips.length)) on.push('the mic rig');
   if (s.light.on) on.push('lighting output');
   if (s.timecode.source !== 'off') on.push('timecode chase');
   if (s.network.listen) on.push('the OSC input held open');

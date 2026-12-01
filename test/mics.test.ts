@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as chain from '../core/audio/chain';
 import * as mics from '../core/audio/mics';
+import * as show from '../core/show/show';
+import { applyOps } from '../core/show/ops';
 
 const SR = 48000;
 const db = (x: number) => 20 * Math.log10(x + 1e-12);
@@ -129,4 +131,18 @@ test('Check the show: a mic on a bus or a voice that is not there, two mics on o
   const p = mics.problems({ on: true, input: '', strips: [a, b], voices: {} }, [{ id: 'vocals' }]);
   assert.deepEqual(p.map((x) => x.level), ['error', 'warning', 'warning']);
   assert.deepEqual(mics.problems({ on: false, input: '', strips: [a, b], voices: {} }, []), [], 'a rig that is off says nothing');
+});
+
+test('the rig is edited with show.set: a strip by its id, the list whole; a broken rig is refused', () => {
+  let doc = show.newShow('rig');
+  const a = mics.newStrip(doc.settings.mics, doc.settings.audio.buses);
+  doc = applyOps(doc, [{ op: 'show.set', path: 'settings.mics.on', value: true }, { op: 'show.set', path: 'settings.mics.strips', value: [a] }]).doc;
+  doc = applyOps(doc, [{ op: 'show.set', path: 'settings.mics.strips.mic1.voice', value: 'robot' }, { op: 'show.set', path: 'settings.mics.strips.mic1.cleanup.comp.ratio', value: 4 }]).doc;
+  assert.deepEqual([doc.settings.mics.on, doc.settings.mics.strips[0].voice, doc.settings.mics.strips[0].cleanup.comp.ratio], [true, 'robot', 4]);
+  assert.throws(() => applyOps(doc, [{ op: 'show.set', path: 'settings.mics.strips.mic7.level', value: 0 }]), /no mic with the id “mic7”/);
+  assert.throws(() => applyOps(doc, [{ op: 'show.set', path: 'settings.mics.strips', value: { a } }]), /is a list of strips/);
+  assert.throws(() => applyOps(doc, [{ op: 'show.set', path: 'settings.mics.strips', value: [a, a] }]), /two strips had the id mic1/);
+  // through a save and a load, as it was
+  const back = show.normalise(JSON.parse(show.stringify(doc))).doc;
+  assert.deepEqual(back.settings.mics, doc.settings.mics);
 });

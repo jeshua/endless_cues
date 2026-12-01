@@ -45,6 +45,7 @@ import * as show from './show';
 import * as cart from './cart';
 import { KIND_ORDER } from '../audio/kinds';
 import * as rigDevices from '../rig/devices';
+import * as micsModel from '../audio/mics';
 import * as sections from './sections';
 import type { ShowDoc, Cue, CueFields, Device } from './types';
 
@@ -109,7 +110,7 @@ const DEVICE_OPS = 'device.add, device.set and device.remove';
 /** A show.set path with a bus or a patch named by its id, as the index the operation wants. */
 function settingPath(pathText: string, doc: ShowDoc, fail: (msg: string) => never) {
   const keys = String(pathText || '').split('.');
-  for (const [list, noun, at] of [[doc.settings.audio.buses, 'bus', 'settings.audio.buses'], [doc.settings.network.patches, 'patch', 'settings.network.patches']] as [{ id?: string }[], string, string][]) {
+  for (const [list, noun, at] of [[doc.settings.audio.buses, 'bus', 'settings.audio.buses'], [doc.settings.network.patches, 'patch', 'settings.network.patches'], [(doc.settings.mics || { strips: [] }).strips, 'mic', 'settings.mics.strips']] as [{ id?: string }[], string, string][]) {
     const depth = at.split('.').length;
     if (keys.slice(0, depth).join('.') !== at || keys.length === depth) continue;
     const k = keys[depth];
@@ -162,6 +163,7 @@ function shaped(o: any, doc: ShowDoc, fail: (msg: string) => never): Op {
       if (String(o.path || '').startsWith('settings.rig.devices')) fail(`devices are added and changed with ${DEVICE_OPS}, not show.set`);
       if (o.path === 'settings.rig.checks' && !Array.isArray(o.value)) fail('settings.rig.checks is set whole: a list of { "id": …, "text": … }');
       if (o.path === 'settings.rig.script' && typeof o.value !== 'string') fail('settings.rig.script is text: the name of a text file in the show folder ("" for none)');
+      if (o.path === 'settings.mics.strips' && !Array.isArray(o.value)) fail('settings.mics.strips is a list of strips; to change one, name it in the path (settings.mics.strips.<id>.<setting>)');
       if ((o.path === 'settings.audio.buses' || o.path === 'settings.network.patches') && !Array.isArray(o.value)) fail(`${o.path} is a list ([ { "id": …, "name": …, … } ]); to change one of them, name it in the path (${o.path}.<id>.<setting>)`);
       if (o.path === 'settings.audio.buses' && !o.value.length) fail('a show keeps at least one bus');
       return { ...o, path: settingPath(o.path, doc, fail) };
@@ -457,6 +459,12 @@ function applyOps(input: ShowDoc, ops: readonly Op[]): Applied {
       }
       default: fail('unknown operation');
     }
+  }
+  // the mic rig as the batch left it (normalise below would quietly drop a strip it cannot keep: an edit is refused instead)
+  {
+    const hadMics = new Set(micsModel.trouble(input.settings && input.settings.mics));
+    const badMics = micsModel.trouble(doc.settings.mics).find((t) => !hadMics.has(t));
+    if (badMics) throw new OpError(badMics, -1);
   }
   // the result must still be a show this app can open
   let clean: ShowDoc;

@@ -15,6 +15,7 @@ import { mediaKind, movesOf, FADEABLE } from '../video/stage';
 import * as midi from '../net/midi';
 import * as lightPatch from '../light/patch';
 import * as lightCommands from '../light/commands';
+import * as mics from '../audio/mics';
 import * as netRaw from '../net/raw';
 import * as networkCue from '../net/network-cue';
 import * as timecode from '../timecode/timecode';
@@ -84,6 +85,8 @@ function defaultSettings(): Settings {
     },
     // the app's own lighting: where DMX goes, the patch, groups, the show's fixtures (core/light/patch.ts)
     light: lightPatch.defaults(),
+    // the mic rig: microphones open all show, each with a voice (core/audio/mics.ts). Off until a person turns it on
+    mics: mics.defaults(),
     // the rig: the equipment this show talks to (core/rig/devices.ts), the operator's own checklist, and the script
     rig: {
       devices: [],               // [{ id, name, kind, via, host, port, commands: [...], alive: {...}, … }]: changed only by device.add / device.set / device.remove
@@ -210,6 +213,12 @@ function normalise(input: any): { doc: ShowDoc; warnings: string[] } {
       if (code && !codes.some((p: any) => p && String(p.code ?? '').trim() === code)) osc.passcodes = [...codes, { code, view: true, edit: true, control: true }];
       delete osc.passcode;
     }
+  }
+  // the mic rig: each strip as this version keeps it (bad numbers clamped; what cannot be understood said and left out)
+  {
+    const m = mics.cleanMics(doc.settings.mics, doc.settings.audio.buses);
+    doc.settings.mics = m.mics;
+    warnings.push(...m.warnings);
   }
   // the rig: each device as this version wants it (what it does not know is kept; what cannot be understood is said and left out)
   {
@@ -389,6 +398,8 @@ function problems(doc: ShowDoc): Problem[] {
   });
   // a cart with more cues than buttons: the ones left over cannot be pressed
   for (const l of doc.lists) if (l.cart) for (const id of cart.layout(l).extra) out.push({ id, level: 'warning', why: `no button free in the cart “${l.name}”: make it bigger in Settings ▸ Show` });
+  // the mic rig: a mic on a bus or with a voice that is not there, two mics on one channel (id "mics:<strip>")
+  out.push(...mics.problems(doc.settings.mics, doc.settings.audio.buses));
   return out;
 }
 

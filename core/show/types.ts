@@ -13,6 +13,7 @@ import type { cleanShape, cleanEnvelope } from '../audio/curves';
 import type { cleanAutomation } from '../audio/lanes';
 import type { cleanCart } from './cart';
 import type { defaults as lightDefaults } from '../light/patch';
+import type { MicsSettings } from '../audio/mics';
 
 export type { CueFields, CueType };
 
@@ -168,6 +169,8 @@ export interface Settings {
   backup: { minutes: number; keep: number };
   midi: { output: string; mscIn: boolean; deviceId: number; commands: ShowCommands };
   light: ReturnType<typeof lightDefaults>;
+  /** the mic rig (core/audio/mics.ts): off, and no strips, until a person turns it on */
+  mics: MicsSettings;
   rig: { devices: Device[]; checks: RigCheck[]; script: string };
   timecode: { source: 'off' | 'mtc' | 'ltc'; rate: '24' | '25' | '29.97df' | '30'; input: string; channel: number; catchUp: boolean; follow: boolean };
   /** the stage: its size, and four corners (each [x, y], 0–1) or none */
