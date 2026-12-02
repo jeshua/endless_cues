@@ -123,8 +123,32 @@ opens, it opens once more when that is done.
 
 A test run opens no device: each strip is fed a quiet tone of its own instead, so its meters move.
 
-The rig plays on the **Web Audio** engine. The native engine ([18](18-native-audio.md)) has no microphones yet: with
-it chosen, the rig is not heard, and the host says so once a sitting.
+## Where it runs
+
+The rig plays on whichever engine makes the show's sound (Settings ▸ Audio ▸ Audio engine), from the same `mics`
+command:
+
+- **Web Audio** (the default): the audio window, as above. Its latency is Chromium's input path, its output path and
+  the device's buffers; unmeasured, and expected to be more than a live voice should have.
+- **The native engine** (`ec-audio`, [18](18-native-audio.md)): each strip runs in the device's own callback, as a
+  dedicated vocal rack does. `native/audio/src/input.rs` opens the input with cpal: **every channel the device gives**
+  (no limit of two), at the output's rate (a device that cannot run at it is refused, with the reason: the engine
+  does not convert an input's rate). The callback only copies each buffer into a ring; the audio thread
+  (`native/audio/src/rig.rs`) reads a block of it per output block and runs the strips there: the front and the
+  ceiling are core/audio/chain.ts's kernels ported to Rust (`micdsp.rs`) and held to the TypeScript's own output sample
+  for sample (`native/audio/tests/mic_parity.rs`, from `build/mic-fixtures.ts`); a voice is sound design's chain built
+  in Rust (`fx.rs`: the same tools, but the **reverb is a feedback-delay network, not the window's convolution**, and
+  the drive is not oversampled). The ring is held at about one input buffer (`--buffer`, 256 frames unless said, plus
+  64): an input and an output on one interface share a clock, so it never drifts; two devices' clocks are kept
+  together by dropping or repeating **one frame** in a block when the ring strays 48 frames from its target (counted).
+  An input that goes is opened again only when that same device (by its id) is back; a new output rate reopens it at
+  that rate. Nothing allocates, locks or waits on the audio thread (`native/audio/tests/noalloc.rs` holds the rig to
+  that). **Record and Replay are not in the native engine yet**: they are refused there, with the reason.
+
+  What to expect: from a mic to the speakers, the input's buffer, the ring's target, the output's buffer and the
+  interface's converters. At 256 frames and 48 kHz that is about 5.3 + 6.7 + 5.3 ms plus the device's own (a few ms on
+  a USB interface): roughly 15–20 ms; at `--buffer 128`, roughly 9–12 ms. A voice with the pitch shifter adds its ~30
+  ms. **These are arithmetic: measure it** (below).
 
 ## What is measured, and what is not
 
@@ -136,9 +160,25 @@ it chosen, the rig is not heard, and the host says so once a sitting.
   voice changed by a Mics cue, left open by Panic, muted and back by Mute all, put back by Reset.
 - **Nobody has listened to it.** No real microphone has been through it; the built-in voices are level-matched by
   arithmetic, not by ear; the clean-up's defaults are a head mic's, not tuned in a room.
-- **Its latency is not measured.** It is Chromium's input and output path plus the device's buffers; for speech in a
-  room it must be checked (a click into an input, its round trip measured: `ec-audio listen`, or BlackHole with the
-  app's own Record).
+- **Its latency is not measured.** On Web Audio it is Chromium's input and output path plus the device's buffers. On
+  the native engine it is measurable: `ec-audio measure --mic-loopback <input> [--channel N] [--buffer FRAMES]` opens
+  that input as the rig does (no strip: nothing goes back out) and times each click from the mixer frame it was played
+  at to the mixer frame the rig read it back, which is a voice's delay from the mic to the speakers through the rig
+  (it prints `mic_in_to_out_ms`). It has not been run on a device: this machine's test sessions may not open an input.
+  On the MOTU M6, with its digital Loopback input (outputs 1–2 heard on its own inputs; which input channels carry it
+  is the M6's own setting) or a cable from output 1 to input 1, from `native/`:
+
+  ```bash
+  cargo build --release
+  target/release/ec-audio measure --device "M6" --mic-loopback "M6" --channel 1 --clicks 100 --buffer 128
+  target/release/ec-audio measure --device "M6" --mic-loopback "M6" --channel 1 --clicks 100 --buffer 256
+  ```
+
+  (with BlackHole 2ch as both: `--device "BlackHole 2ch" --mic-loopback "BlackHole 2ch"`, a check of the program's
+  own part with no converters). macOS asks once for the terminal's microphone access; without it the input is silence
+  and no click is found.
+- **The native rig in the app** is checked by the smoke run on its stand-in tones (`app/main/smoke-native.ts`): its
+  input said, each strip heard on its bus by its meters, a hand mute, a Mics cue's voice, the show put back.
 
 ## Record and replay
 
@@ -155,5 +195,7 @@ with strips the rig no longer has plays into the ones it still has.
 
 ## Next
 
-- The rig in the native engine, for a latency that is known.
+- Its latency measured on a real interface (above), and a voice listened to on the native engine against Web Audio's
+  (the reverb is not the same).
+- Record and Replay on the native engine.
 - Solo, and a strip's own outputs (a matrix, as a Mic cue has).

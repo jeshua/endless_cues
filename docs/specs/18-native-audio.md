@@ -30,6 +30,16 @@ starts it "soon"; the native engine starts a preloaded sound on the next audio b
   goes back to Web Audio for this sitting and says so in a notice and the show log.
 - It never opens a network port, never reads a show, never writes a file except the recording it is asked to make.
 
+## The mic rig
+
+The engine runs the mic rig ([19](19-mics.md), "Where it runs") from the audio window's own `mics` command: its input
+opened with cpal (every channel; at the output's rate), each strip in the mixer before its bus's fader (the front, the
+voice, mute, level, pan, the ceiling: `rig.rs`, `micdsp.rs`, `fx.rs`), its meters in the `level` event's `mics` (in, out,
+the most taken off), the input said in `mics-input` events as the window says it. `mics-rec` and `mics-replay` are not
+here yet (refused with the reason). `ec-audio measure --mic-loopback` times a voice's way from the mic to the speakers.
+A voice's chain is the same tools as sound design's, built in Rust, which is the start of sound design on this engine;
+a cue's own `design` is still not carried out here (said, as before).
+
 ## The protocol
 
 Newline-delimited JSON on the program's standard input and output, one object a line; anything it prints on standard
@@ -60,7 +70,8 @@ error is a log line (`[native]`).
 Not done yet (each says so by `operror`, and the sound plays without it): sound design (`design`,
 `sweep`, `ir`, a `play`'s `own.chain`/`own.eq`), outputs of its own for a sound of more than two channels (`own.outputs` with more than two rows; one or two rows are done: each channel into the outputs its row names, by its bus's fader and not into its bus's pair, an output the device has not got getting nothing), the ducker (`ducker`,
 `duck`), sends (`fx`), the monitor feed, lines over a sound other than Volume and Pan
-(`automation`), microphones, recording, LTC in and out, keep-pitch rate. While the native engine is chosen, the audio
+(`automation`), a Mic cue (`play` with `mic`: the mic rig is here, below), recording, the mic rig's Record and Replay, LTC
+in and out, keep-pitch rate. While the native engine is chosen, the audio
 window still runs for what is not sound: MIDI (Web MIDI), and reading a file's peaks and samples for the waveform and
 the tempo (`peaks`, `pcm`).
 
