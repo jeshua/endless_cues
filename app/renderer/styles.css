@@ -532,6 +532,7 @@ input.bad { border-color: var(--danger); }
 .mic-span { display: inline-flex; align-items: center; gap: 4px; }
 .mic-design .mic-span input[type=text] { width: 52px; }
 .mic-changes { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.mic-changes > .mic-change { align-self: stretch; }   /* (a change is one line where there is room: its × with it) */
 .lx-param { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: center; min-height: 24px; }
 .lx-param .nm { color: var(--text-1); }
 .lx-param input[type=color] { width: 44px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-s); background: transparent; }
