@@ -24,6 +24,7 @@ pub mod limiter;
 #[cfg(target_os = "macos")]
 pub mod mac;
 pub mod measure;
+pub mod micdsp;
 pub mod mixer;
 pub mod params;
 pub mod pcm;

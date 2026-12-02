@@ -1,0 +1,71 @@
+[
+ {
+  "name": "front-default-48k",
+  "sr": 48000,
+  "kind": "front",
+  "set": {}
+ },
+ {
+  "name": "front-default-44k",
+  "sr": 44100,
+  "kind": "front",
+  "set": {}
+ },
+ {
+  "name": "front-hot-48k",
+  "sr": 48000,
+  "kind": "front",
+  "set": {
+   "trim": 12,
+   "lowCut": 150,
+   "cpThreshold": -28,
+   "cpRatio": 4,
+   "cpMakeup": 3,
+   "dsThreshold": -40
+  }
+ },
+ {
+  "name": "front-off-48k",
+  "sr": 48000,
+  "kind": "front",
+  "set": {
+   "lowCut": 0,
+   "expander": false,
+   "deesser": false,
+   "comp": false,
+   "trim": -6
+  }
+ },
+ {
+  "name": "front-retune-48k",
+  "sr": 48000,
+  "kind": "front",
+  "set": {},
+  "at": 6912,
+  "then": {
+   "lowCut": 160,
+   "dsHz": 7000,
+   "cpRelease": 250
+  }
+ },
+ {
+  "name": "front-cutin-48k",
+  "sr": 48000,
+  "kind": "front",
+  "set": {
+   "lowCut": 0
+  },
+  "at": 8960,
+  "then": {
+   "lowCut": 120
+  }
+ },
+ {
+  "name": "ceiling-48k",
+  "sr": 48000,
+  "kind": "ceiling",
+  "set": {
+   "db": -6
+  }
+ }
+]
