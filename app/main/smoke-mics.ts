@@ -67,9 +67,11 @@ async function micChecks({ host, check, until, sleep, page, shot, win }: Pick<Sm
 
   // the ceiling is last: a performer pushed +24 dB and the level at +12 still reaches the bus under −3 dBFS
   // (the level as the rig has it now: a Mics cue above left mic1 at −6 dB, over the show's)
-  edit([{ op: 'show.set', path: 'settings.mics.strips.mic1.trim', value: 24 }, { op: 'show.set', path: 'settings.mics.strips.mic1.cleanup.on', value: false }], 'loud');
-  host.cmd({ op: 'mics-set', strip: 'mic1', level: 12 });
-  check('the ceiling holds what reaches the bus, after the level: −3 dBFS with +36 dB of gain before it, and says how much it took off', await until(() => meter('mic1').in > -1 && meter('mic1').gr < -6, 3000) && meter('mic1').out <= -2, meter('mic1'));
+  // (the mic dry: a voice left on it by the steps above, a telephone's band, takes the stand-in's 220 Hz tone 20 dB
+  // down, and then nothing reaches the ceiling. MEASURED: that was this check failing in some runs and not others)
+  edit([{ op: 'show.set', path: 'settings.mics.strips.mic1.trim', value: 24 }, { op: 'show.set', path: 'settings.mics.strips.mic1.cleanup.on', value: false }, { op: 'show.set', path: 'settings.mics.strips.mic1.mix', value: 0 }], 'loud');
+  host.cmd({ op: 'mics-set', strip: 'mic1', level: 12, mix: 0 });
+  check('the ceiling holds what reaches the bus, after the level: −3 dBFS with +36 dB of gain before it, and says how much it took off', await until(() => meter('mic1').in > -1 && meter('mic1').gr < -6, 3000) && meter('mic1').out <= -2, { meter: meter('mic1'), live: snap().mics.live.mic1, strip: (({ level, mix, voice, trim, ceiling }) => ({ level, mix, voice, trim, ceiling }))(host.document.doc.settings.mics.strips.find((x) => x.id === 'mic1')!) });
   host.cmd({ op: 'undo' });
 
   // Reset: voices and levels back as the show has them; every mute kept (a cue's, and Mute all)
