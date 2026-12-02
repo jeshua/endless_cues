@@ -499,6 +499,20 @@ input.bad { border-color: var(--danger); }
 .mic-banner { border: 1px solid var(--standby); border-radius: var(--radius-s); padding: 8px 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--text-0); }
 .mic-banner b { color: var(--standby); }
 .mic-banner .btn { margin-left: auto; }
+.mic-banner .btn + .btn { margin-left: 0; }
+/* the voice designer: rows of controls that wrap, then the inspector's rack */
+.mic-design { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-1); }
+.mic-design .lx-section { margin: 0; }
+.mic-design .mic-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mic-design .mic-row > label { width: 64px; flex: none; }
+.mic-design .mic-row input[type=range] { flex: 1 1 90px; min-width: 70px; max-width: 200px; width: auto; }
+.mic-design .mic-row > select { flex: 1 1 120px; min-width: 90px; max-width: 220px; }
+.mic-design-head .lx-section { margin: 0; }
+.mic-design .mic-row input[type=text] { width: 120px; }
+.mic-design [data-design-diff] { white-space: nowrap; }
+.mic-design .rack { overflow-x: auto; }
+.mic-span { display: inline-flex; align-items: center; gap: 4px; }
+.mic-design .mic-span input[type=text] { width: 52px; }
 .mic-changes { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .mic-change { display: grid; grid-template-columns: 1.2fr 1.4fr 1fr 64px auto; gap: 4px; width: 100%; }
 .lx-param { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: center; min-height: 24px; }

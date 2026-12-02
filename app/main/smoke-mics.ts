@@ -56,6 +56,7 @@ async function micChecks({ host, check, until, sleep, page, shot, win }: Pick<Sm
   const drawn = await until(() => page<boolean>(`document.querySelectorAll('[data-mics] [data-mic]').length === 2 && !!document.querySelector('[data-mic="mic1"] .mic-meter.live')`), 4000);
   await shot('9-mics');
   check('View ▸ Mics: a card for each mic, its meters moving', drawn, await page(`(() => { const d = document.querySelector('[data-mics]'); return d ? d.textContent.slice(0, 300) : 'no drawer'; })()`));
+  await designChecks({ host, check, until, sleep, page, shot }, 'mic2', 'Web Audio');
 
   // a mic a cue has muted, unmuted in the drawer in Edit mode: the show says it is on, and what the cue did is let go of
   host.cmd({ op: 'mics-set', strip: 'mic1', mute: true });
@@ -128,6 +129,7 @@ async function micTakeChecks({ host, check, until, sleep, page, win }: Pick<Smok
       const banner = await until(() => page<boolean>(`!!document.querySelector('[data-mics-replay]')`), 2000);
       check('Replay: the take plays into the mics in place of their inputs (the stand-ins silent), with a banner saying so', playing && stands.every((g) => g < 0.01) && banner, [snap().mics.replay, stands, meter('mic1')]);
       check('…and when it ends the mics have their inputs back', await until(() => !snap().mics.replay, 4000) && await until(async () => (await av<number[]>(`[...rig.strips.values()].map((st) => st.stand ? st.stand.gain.gain.value : -1)`)).every((g) => g > 0.05), 2000));
+      await designTakeChecks({ host, check, until, page }, started.dir!);
       fs.rmSync(path.dirname(started.dir!), { recursive: true, force: true });
     }
   }
@@ -139,4 +141,58 @@ async function micTakeChecks({ host, check, until, sleep, page, win }: Pick<Smok
   await sleep(200);
 }
 
-export { micChecks, micTakeChecks };
+/**
+ * The voice designer (docs/specs/19-mics.md "Designing a voice"), on whichever engine plays (`on`: said in each check),
+ * with the Mics drawer open and the rig on with `strip` heard: opened on a built-in voice, a knob turned and heard to
+ * reach the strip (its voice's output against the dry mic), its level matched, saved as a new voice through the
+ * drawer, which every mic's list then has and a Mics cue can give. Nothing is listened to. What it saves the caller
+ * undoes with the rest.
+ */
+async function designChecks({ host, check, until, sleep, page, shot }: Pick<Smoke, 'host' | 'check' | 'until' | 'sleep' | 'page' | 'shot'>, strip: string, on: string) {
+  type D = { strip: string; base: string; builtIn: boolean; dirty: boolean; gain: number; diff: number | null; chain: Record<string, unknown> | null };
+  const snap = () => host.snapshot() as Snap & { mics: Now & { design: D | null } };
+  const d = () => snap().mics.design;
+  const m = () => (snap().mics.meters as Record<string, { dry?: number; wet?: number }>)[strip] || {};
+  const doc = host.document.doc;
+  host.cmd({ op: 'mics-design', strip, voice: 'giant' });
+  check(`${on}: the voice designer opens on a mic with a built-in voice, read-only, and the drawer shows it`, !!d() && d()!.base === 'giant' && d()!.builtIn && !d()!.dirty
+    && await until(() => page<boolean>(`!!document.querySelector('[data-mic-design] [data-device="pitch"]') && !!document.querySelector('[data-mic-design] [data-device="reverb"]')`), 3000), d());
+  await shot(`9-mics-design-${on.toLowerCase().replace(/ /g, '-')}`);
+  // a knob turned: a low pass far down on the voice: what comes out of it falls well under the dry mic
+  const open = await until(() => typeof m().wet === 'number' && typeof m().dry === 'number', 3000);
+  host.cmd({ op: 'mics-design-set', chain: { ...d()!.chain, lowpass: { hz: 60, slope: 24 } } });
+  check(`${on}: a knob turned in the designer reaches the mic at once (its voice now well under the dry mic), and is not saved`, open && await until(() => (m().wet ?? 0) < (m().dry ?? 0) - 12, 3000) && d()!.dirty
+    && JSON.stringify(host.document.doc.settings.mics.voices || {}) === '{}', [m(), d()]);
+  host.cmd({ op: 'mics-design-set', chain: { ...d()!.chain, lowpass: { hz: 3000, slope: 12 } } });
+  await sleep(1500);
+  const r = host.cmd({ op: 'mics-design-match' }) as { gain?: number; error?: string };
+  await sleep(1500);
+  check(`${on}: Match level sets the voice’s gain, and then it reads level with the dry mic`, typeof r.gain === 'number' && await until(() => d()!.diff !== null && Math.abs(d()!.diff!) < 1.5, 3000), [r, d()]);
+  // saved through the drawer, as a person would: a name, Save as new
+  await page(`(() => { const i = document.querySelector('[data-design-name]'); i.value = 'Smoke voice'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sleep(100);
+  await page(`document.querySelector('[data-design-save-new]').click()`);
+  const saved = await until(() => !!(host.document.doc.settings.mics.voices || {})['smoke-voice'] && d()!.base === 'smoke-voice' && !d()!.dirty, 3000);
+  const v = (host.document.doc.settings.mics.voices || {})['smoke-voice'];
+  check(`${on}: Save as new keeps it in the show, with its tools and its matched gain, as one edit`, saved && !!v && !!v.chain && (v.chain as Record<string, unknown>).lowpass !== undefined && v.gain === r.gain, v);
+  check(`${on}: …and every mic's voice list has it`, await until(() => page<boolean>(`[...document.querySelectorAll('[data-mic] [data-mic-voice]')].every((s) => !!s.querySelector('option[value="smoke-voice"]'))`), 2000));
+  host.cmd({ op: 'mics-design', close: true });
+  check(`${on}: Done: the mic is back to its own voice`, await until(() => !d(), 2000), d());
+  host.cmd({ op: 'edit', ops: [{ op: 'cue.add', cue: { type: 'mics', number: `DV-${on}`, mics: [{ strip, voice: 'smoke-voice' }] }, list: doc.lists[0].id }], label: 'mics cue (designed voice)' });
+  host.cmd({ op: 'fire', number: `DV-${on}` });
+  check(`${on}: a Mics cue gives a mic the new voice`, await until(() => !!snap().mics.live[strip] && snap().mics.live[strip].voice === 'smoke-voice', 2000) && await until(() => typeof m().wet === 'number', 2000), [snap().mics.live, m()]);
+}
+
+/** The designer's source: a stretch of a take, round and round, on one mic, the others off, then the mics back. */
+async function designTakeChecks({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 'until' | 'page'>, take: string) {
+  const snap = () => host.snapshot() as Snap & { mics: Now & { design: { source: string } | null; replay: unknown } };
+  host.cmd({ op: 'mics-design', strip: 'mic1' });
+  const r = host.cmd({ op: 'mics-design-source', source: 'take', take, start: 0.2, end: 0.8 }) as { error?: string };
+  check('the designer’s source: a stretch of a take, looped, into its mic, with a banner that the mics are off', !r.error && await until(() => !!snap().mics.replay && (snap().mics.meters.mic1 || { in: -120 }).in > -40, 3000)
+    && await until(() => page<boolean>(`!!document.querySelector('[data-design-banner]')`), 2000), [r, snap().mics.replay]);
+  host.cmd({ op: 'mics-design-source', source: 'live' });
+  check('…and back to the mics live', await until(() => !snap().mics.replay && (snap().mics.design || { source: '' }).source === 'live', 3000));
+  host.cmd({ op: 'mics-design', close: true });
+}
+
+export { micChecks, micTakeChecks, designChecks, designTakeChecks };

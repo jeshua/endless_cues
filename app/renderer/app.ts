@@ -960,9 +960,9 @@ function App() {
       <${Sidebar} s=${s} byId=${byId} openSettings=${setSettings} openMonitor=${() => setDrawer('monitor')} pending=${pending} resident=${resident} network=${sideNet} />`}
       ${drawer === 'assistant' && html`<${AssistantDrawer} s=${s} info=${info} close=${() => setDrawer(null)} openSettings=${setSettings} say=${say} refreshInfo=${() => ec.init().then((i) => setInfo(i))} />`}
       ${drawer === 'lights' && html`<${LightsDrawer} s=${s} sel=${sel} byId=${byId} close=${() => setDrawer(null)} openSettings=${setSettings} say=${say} />`}
-      ${drawer === 'mics' && html`<${MicsDrawer} s=${s} sel=${sel} byId=${byId} close=${() => setDrawer(null)} say=${say} />`}
+      ${drawer === 'mics' && html`<${MicsDrawer} s=${s} sel=${sel} byId=${byId} close=${() => setDrawer(null)} say=${say} info=${info} />`}
       ${drawer === 'monitor' && html`<${MonitorDrawer} s=${s} close=${() => setDrawer(null)} openSettings=${setSettings} />`}
-      ${drawer === 'log' && html`<${LogDrawer} close=${() => setDrawer(null)} say=${say} />`}
+      ${drawer === 'log' && html`<${LogDrawer} close=${() => setDrawer(null)} say=${say} info=${info} />`}
       ${drawer === 'versions' && html`<${VersionsDrawer} s=${s} close=${() => setDrawer(null)} saveVersion=${saveVersion} say=${say} />`}
     </div>
 

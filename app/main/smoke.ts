@@ -854,7 +854,7 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     await part('smoke-keeping', async () => { await (require('./smoke-keeping') as typeof import('./smoke-keeping')).run({ host, check, until, page }); });
     // a long show: how long the state, an edit and a GO take with two thousand cues (smoke-big.ts)
     await part('smoke-big', async () => { await (require('./smoke-big') as typeof import('./smoke-big')).run({ host, check, until, page, log }); });
-    await part('smoke-native', async () => { await (require('./smoke-native') as typeof import('./smoke-native')).run({ host, check, until, page }); });
+    await part('smoke-native', async () => { await (require('./smoke-native') as typeof import('./smoke-native')).run({ host, check, until, page, sleep, shot }); });
     check('nothing was logged as an error by the page', true);
   } catch (err) {
     failed++;

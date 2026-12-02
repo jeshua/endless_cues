@@ -9,9 +9,10 @@ import * as path from 'path';
 import { app } from 'electron';
 import { binaryPath } from './native-audio';
 import * as mics from '../../core/audio/mics';
+import { designChecks } from './smoke-mics';
 import type { Smoke, Snap } from './smoke';
 
-async function run({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 'until' | 'page'>) {
+async function run({ host, check, until, page, sleep, shot }: Pick<Smoke, 'host' | 'check' | 'until' | 'page' | 'sleep' | 'shot'>) {
   const snap = () => host.snapshot() as Snap;
   const used = () => page<string>(`(document.querySelector('[data-audio-engine-used]') || {}).textContent || ''`);
   host.cmd({ op: 'panic', hard: true });
@@ -52,7 +53,7 @@ async function run({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 
     check('…the mic rig went with the switch: closed in the window, open in the native engine, never in both', await until(async () => { const w = await windowRig(); return !w.on && w.strips === 0 && !!now().input && now().input!.ok && (now().meters[id] || { out: -120 }).out > -45; }, 6000), [await windowRig(), now()]);
   }
   while (host.document.undoStack.length > depth) host.cmd({ op: 'undo' });
-  await nativeMics({ host, check, until, page });
+  await nativeMics({ host, check, until, page, sleep, shot });
   host.cmd({ op: 'audio-engine', engine: 'webaudio' });
   check('…and asked for Web Audio again, the window makes the sound at once', await until(() => snap().mixer.engine.using === 'webaudio' && snap().mixer.audioReady, 3000), snap().mixer.engine);
 }
@@ -60,7 +61,7 @@ async function run({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 
 /** The mic rig on the native engine (docs/specs/19-mics.md "Where it runs"): ec-audio --silent feeds each strip a
  *  stand-in tone, builds its front, voice and ceiling in Rust, and says its meters in its level event. The show is
  *  left as it was found. */
-async function nativeMics({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 'until' | 'page'>) {
+async function nativeMics({ host, check, until, page, sleep, shot }: Pick<Smoke, 'host' | 'check' | 'until' | 'page' | 'sleep' | 'shot'>) {
   type MicsNow = { live: Record<string, mics.MicChange>; input: { ok: boolean; label?: string } | null; meters: Record<string, { in: number; out: number; gr: number }> };
   const now = () => (host.snapshot() as Snap & { mics: MicsNow }).mics;
   const meter = (id: string) => (now().meters || {})[id] || { in: -120, out: -120, gr: 0 };
@@ -74,6 +75,7 @@ async function nativeMics({ host, check, until, page }: Pick<Smoke, 'host' | 'ch
   await page(`document.querySelector('[data-mics-button]').click()`);
   const counts = await until(() => page<boolean>(`/In step.*0 slipped · 0 dry · 0 moved · 0 lost/.test((document.querySelector('[data-mics-counts]') || {}).textContent || '')`), 3000);
   check('…the Mics drawer says how its input keeps in step: nothing slipped, dry, moved or lost', counts, await page(`(document.querySelector('[data-mics]') || {}).textContent?.slice(0, 300)`));
+  await designChecks({ host, check, until, sleep, page, shot }, b.id, 'Native');
   await page(`document.querySelector('[data-mics-button]').click()`);
   host.cmd({ op: 'mics-set', strip: a.id, mute: true });
   check('…a mic muted by hand goes quiet there, the other is still heard', await until(() => meter(a.id).out < -55 && meter(b.id).out > -55, 3000), [now().meters, now().live]);
