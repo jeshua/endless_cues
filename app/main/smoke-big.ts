@@ -51,14 +51,14 @@ async function run({ host, check, until, page, log }: Pick<Smoke, 'host' | 'chec
   check('…and the list is as tall as if all of them were (the scroll bar is true)', Math.abs(height - (snap().rows.length * each + heads * 8 + 24)) < 4, [height, each, snap().rows.length, heads]);
   // the playhead sent far down the list: its row is drawn, and in view
   host.cmd({ op: 'jump', number: '1503' });
-  check('standing by on a cue far down the list brings its row into view', await until(async () => (await inView('tr.head')) && (await page<boolean>(`/Cue 1503/.test(document.querySelector('.list tr.head').textContent)`)), 4000), await rowsDrawn());
+  check('standing by on a cue far down the list brings its row into view', await until(async () => (await inView('tr.head')) && (await page<boolean>(`/Cue 1503/.test((document.querySelector('.list tr.head') || {}).textContent)`)), 4000), await rowsDrawn());
   check('…with still only the rows near it drawn', (await rowsDrawn()) < 250, await rowsDrawn());
   // scrolled by hand to the very end: the last cue is there
   await page(`(() => { const l = document.querySelector('.list'); l.scrollTop = l.scrollHeight; })()`);
   check('scrolled to the end, the last cue is drawn', await until(() => page<boolean>(`[...document.querySelectorAll('.list tbody tr[data-cue]')].some((r) => /Cue 1999/.test(r.textContent))`), 4000), await rowsDrawn());
   // …and back to the top, by a cue found there
   host.cmd({ op: 'jump', number: '3' });
-  check('…and back at the top, the first', await until(async () => (await inView('tr.head')) && (await page<boolean>(`/Cue 3\\b/.test(document.querySelector('.list tr.head').textContent)`)), 4000));
+  check('…and back at the top, the first', await until(async () => (await inView('tr.head')) && (await page<boolean>(`/Cue 3\\b/.test((document.querySelector('.list tr.head') || {}).textContent)`)), 4000));
   // a heading far down, gone to as the section strip goes to it: it is at the top of the list
   const sixth = snap().doc.lists[0].cues.filter((c) => c.type === 'section')[5];
   await page(`(() => { const b = [...document.querySelectorAll('[data-section-strip] button')].find((x) => /Part 6/.test(x.textContent)); if (b) b.click(); return !!b; })()`);
