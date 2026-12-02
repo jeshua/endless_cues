@@ -425,6 +425,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   // All and Stop never touch it: a performer's mic is never cut, or opened, by them. `state.micsMuted` (Mute all) is
   // the operator's hand: only they lift it.
   let micsLive: micsModel.Live = {};
+  let micsBy: Record<string, string> = {};        // strip -> who last changed it as it is now ("cue 4.5", "hand")
   let micsSent = '';
   // The voice designer: one mic heard through a voice being made, whatever its own voice is (`sendMics` puts the
   // draft on it). Knob turns are here, not the show's: Save is an edit (voice.add or voice.set), leaving asks first.
@@ -462,7 +463,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     for (const c of changes) {
       const s = m.strips.find((x) => x.id === c.strip) || m.strips.find((x) => x.name === c.strip);
       if (!s) { showLog.add('error', `${why}: there is no mic “${c.strip}”`); continue; }
-      showLog.add('cue', `🎚 ${micsModel.changeText({ ...c, strip: s.id }, m)}`);
+      showLog.add('cue', micsModel.changeText({ ...c, strip: s.id }, m));
+      micsBy[s.id] = why;
     }
     micsLive = micsModel.liveAfter(micsLive, changes, m.strips);
     sendMics(secs);
@@ -474,23 +476,23 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   let micsTakes: ReturnType<typeof listTakes> | null = null;
   function micsRecord(on: boolean): HostResult {
     if (!on) {
-      if (!micsTake) return { error: 'not recording' };
+      if (!micsTake) return { error: 'Not recording.' };
       audioCmd({ op: 'mics-rec', on: false });
       const t = micsTake;
       t.closing = setTimeout(() => closeTake(t), 2000);          // (in case the window never says it is done)
       return { ok: true };
     }
-    if (micsTake) return { error: 'already recording' };
-    if (router.status().using === 'native') return { error: 'recording a take is on the Web Audio engine only for now: switch to it in Settings ▸ Audio to record one' };
+    if (micsTake) return { error: 'Already recording.' };
+    if (router.status().using === 'native') return { error: 'Recording a take needs the Web Audio engine for now: switch to it in Settings ▸ Audio.' };
     const m = document.doc.settings.mics;
-    if (!m.on || !m.strips.length) return { error: 'the mic rig is off, or has no mics' };
-    if (!document.showDir) return { error: 'save the show to a folder first: a take is written into it' };
-    if (state.micsReplay) return { error: 'a take is being replayed: stop it first' };
+    if (!m.on || !m.strips.length) return { error: 'The mic rig is off, or has no mics.' };
+    if (!document.showDir) return { error: 'Save the show to a folder first: a take is written into it.' };
+    if (state.micsReplay) return { error: 'A take is being replayed: stop it first.' };
     const dir = takeDir(document.showDir);
     const tracks = [...m.strips.map((x) => ({ key: x.id, name: `${x.id} ${x.name}`, channels: 1 })), { key: 'out', name: 'rig out', channels: 2 }];
     micsTake = { writer: new TakeWriter(dir, tracks, 48000, { strips: m.strips }), dir, started: Date.now() };
     audioCmd({ op: 'mics-rec', on: true, keys: m.strips.map((x) => x.id) });
-    showLog.add('show', `🎚 recording the mics into ${path.relative(document.showDir, dir)}`);
+    showLog.add('show', `Recording the mics into ${path.relative(document.showDir, dir)}`);
     schedulePush();
     return { ok: true, dir };
   }
@@ -501,7 +503,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     try {
       const info = t.writer.close();
       const secs = info.tracks.length ? Math.round((info.tracks[0].frames / info.rate) * 10) / 10 : 0;
-      showLog.add('show', `🎚 take recorded: ${secs} s, ${info.tracks.length} files (${path.basename(path.dirname(t.dir))}/${path.basename(t.dir)})`);
+      showLog.add('show', `Take recorded: ${secs} s, ${info.tracks.length} files (${path.basename(path.dirname(t.dir))}/${path.basename(t.dir)})`);
       notice(`Take recorded: ${secs} s in recordings/${path.basename(path.dirname(t.dir))}/${path.basename(t.dir)}.`, 6000);
     } catch (err) { log(`[mics] the take: ${(err as Error).message}`); notice(`The take could not be finished: ${(err as Error).message}`, 10000); }
     micsTakes = null;
@@ -510,21 +512,22 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   // Replay: a take's raw files played into the strips in place of their inputs, through everything a strip has now
   // (its clean-up and its voice), to set them without the performers there. The mics are off meanwhile, and the drawer says so.
   function micsReplay(on: boolean, dir: string | undefined, loop: boolean): HostResult {
-    if (!on) { if (!state.micsReplay) return { error: 'nothing is being replayed' }; audioCmd({ op: 'mics-replay', on: false }); return { ok: true }; }
+    if (!on) { if (!state.micsReplay) return { error: 'Nothing is being replayed.' }; audioCmd({ op: 'mics-replay', on: false }); return { ok: true }; }
+    if (state.mode === 'show') return { error: 'Show mode: Replay is for rehearsals. Switch to Edit.' };
     const m = document.doc.settings.mics;
-    if (!m.on || !m.strips.length) return { error: 'the mic rig is off, or has no mics' };
-    if (micsTake) return { error: 'recording: stop it first' };
-    if (micsDesign && micsDesign.source === 'take') return { error: 'the voice designer is playing a take: back to the live input there first' };
+    if (!m.on || !m.strips.length) return { error: 'The mic rig is off, or has no mics.' };
+    if (micsTake) return { error: 'Recording: stop it first.' };
+    if (micsDesign && micsDesign.source === 'take') return { error: 'The voice designer is playing a take: go back to the mics there first.' };
     const want = dir || (listTakes(document.showDir)[0] || { dir: '' }).dir;
-    if (!want) return { error: 'no take yet: record one first' };
+    if (!want) return { error: 'No take yet: record one first.' };
     let info: ReturnType<typeof readTake>;
     try { info = readTake(want); } catch (err) { return { error: (err as Error).message }; }
     const files = info.tracks.filter((t) => t.key !== 'out' && m.strips.some((x) => x.id === t.key)).map((t) => ({ strip: t.key, url: pathToFileURL(path.join(want, t.file)).href }));
-    if (!files.length) return { error: 'none of the tracks in that take is a mic the rig has now' };
+    if (!files.length) return { error: 'None of the tracks in that take is a mic the rig has now.' };
     const name = `${path.basename(path.dirname(want))} ${path.basename(want)}`;
     state.micsReplay = { name, loop, strips: files.map((f) => f.strip) };
     audioCmd({ op: 'mics-replay', on: true, files, loop });
-    showLog.add('show', `🎚 replaying the take ${name} into ${files.length} mic${files.length === 1 ? '' : 's'}: the mics are off until it ends`);
+    showLog.add('show', `Replaying the take ${name} into ${files.length} mic${files.length === 1 ? '' : 's'}: the mics are off until it ends`);
     schedulePush();
     return { ok: true, name };
   }
@@ -560,10 +563,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
           sendMics(0.05); schedulePush();
           return { ok: true };
         }
-        if (state.mode === 'show') return { error: 'Show mode: a voice is designed in Edit mode' };
-        if (!m.on) return { error: 'the mic rig is off' };
+        if (state.mode === 'show') return { error: 'Show mode: voices are designed in Edit mode.' };
+        if (!m.on) return { error: 'The mic rig is off.' };
         const st = m.strips.find((x) => x.id === c.strip) || (micsDesign && m.strips.find((x) => x.id === micsDesign!.strip)) || m.strips[0];
-        if (!st) return { error: 'the rig has no mics' };
+        if (!st) return { error: 'The rig has no mics.' };
         const id = typeof c.voice === 'string' ? c.voice : ((micsLive[st.id] || {}).voice ?? st.voice);
         const v = micsModel.voiceOf(id, m);
         const keep = micsDesign && micsDesign.strip === st.id ? micsDesign : null;
@@ -574,50 +577,50 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       case 'mics-design-set': {
         const d = micsDesign;
-        if (!d) return { error: 'no voice is being designed' };
+        if (!d) return { error: 'No voice is being designed.' };
         if ('chain' in c) d.chain = (c.chain && typeof c.chain === 'object' ? c.chain : null) as ChainValue | null;
         if ('eq' in c) d.eq = (c.eq && typeof c.eq === 'object' ? c.eq : null) as EqValue | null;
         if (c.gain !== undefined && Number.isFinite(Number(c.gain))) { d.gain = Math.max(-micsModel.GAIN_MAX, Math.min(micsModel.GAIN_MAX, Math.round(Number(c.gain) * 10) / 10)); d.match = null; }
         if (c.mix !== undefined && Number.isFinite(Number(c.mix))) d.mix = Math.max(0, Math.min(1, Number(c.mix)));
         if (c.ab === 'voice' || c.ab === 'dry') d.ab = c.ab;
         // (saved: the voice it now is)
-        if (typeof c.base === 'string') { if (c.base && !micsModel.voiceOf(c.base, m)) return { error: `no voice “${c.base}”` }; d.base = c.base; }
+        if (typeof c.base === 'string') { if (c.base && !micsModel.voiceOf(c.base, m)) return { error: 'That voice is gone.' }; d.base = c.base; }
         sendMics(0); schedulePush();
         return { ok: true };
       }
       case 'mics-design-source': {
         const d = micsDesign;
-        if (!d) return { error: 'no voice is being designed' };
+        if (!d) return { error: 'No voice is being designed.' };
         if (c.source === 'live') {
           if (d.source === 'take' && state.micsReplay) audioCmd({ op: 'mics-replay', on: false });
           d.source = 'live'; d.take = null; d.heard = { dry: [], wet: [] }; state.micsReplay = null; schedulePush();
           return { ok: true };
         }
-        if (micsTake) return { error: 'recording: stop it first' };
+        if (micsTake) return { error: 'Recording: stop it first.' };
         const want = c.take || (d.take && d.take.dir) || (listTakes(document.showDir)[0] || { dir: '' }).dir;
-        if (!want) return { error: 'no take yet: record one first (Takes ▸ Record)' };
+        if (!want) return { error: 'No take yet: record one first.' };
         let info: ReturnType<typeof readTake>;
         try { info = readTake(want); } catch (err) { return { error: (err as Error).message }; }
         const mono = info.tracks.filter((t) => t.key !== 'out');
         // (this mic's own track if the take has one, else the one asked for, else the first)
         const track = mono.find((t) => t.key === c.track) || mono.find((t) => t.key === d.strip) || mono[0];
-        if (!track) return { error: 'that take has no mic in it' };
+        if (!track) return { error: 'That take has no mic in it.' };
         const secs = track.frames / info.rate;
         const start = Math.max(0, Math.min(secs, Number(c.start) || 0)), end = Math.max(start + 0.25, Math.min(secs, Number(c.end) > 0 ? Number(c.end) : start + 10));
         const name = `${path.basename(path.dirname(want))} ${path.basename(want)}`;
         d.source = 'take'; d.take = { dir: want, name, track: track.key, start: Math.round(start * 100) / 100, end: Math.round(end * 100) / 100, secs: Math.round(secs * 100) / 100 }; d.heard = { dry: [], wet: [] };
         state.micsReplay = { name, loop: true, strips: [d.strip] };
         audioCmd({ op: 'mics-replay', on: true, loop: true, region: { start: d.take.start, end: d.take.end }, files: [{ strip: d.strip, url: pathToFileURL(path.join(want, track.file)).href }] });
-        showLog.add('show', `🎚 designing a voice on ${(m.strips.find((x) => x.id === d.strip) || { name: d.strip }).name} from the take ${name} (${d.take.start}–${d.take.end} s, round and round): the mics are off meanwhile`);
+        showLog.add('show', `Designing a voice on ${(m.strips.find((x) => x.id === d.strip) || { name: d.strip }).name} from the take ${name} (${d.take.start}–${d.take.end} s, round and round): the mics are off meanwhile`);
         schedulePush();
         return { ok: true, take: d.take };
       }
       case 'mics-design-match': {
         const d = micsDesign;
-        if (!d) return { error: 'no voice is being designed' };
-        if (!d.chain && !d.eq) return { error: 'the voice has nothing in it yet: nothing to match' };
+        if (!d) return { error: 'No voice is being designed.' };
+        if (!d.chain && !d.eq) return { error: 'The voice has nothing in it yet.' };
         const r = micsModel.matchGain(d.heard.dry, d.heard.wet, d.gain);
-        if (!r) return { error: 'nothing heard on that mic yet to match: speak into it, or play a take' };
+        if (!r) return { error: 'Nothing heard on that mic yet: speak into it, or play a take.' };
         d.gain = r.gain; d.match = r;
         sendMics(0); schedulePush();
         return { ok: true, ...r };
@@ -817,7 +820,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const secs = Number(cue.duration) || 0;
       for (const [bus, db] of Object.entries(cue.levels || {})) { audioCmd({ op: 'bus', name: bus, db, secs }); mixLevels.set(bus, Number(db) || 0); }
     },
-    mics: (cue) => changeMics(Array.isArray(cue.mics) ? cue.mics : [], Number(cue.duration) || 0, `Mics cue ${cue.number || ''}`.trim()),
+    mics: (cue) => changeMics(Array.isArray(cue.mics) ? cue.mics : [], Number(cue.duration) || 0, cue.number ? `cue ${cue.number}` : `the cue ${cue.name || 'Mics'}`),
     lights: (cue) => {
       const m = running.get('lighting-desk');
       lightFails.delete(cue.id);
@@ -1325,7 +1328,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       case 'mics-replay':
         if (ev.ended || !ev.ok) {
-          if (state.micsReplay) showLog.add('show', ev.ok ? '🎚 the replay ended: the mics are back' : `🎚 the replay could not play: ${ev.detail || ''}`);
+          if (state.micsReplay) showLog.add('show', ev.ok ? 'The replay ended: the mics are back' : `The replay could not play: ${ev.detail || ''}`);
           if (!ev.ok) notice(`The take could not be replayed: ${ev.detail || ''}`, 10000);
           state.micsReplay = null;
           if (micsDesign && micsDesign.source === 'take') { micsDesign.source = 'live'; micsDesign.heard = { dry: [], wet: [] }; }
@@ -1599,7 +1602,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       modules: moduleStates(),
       light: lighting.snapshot(),
       // the mic rig as it is now (core/audio/mics.ts): what cues have changed over the show's settings, the input, the meters
-      mics: { design: designView(), live: micsLive, input: state.micsInput || null, muted: !!state.micsMuted, meters: state.micMeters || {}, counts: state.micsCounts || null, recording: micsTake ? { started: micsTake.started, dir: path.basename(micsTake.dir) } : null, replay: state.micsReplay || null, takes: (micsTakes = micsTakes || listTakes(document.showDir)).slice(0, 12).map((t) => ({ dir: t.dir, name: t.name, tracks: t.tracks })), voices: Object.entries(micsModel.VOICES).map(([id, v]) => ({ id, name: v.name, help: v.help || '' })) },
+      mics: { design: designView(), live: micsLive, by: Object.fromEntries(Object.keys(micsLive).map((k) => [k, micsBy[k] || 'hand'])), input: state.micsInput || null, muted: !!state.micsMuted, meters: state.micMeters || {}, counts: state.micsCounts || null, recording: micsTake ? { started: micsTake.started, dir: path.basename(micsTake.dir) } : null, replay: state.micsReplay || null, takes: (micsTakes = micsTakes || listTakes(document.showDir)).slice(0, 12).map((t) => ({ dir: t.dir, name: t.name, tracks: t.tracks })), voices: Object.entries(micsModel.VOICES).map(([id, v]) => ({ id, name: v.name, help: v.help || '' })) },
       mode: state.mode,
       imported: state.imported || null,
       added: state.added || null,
@@ -2007,13 +2010,14 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // an output held back for a rehearsal, or let go again: { what: 'osc' | 'midi' | 'timecode' | 'dmx', on } (on left out: the other way)
       case 'mics-mute-all': {
         state.micsMuted = c.on === undefined ? !state.micsMuted : !!c.on;
-        showLog.add('cue', state.micsMuted ? '🎚 every mic muted' : '🎚 the mics are open again');
+        showLog.add('cue', state.micsMuted ? 'Every mic muted' : 'The mics are open again');
         sendMics(); schedulePush();
         return { muted: state.micsMuted };
       }
       case 'mics-clear': {
         const keys = (Array.isArray(c.keys) ? c.keys : []).filter((k): k is 'voice' | 'mute' | 'level' | 'mix' => ['voice', 'mute', 'level', 'mix'].includes(k));
         micsLive = micsModel.liveCleared(micsLive, String(c.strip || ''), keys);
+        if (!micsLive[String(c.strip || '')]) delete micsBy[String(c.strip || '')];
         sendMics(); schedulePush();
         break;
       }
@@ -2026,9 +2030,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         if (typeof c.mute === 'boolean') change.mute = c.mute;
         if (Number.isFinite(Number(c.level)) && c.level !== undefined) change.level = Math.max(-60, Math.min(12, Number(c.level)));
         if (Number.isFinite(Number(c.mix)) && c.mix !== undefined) change.mix = Math.max(0, Math.min(1, Number(c.mix)));
-        if (!document.doc.settings.mics.strips.some((x) => x.id === change.strip)) return { error: `no mic “${change.strip}”` };
-        if (Object.keys(change).length === 1) return { error: 'nothing to change: a voice, mute, level or mix' };
-        changeMics([change], Number(c.secs) || 0, 'by hand');
+        if (!document.doc.settings.mics.strips.some((x) => x.id === change.strip)) return { error: `There is no mic “${change.strip}”.` };
+        if (Object.keys(change).length === 1) return { error: 'Nothing to change: give a voice, mute, level or mix.' };
+        changeMics([change], Number(c.secs) || 0, 'hand');
         break;
       }
       case 'override': {
@@ -2066,7 +2070,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         engine.panic(); engine.panic(); playlog.endAll(); audioCmd({ op: 'stopAll' }); lighting.panic(true, 0);
         runFrom.apply(engine, p);
         // the mic rig as the cues before it leave it (a mute the operator put on by hand is theirs, and kept)
-        micsLive = p.mics; sendMics(); schedulePush();
+        micsLive = p.mics; micsBy = Object.fromEntries(Object.keys(p.mics).map((k) => [k, 'Run from here'])); sendMics(); schedulePush();
         showLog.add('show', `run from ${name({ id, number: (engine.byId.get(id) || {}).number })}: ${p.text}`);
         rowsFor = -1;
         return { ok: true, text: p.text, playhead: engine.playhead };
