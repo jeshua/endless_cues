@@ -79,6 +79,8 @@ export function toNative(cmd: AudioCommand, names: Map<string, string>, resolve:
       return { op: 'decode', file };
     }
     case 'keep': return { op: 'keep', files: (Array.isArray(c.urls) ? c.urls : []).map(pathOf) };
+    // (a take's files into the mics, by their paths)
+    case 'mics-replay': return { ...c, ...(Array.isArray(c.files) ? { files: (c.files as { strip: string; url: string }[]).map((f) => ({ strip: f.strip, file: pathOf(f.url) })) } : {}) };
     case 'probe': {
       const files = (Array.isArray(c.files) ? c.files : []) as { file?: string; url?: string }[];
       return { op: 'probe', files: files.map((f) => {

@@ -20,7 +20,9 @@ export type DuckerRule = Partial<Omit<DuckRule, 'keys' | 'range'>> & { keys?: (s
 /** One strip of the mic rig as the audio window builds it (app/audio/rig.ts): core/audio/mics.ts's strip, its voice
  *  looked up (`chain`, `eq`) and its front's settings worked out (`front`: mics.frontOf). */
 export interface RigStrip { id: string; channel: number; bus: string; level: number; pan: number; mute: boolean; mix: number; ceiling: number;
-  front: Record<string, number | boolean>; voice: string; chain?: ChainValue | null; eq?: EqValue | null }
+  front: Record<string, number | boolean>; voice: string; chain?: ChainValue | null; eq?: EqValue | null;
+  /** the voice's output gain (dB: its level match), on the wet side only */
+  gain?: number }
 
 /** What the host tells the audio window, by `op` (app/audio/audio.ts says what each does). */
 export interface AudioCommands {
@@ -68,7 +70,7 @@ export interface AudioCommands {
   mics: { on?: boolean; input?: string; strips?: RigStrip[]; secs?: number };
   // the rig's takes (app/audio/audio.ts): Record each strip's input raw (and the rig out); Replay files into the strips
   'mics-rec': { on?: boolean; keys?: string[] };
-  'mics-replay': { on?: boolean; files?: { strip: string; url: string }[]; loop?: boolean };
+  'mics-replay': { on?: boolean; files?: { strip: string; url: string }[]; loop?: boolean; region?: { start: number; end: number } | null };
   // USB DMX (core/light/usb.ts): a universe's newest levels, and its interface let go of (it is opened by the host
   // calling the window's `dmxOpen`, not by a command: app/main/host.ts says why)
   dmx: { id: number; levels: Uint8Array | number[] };
@@ -117,7 +119,7 @@ export interface AudioEvents {
   level: { monitor: number | null; ducking: boolean; ducked: string[]; db: number; channels: { peak: number; rms: number }[]; buses: Record<string, number>; outs: number[];
     cues: Record<string, number>; voices: number; limiting: boolean;
     /** the mic rig's strips: what came in (dBFS), what went to the bus (dBFS) and the most taken off (dB, ≤ 0) */
-    mics?: Record<string, { in: number; out: number; gr: number }>;
+    mics?: Record<string, { in: number; out: number; gr: number; dry?: number; wet?: number }>;
     /** the native engine's (docs/specs/18-native-audio.md): buffers the device played that it never filled, since it
      *  started; frames a streamed sound had nothing decoded for, since it started; the busiest buffer since the last
      *  level, as a share of the buffer's own time */

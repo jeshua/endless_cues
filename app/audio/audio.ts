@@ -1426,9 +1426,9 @@ async function record({ on }: Cmd<'record'>) {
 // only when that same device comes back: never another input in its place (a laptop's own microphone into the PA).
 const VOICE_XF = 0.05, MUTE_S = 0.02, CHANNEL_XF = 0.03;
 type RigCfg = import('./preload').RigStrip;
-interface RigVoice { key: string; fx: BuiltChain | null; wet: GainNode; from: AudioNode }
+interface RigVoice { key: string; fx: BuiltChain | null; wet: GainNode; from: AudioNode; tap: AnalyserNode }
 interface RigLive { id: string; cfg: RigCfg; feed: GainNode; front: AudioWorkletNode | GainNode; dry: GainNode; sum: GainNode; ceiling: AudioWorkletNode | GainNode;
-  mute: GainNode; level: GainNode; pan: PanStage; tap: AnalyserNode; voice: RigVoice | null; meter: { peak: number; reduction: number; ceil: number }; lastIn?: { peak: number; gr: number };
+  mute: GainNode; level: GainNode; pan: PanStage; tap: AnalyserNode; dryTap: AnalyserNode; voice: RigVoice | null; meter: { peak: number; reduction: number; ceil: number }; lastIn?: { peak: number; gr: number };
   stand?: { osc: OscillatorNode; gain: GainNode }; joined?: number; take?: AudioWorkletNode; replay?: AudioBufferSourceNode }
 interface RigTake { nodes: AudioWorkletNode[]; out: AudioWorkletNode | null; quiet: GainNode; left: number }
 interface RigDevice { label: string; deviceId: string; groupId: string; stream: MediaStream; src: MediaStreamAudioSourceNode; split: ChannelSplitterNode; channels: number; lost: boolean }
@@ -1463,33 +1463,45 @@ function rigVoice(st: RigLive): RigVoice | null {
   if (!c.voice) return null;
   const pl = Chain.plan(c.chain, c.eq);
   const wet = ctx.createGain(); wet.gain.value = 0;
+  // (the voice's own output, before its gain and mix, read by the designer's level match: `rigMeters` wet)
+  const tap = ctx.createAnalyser(); tap.fftSize = 1024;
   let fx: BuiltChain | null = null, from: AudioNode = wet;
-  if (pl.stages.length) { fx = Chain.build(ctx, pl, fxEnv); said(`mic:${st.id}`, fx); from = fx.input; fx.output.connect(wet); }
+  if (pl.stages.length) { fx = Chain.build(ctx, pl, fxEnv); said(`mic:${st.id}`, fx); from = fx.input; fx.output.connect(wet); fx.output.connect(tap); } else st.front.connect(tap);
   st.front.connect(from);
   wet.connect(st.sum);
-  return { key: voiceKey(c), fx, wet, from };
+  return { key: voiceKey(c), fx, wet, from, tap };
 }
+/** The wet side's gain: the mix, and the voice's own output gain (its level match). */
+const wetOf = (c: RigCfg) => (c.voice ? Math.max(0, Math.min(1, c.mix)) * toLin(Number(c.gain) || 0) : 0);
 /** A voice let go of: the front no longer feeds it, and its nodes are gone once its fade (and any tail) is over. */
 function dropVoice(st: RigLive, v: RigVoice | null, after: number) {
   if (!v) return;
   setTimeout(() => {
     try { st.front.disconnect(v.from); } catch { /* not joined */ }
+    try { st.front.disconnect(v.tap); } catch { /* not joined */ }
     try { v.wet.disconnect(); } catch { /* gone */ }
     if (v.fx) v.fx.dispose();
   }, after * 1000);
 }
 /** The strip's voice and its wet/dry as its settings say: a new voice crossfades with the old over VOICE_XF. */
 function rigBlend(st: RigLive, secs: number) {
-  const c = st.cfg, mix = c.voice ? Math.max(0, Math.min(1, c.mix)) : 0;
+  const c = st.cfg, mix = c.voice ? Math.max(0, Math.min(1, c.mix)) : 0, wet = wetOf(c);
   if ((st.voice ? st.voice.key : '') !== voiceKey(c)) {
-    const old = st.voice;
-    st.voice = rigVoice(st);
-    if (old) { rigRamp(old.wet.gain, 0, VOICE_XF); dropVoice(st, old, VOICE_XF + 0.1 + (old.fx ? old.fx.tailSecs || 0 : 0)); }
-    if (st.voice) rigRamp(st.voice.wet.gain, mix, VOICE_XF);
-    rigRamp(st.dry.gain, 1 - mix, VOICE_XF);
-    return;
+    // the same tools with other numbers (a knob turned in the designer): each setting glides there, nothing is rebuilt
+    const pl = c.voice ? Chain.plan(c.chain, c.eq) : null;
+    if (st.voice && pl && (st.voice.fx ? st.voice.fx.sig === pl.sig : !pl.stages.length)) {
+      if (st.voice.fx) st.voice.fx.set(pl, 0);
+      st.voice.key = voiceKey(c);
+    } else {
+      const old = st.voice;
+      st.voice = rigVoice(st);
+      if (old) { rigRamp(old.wet.gain, 0, VOICE_XF); dropVoice(st, old, VOICE_XF + 0.1 + (old.fx ? old.fx.tailSecs || 0 : 0)); }
+      if (st.voice) rigRamp(st.voice.wet.gain, wet, VOICE_XF);
+      rigRamp(st.dry.gain, 1 - mix, VOICE_XF);
+      return;
+    }
   }
-  if (st.voice) rigRamp(st.voice.wet.gain, mix, Math.max(VOICE_XF, secs));
+  if (st.voice) rigRamp(st.voice.wet.gain, wet, Math.max(VOICE_XF, secs));
   rigRamp(st.dry.gain, 1 - mix, Math.max(VOICE_XF, secs));
 }
 /** The strip joined to its channel of the device (or not: a replay, a channel the device does not give, no device). */
@@ -1520,7 +1532,9 @@ function rigBuild(c: RigCfg): RigLive {
   st.pan = panStage(c.pan);
   st.ceiling = rigWorklet('ec-ceiling', { db: c.ceiling }, (m) => { if (typeof m.reduction === 'number') st.meter.ceil = Math.min(st.meter.ceil, m.reduction); });
   st.tap = ctx.createAnalyser(); st.tap.fftSize = 256;
+  st.dryTap = ctx.createAnalyser(); st.dryTap.fftSize = 1024;
   st.feed.connect(st.front);
+  st.front.connect(st.dryTap);
   st.front.connect(st.dry).connect(st.sum);
   st.sum.connect(st.mute).connect(st.level).connect(st.pan.inp);
   st.pan.out.connect(st.ceiling);
@@ -1558,7 +1572,7 @@ function rigDrop(st: RigLive) {
     try { if (st.joined !== undefined && rig.dev) rig.dev.split.disconnect(st.feed, st.joined); } catch { /* gone */ }
     if (st.stand) { try { st.stand.osc.stop(); } catch { /* stopped */ } }
     for (const w of [st.front, st.ceiling]) if (isWorklet(w)) w.port.postMessage('stop');
-    for (const n of [st.feed, st.front, st.dry, st.sum, st.mute, st.level, st.pan.out, st.ceiling, st.tap]) { try { n.disconnect(); } catch { /* gone */ } }
+    for (const n of [st.feed, st.front, st.dry, st.sum, st.mute, st.level, st.pan.out, st.ceiling, st.tap, st.dryTap]) { try { n.disconnect(); } catch { /* gone */ } }
     dropPan({ pan: st.pan } as Voice);
     dropVoice(st, st.voice, 0);
   }, (MUTE_S * 3 + 0.05) * 1000);
@@ -1652,9 +1666,16 @@ async function setRig({ on, input, strips, secs }: Cmd<'mics'>) {
 // (a device plugged in or out: a rig whose device went is opened again if, and only if, that device is back)
 navigator.mediaDevices.addEventListener('devicechange', () => { if (rig.on && rig.dev && rig.dev.lost) rigOpen(true); });
 /** The strips' meters since the last look: in, out (to the bus), and the most taken off. */
+const rigLook = new Float32Array(1024);
+/** The RMS of what an analyser has just seen (dBFS, a tenth at a time). */
+function rmsOf(a: AnalyserNode) {
+  a.getFloatTimeDomainData(rigLook);
+  let q = 0; for (const x of rigLook) q += x * x;
+  return Math.round(10 * Math.max(-120, 10 * Math.log10(q / rigLook.length + 1e-14))) / 10;
+}
 function rigMeters() {
   if (!rig.strips.size) return undefined;
-  const out: Record<string, { in: number; out: number; gr: number }> = {};
+  const out: Record<string, { in: number; out: number; gr: number; dry?: number; wet?: number }> = {};
   for (const [id, st] of rig.strips) {
     st.tap.getFloatTimeDomainData(rigBuf);
     let q = 0; for (const x of rigBuf) q = Math.max(q, Math.abs(x));
@@ -1663,6 +1684,8 @@ function rigMeters() {
     if (fresh) st.lastIn = { peak: st.meter.peak, gr: Math.min(st.meter.reduction, 0) + Math.min(st.meter.ceil, 0) };
     const was = st.lastIn || { peak: -120, gr: 0 };
     out[id] = { in: Math.round(was.peak), out: Math.round(dbOf(q)), gr: Math.round(was.gr) };
+    // (the dry mic and its voice, each as RMS, for the designer's level match)
+    if (st.voice) { out[id].dry = rmsOf(st.dryTap); out[id].wet = rmsOf(st.voice.tap); }
     if (fresh) st.meter = { peak: -120, reduction: 0, ceil: 0 };
   }
   return out;
@@ -1714,7 +1737,18 @@ async function rigRecord({ on, keys }: Cmd<'mics-rec'>) {
 }
 // Replay: a take's files into the strips' feeds in place of the device (and of a test run's stand-ins), all starting
 // at the same moment; the mics are off until it ends or is stopped, and then each strip is given its input back.
-async function rigReplay({ on, files, loop }: Cmd<'mics-replay'>) {
+/** A stretch of a take (s) as a buffer of its own, faded 5 ms at each end so that going round it never clicks. */
+function regionOf(buf: AudioBuffer, start: number, end: number): AudioBuffer {
+  const a = Math.max(0, Math.floor(start * buf.sampleRate)), b = Math.min(buf.length, Math.ceil(end * buf.sampleRate));
+  const n = Math.max(1, b - a), out = ctx.createBuffer(buf.numberOfChannels, n, buf.sampleRate), f = Math.min(Math.round(buf.sampleRate * 0.005), n >> 1);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = out.getChannelData(c);
+    d.set(buf.getChannelData(c).subarray(a, a + n));
+    for (let i = 0; i < f; i++) { const g = i / f; d[i] *= g; d[n - 1 - i] *= g; }
+  }
+  return out;
+}
+async function rigReplay({ on, files, loop, region }: Cmd<'mics-replay'>) {
   if (!on) { rigReplayStop(); return; }
   if (rig.replaying) rigReplayStop(true);
   try {
@@ -1726,7 +1760,8 @@ async function rigReplay({ on, files, loop }: Cmd<'mics-replay'>) {
     for (const { f, buf } of bufs) {
       const st = rig.strips.get(f.strip);
       if (!st) continue;
-      const n = ctx.createBufferSource(); n.buffer = buf; n.loop = !!loop;
+      // (a stretch of it, round and round: the designer's source)
+      const n = ctx.createBufferSource(); n.buffer = region && region.end > region.start ? regionOf(buf, region.start, region.end) : buf; n.loop = !!loop;
       n.connect(st.feed); n.start(at);
       st.replay = n;
       n.onended = () => { try { n.disconnect(); } catch { /* gone */ } if (++r.ended === r.sources.length && rig.replaying === r) rigReplayStop(); };
