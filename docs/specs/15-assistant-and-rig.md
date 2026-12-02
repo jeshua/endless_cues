@@ -764,6 +764,20 @@ looked at together.
 
 **As built (package C).** Where the page differs from the drawing above, and why:
 
+- **It answers "are we ready?" first** (2026-12-02: the page was hard to read as a list of groups). The head is one
+  line in words with its mark: *Ready for the show*, *Nearly ready* (only things to look at), *Not ready yet* (a
+  problem), or *Nothing to check yet*; under it what makes it so ("1 problem · 2 to look at · 1 can't be checked from
+  here · 6 of 10 ready · checked 19:02"), and one button, *Check everything* (`rig-check`). Then **Needs you**: every
+  row that is a problem or to look at, problems first, each saying the part it belongs to, with its buttons (such a row
+  is marked `data-rig-need`; a device's own row stays in Equipment as well, and a row of the host's is drawn only
+  here). Or, when nothing does, "Nothing needs you." Then the groups, each with what is left of it ("all ready", or
+  "1 needs you"); a group with nothing left is not drawn, except Equipment. *Check the show* is the *Check the cues*
+  button on "Every cue can run". *Look for props* is in Equipment's head, beside *Add a device*.
+- A device's row says what it is and where before how it is: its kind and address ("prop · 10.0.0.42:53100").
+- **Found on the network** holds what answered *Look for props* and what was heard (the old *Heard on the network*),
+  under one line saying that nothing there is in the show until it is added.
+- "Cannot be told" reads "can't be checked from here".
+
 - The header's summary is drawn from the counts, each behind its mark (`● 6 of 10 ready  ✕ 1 problem  ◐ 2 to look at  ○ 1
   cannot be told`), so that it reads by shape as well as by colour; `summary.text` is its tooltip.
 - The device rows are drawn from the show's devices, each joined to its item `device.<id>` when the host has one (a

@@ -124,7 +124,7 @@ async function run({ host, win, check, until, page, sleep, shot }: Pick<Smoke, '
   check('…and the toast says what the host sent', await until(async () => /^Sent to Lantern: \/ec\/identify/.test((await text('.toast')) || ''), 2000), await text('.toast'));
   await sleep(200);
   // the real rows: every button the host gives a row is one this page carries out (never "not something this page can do")
-  check('the real rows: an unsaved show has a Save button on its row, and each device its Ask again and Try', (await has('[data-rig-row="show.saved"] [data-rig-act="save"]')) && (await has('[data-rig-row="device.lantern"] [data-rig-act="ask"]')) && (await has('[data-rig-row="device.lantern"] [data-rig-act="try"]')), snap().rig.items.map((i) => [i.id, (i.actions || []).map((a) => a.id)]));
+  check('the real rows: an unsaved show has a Save button on its row, and each device its Ask again and Try', (await has('[data-rig-need="show.saved"] [data-rig-act="save"], [data-rig-row="show.saved"] [data-rig-act="save"]')) && (await has('[data-rig-row="device.lantern"] [data-rig-act="ask"]')) && (await has('[data-rig-row="device.lantern"] [data-rig-act="try"]')), snap().rig.items.map((i) => [i.id, (i.actions || []).map((a) => a.id)]));
 
   // ── pictures: three devices in mixed states (invented), wide and narrow, in the three themes ──
   await fixture({ rig: FIXTURES.rig });
@@ -133,6 +133,11 @@ async function run({ host, win, check, until, page, sleep, shot }: Pick<Smoke, '
   check('an invented rig is drawn: a row for each state, each with its mark', await page(`['ready', 'look', 'problem', 'unknown'].every((s) => document.querySelector('[data-rig] .rig-row[data-state="' + s + '"] .rig-mark.m-' + s))`));
   check('…a row that is not ready says what to do on a second line, and a ready one does not', await page(`!!document.querySelector('[data-rig-row="device.lantern"] .rfix') && !document.querySelector('[data-rig-row="device.desk_a"] .rfix')`));
   check('…and the Rig tab carries a red dot for the problem', await has('[data-rig-dot="danger"]'));
+  check('the page says first whether the show is ready, in words, and gathers what needs a person, problems first',
+    /Not ready yet/.test((await text('.rig-head h2')) || '') && /1 problem · 2 to look at/.test((await text('[data-rig-summary]')) || '')
+      && await page(`(() => { const r = [...document.querySelectorAll('[data-rig-group="needs"] [data-rig-need]')].map((e) => e.getAttribute('data-state')); return r.length >= 2 && r[0] === 'problem' && r.slice(1).every((x) => x === 'look'); })()`),
+    await text('[data-rig-group="needs"]'));
+  check('…each device row says what it is and where (its kind and address)', /^prop · 127\.0\.0\.1:53100$/.test((await text('[data-rig-row="device.lantern"] .rmeta')) || ''), await text('[data-rig-row="device.lantern"] .rmeta'));
   check('nothing on the page is wider than the page (a 60-character device name)', (await overflow()).length === 0, await overflow());
   await shot('rig-3-mixed-1480-lab');
   for (const t of ['ocean', 'graphite']) { await theme(t); await shot(`rig-3-mixed-1480-${t}`); }

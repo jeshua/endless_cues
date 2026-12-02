@@ -52,7 +52,7 @@ export interface Fixture { rig?: Partial<State['rig']>; first?: State['assistant
 
 // ── the four states (3.7). The mark is the only colour on a row, and it is a shape as well as a colour. ──
 const MARK: Record<RigState, string> = { ready: '●', look: '◐', problem: '✕', unknown: '○' };
-const WORD: Record<RigState, string> = { ready: 'Ready', look: 'To look at', problem: 'A problem', unknown: 'Cannot be told from here' };
+const WORD: Record<RigState, string> = { ready: 'Ready', look: 'To look at', problem: 'A problem', unknown: 'Can’t be checked from here' };
 const stateOf = (v: unknown): RigState => (MARK[v as RigState] ? v as RigState : 'unknown');
 export function Mark({ state, big }: { state: unknown; big?: boolean }) {
   const st = stateOf(state);
@@ -165,12 +165,14 @@ function AddDevice({ s, info, onAdded, scan, label = 'Add a device', primary }: 
 }
 
 // ── a row ────────────────────────────────────────────────────────────────────
-function Row({ item, selected, onPick, actions = [], extra, pendingDot }: { item: RigItem; selected?: boolean; onPick?: (() => void) | null; actions?: RowAction[]; extra?: unknown; pendingDot?: boolean }) {
+/** A row. `where`: the part of the rig it belongs to, said on a row gathered under Needs you (which marks it `data-rig-need`:
+ *  a device's own row stays in Equipment). `meta`: what it is, before what state it is in (a device's kind and address). */
+function Row({ item, selected, onPick, actions = [], extra, pendingDot, where, meta }: { item: RigItem; selected?: boolean; onPick?: (() => void) | null; actions?: RowAction[]; extra?: unknown; pendingDot?: boolean; where?: string; meta?: unknown }) {
   const st = stateOf(item.state);
-  return html`<div class=${cx('rig-row', selected && 'sel', onPick && 'pick')} data-rig-row=${item.id || ''} data-state=${st} onClick=${onPick || null}>
+  return html`<div class=${cx('rig-row', selected && 'sel', onPick && 'pick')} data-rig-row=${where ? null : item.id || ''} data-rig-need=${where ? item.id || '' : null} data-state=${st} onClick=${onPick || null}>
     <${Mark} state=${st} />
     <div class="rw">
-      <div class="rl"><span class="lb">${item.label}${pendingDot ? html` <span class="unsaved-dot" title="Not saved yet"></span>` : null}</span>${item.text ? html`<span class="rt">${item.text}</span>` : null}${extra || null}</div>
+      <div class="rl"><span class="lb">${item.label}${pendingDot ? html` <span class="unsaved-dot" title="Not saved yet"></span>` : null}</span>${meta ? html`<span class="rmeta">${meta}</span>` : null}${item.text ? html`<span class="rt">${item.text}</span>` : null}${extra || null}${where ? html`<span class="rwhere">${where}</span>` : null}</div>
       ${st !== 'ready' && item.fix ? html`<div class="rfix">${item.fix}</div>` : null}
     </div>
     ${actions.length ? html`<div class="ra" onClick=${(ev: MouseEvent) => ev.stopPropagation()}>${actions.map((a) => html`<button class="btn small" key=${a.id} data-rig-act=${a.id} disabled=${!!a.disabled} title=${a.title || ''} onClick=${a.run}>${a.label}</button>`)}</div>` : null}
@@ -258,49 +260,72 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
   const addCheck = (text: string) => { const t = String(text).trim(); if (!t) return; let k = checks.length + 1; while (checks.some((c) => c.id === `k${k}`)) k++; setChecks([...checks, { id: `k${k}`, text: t }], 'add a checklist line'); };
   const ticked = checks.filter((c) => ticks[c.id]).length;
 
+  // ── what the page says first: ready or not, and what needs a person, problems before things to look at ──
+  const rank = (st: RigState) => (st === 'problem' ? 0 : st === 'look' ? 1 : 2);
+  const devState = (d: Device) => stateOf((live[d.id] || {}).state || deviceItem(d).state);
+  const needy = (st: RigState) => st === 'problem' || st === 'look';
+  const needs: ({ it: RigItem; d: Device | null })[] = [
+    ...items.filter((it) => !/^device\./.test(String(it.id)) && groupKey(it.group) !== 'before' && needy(stateOf(it.state))).map((it) => ({ it, d: null })),
+    ...devices.filter((d) => needy(devState(d))).map((d) => ({ it: deviceItem(d), d })),
+  ].sort((x, y) => rank(x.d ? devState(x.d) : stateOf(x.it.state)) - rank(y.d ? devState(y.d) : stateOf(y.it.state)));
+  const nProblems = sum.problems ?? 0, nLook = sum.look ?? 0, nUnknown = sum.unknown ?? 0, total = sum.total ?? 0;
+  const verdict: [RigState, string] = !total ? ['unknown', 'Nothing to check yet'] : nProblems ? ['problem', 'Not ready yet'] : nLook ? ['look', 'Nearly ready'] : ['ready', 'Ready for the show'];
+  const counts = [nProblems ? `${nProblems} ${nProblems === 1 ? 'problem' : 'problems'}` : '', nLook ? `${nLook} to look at` : '', nUnknown ? `${nUnknown} can’t be checked from here` : '', total ? `${sum.ready ?? 0} of ${total} ready` : ''].filter(Boolean);
+
+  /** A row of the host's (not a device), with its buttons; a row about the cues can open Check the show. */
+  const itemRow = (it: RigItem, where?: string) => html`<${Row} key=${(where ? 'n:' : '') + it.id} item=${it} where=${where}
+    onPick=${(it.actions || []).some((a) => a.id === 'select' && a.cue) ? () => reveal(it.actions!.find((a) => a.id === 'select')!.cue!) : null}
+    actions=${[...(it.actions || []).map((a) => ({ id: a.id, label: a.label, run: act(it, a, null), disabled: !editMode && (a.id === 'relink' || !!(a.cmd && a.cmd.op === 'edit')), title: !editMode && (a.id === 'relink' || (a.cmd && a.cmd.op === 'edit')) ? 'Show mode: switch to Edit to change the show' : '' })),
+      ...(it.id === 'show.cues' && openCheck ? [{ id: 'show-check', label: 'Check the cues', run: openCheck, title: 'Every cue, target, loop and trigger, without playing anything' }] : [])]} />`;
+  /** What a device is and where it is: its kind and its address. */
+  const whatIs = (d: Device) => html`${d.kind || 'device'} · <span class="mono">${d.via === 'midi' ? 'MIDI out' : d.host ? `${d.host}${d.port ? `:${d.port}` : ''}` : 'no address'}</span>`;
+  const deviceRow = (d: Device, where?: string) => { const it = deviceItem(d), lv: DeviceNow = live[d.id] || {}; const warns = (lv.reports || []).filter((r) => r.warn);
+    return html`<${Row} key=${(where ? 'n:' : '') + d.id} item=${{ ...it, state: lv.state || it.state, text: it.text || lv.text }} where=${where} selected=${!where && picked === d.id} onPick=${() => setPicked(picked === d.id && !where ? null : d.id)} pendingDot=${!where && !!unsaved(d.id)}
+      meta=${where ? null : whatIs(d)} actions=${deviceActions(d, it)} extra=${[...(where ? [] : (lv.reports || []).filter((r) => !r.warn && given(r.value) && (r.key === 'fw' || r.key === 'signal')).map((r) => html`<span class="rt dim" key=${r.key}>${r.label.toLowerCase()} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)), ...warns.map((r) => html`<span class="rwarn" key=${r.key}><${Mark} state="look" />${r.label} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)]} />`; };
+  const added = (id: string) => { setPicked(id); setNaming(id); };
+  const heard = rig.senders || [];
+  const offered = (found || []).map(foundNow).filter((f) => !f.known || f.moved);
+
   return html`<div class=${cx('rig', device && 'editing')} data-rig>
     <div class="rig-list">
-      <div class="rig-head">
-        <div class="rh1"><h2>The rig</h2>
-          ${(sum.total ?? 0) > 0 ? html`<span class="rsum" data-rig-summary title=${sum.text || ''}>
-              ${sum.ready === sum.total ? html`<span class="pc"><${Mark} state="ready" /><span>All <b>${sum.total}</b> are ready</span></span>`
-                : html`<span class="pc"><${Mark} state="ready" /><span><b>${sum.ready}</b> of <b>${sum.total}</b> ready</span></span>`}
-              ${(sum.problems ?? 0) > 0 ? html`<span class="pc"><${Mark} state="problem" /><span><b>${sum.problems}</b> ${sum.problems === 1 ? 'problem' : 'problems'}</span></span>` : null}
-              ${(sum.look ?? 0) > 0 ? html`<span class="pc"><${Mark} state="look" /><span><b>${sum.look}</b> to look at</span></span>` : null}
-              ${(sum.unknown ?? 0) > 0 ? html`<span class="pc"><${Mark} state="unknown" /><span><b>${sum.unknown}</b> cannot be told</span></span>` : null}</span>` : html`<span class="rsum dim" data-rig-summary>Nothing to check yet</span>`}</div>
-        <div class="rh2"><span class="grow"></span>
-          ${openCheck ? html`<button class="btn small" data-rig-show-check onClick=${openCheck} title="Every cue, target, loop and trigger, without playing anything">Check the show</button>` : null}
-          <button class="btn small" data-rig-check onClick=${check} title=${sum.at ? `Ask everything again · last checked ${hhmmss(sum.at)}` : 'Ask everything again'}>Check again</button>
-          <button class="btn small" data-rig-scan disabled=${!editMode || looking || rig.scanning} onClick=${scan} title=${editMode ? 'Say hello to kit props on this network' : 'Show mode: nothing is looked for'}>${looking || rig.scanning ? 'Looking…' : 'Look for props'}</button></div>
+      <div class="rig-head" data-rig-verdict=${verdict[0]}>
+        <${Mark} state=${verdict[0]} big />
+        <div class="rv"><h2>${verdict[1]}</h2>
+          <div class="rsum" data-rig-summary title=${sum.text || ''}>${counts.length ? counts.join(' · ') : 'Add a sound, a device or a line to check before the show'}${sum.at ? html`<span class="dim"> · checked ${hhmmss(sum.at)}</span>` : null}</div></div>
+        <button class="btn small" data-rig-check onClick=${check} title="Ask every device and look at every file and output again">Check everything</button>
       </div>
-      ${groups.map((g) => html`<div class="rig-group" key=${g} data-rig-group=${g}>
-        <div class="rig-gl"><span>${groupLabel(g)}</span><span class="grow"></span>${g === 'equipment' && editMode && devices.length ? html`<${AddDevice} s=${s} info=${info} scan=${scan} onAdded=${(id: string) => { setPicked(id); setNaming(id); }} />` : null}</div>
+      ${needs.length ? html`<div class="rig-group needs" data-rig-group="needs">
+        <div class="rig-gl"><span>Needs you</span><span class="dim num">${needs.length}</span></div>
+        ${needs.map((n) => (n.d ? deviceRow(n.d, 'Equipment') : itemRow(n.it, groupLabel(groupKey(n.it.group)))))}
+      </div>` : total ? html`<div class="rig-allgood" data-rig-allgood><${Mark} state="ready" /> Nothing needs you.</div>` : null}
+      ${groups.map((g) => { const rest = items.filter((it) => groupKey(it.group) === g && !/^device\./.test(String(it.id)) && !needy(stateOf(it.state)));
+        const moved = items.filter((it) => groupKey(it.group) === g && !/^device\./.test(String(it.id)) && needy(stateOf(it.state))).length;
+        if (g !== 'equipment' && !rest.length) return null;
+        return html`<div class="rig-group" key=${g} data-rig-group=${g}>
+        <div class="rig-gl"><span>${groupLabel(g)}</span>${g !== 'equipment' ? html`<span class="dim num">${moved ? `${moved} needs you` : 'all ready'}</span>` : null}<span class="grow"></span>
+          ${g === 'equipment' ? html`<button class="btn small" data-rig-scan disabled=${!editMode || looking || rig.scanning} onClick=${scan} title=${editMode ? 'Say hello to kit props on this network; what answers is listed below' : 'Show mode: nothing is looked for'}>${looking || rig.scanning ? 'Looking…' : 'Look for props'}</button>
+            ${editMode && devices.length ? html`<${AddDevice} s=${s} info=${info} scan=${scan} onAdded=${added} />` : null}` : null}</div>
         ${g === 'equipment' ? html`
-          ${devices.map((d) => { const it = deviceItem(d), lv: DeviceNow = live[d.id] || {}; const warns = (lv.reports || []).filter((r) => r.warn);
-            return html`<${Row} key=${d.id} item=${{ ...it, state: lv.state || it.state, text: it.text || lv.text }} selected=${picked === d.id} onPick=${() => setPicked(picked === d.id ? null : d.id)} pendingDot=${!!unsaved(d.id)}
-              actions=${deviceActions(d, it)} extra=${[...(lv.reports || []).filter((r) => !r.warn && given(r.value) && (r.key === 'fw' || r.key === 'signal')).map((r) => html`<span class="rt" key=${r.key}>${r.label.toLowerCase()} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`), ...warns.map((r) => html`<span class="rwarn" key=${r.key}><${Mark} state="look" />${r.label} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)]} />`; })}
+          ${devices.map((d) => deviceRow(d))}
           ${!devices.length ? html`<div class="rig-none" data-rig-none>
-            <p>No devices yet.</p>
-            ${editMode ? html`<div class="row-flex"><${AddDevice} s=${s} info=${info} scan=${scan} onAdded=${(id: string) => { setPicked(id); setNaming(id); }} />
-</div>` : null}</div>` : null}
-          ${(found || []).map(foundNow).map((f) => (f.known && !f.moved ? null     /* (one of the show's devices, where the show says: its own row says how it is) */
-            : f.moved ? html`<div class="rig-found" key=${f.name + f.host}><${Mark} state="look" /><span class="grow">${f.name} is now at <span class="mono">${f.host}</span></span>
-                <button class="btn small" disabled=${!editMode} onClick=${() => edit([{ op: 'device.set', id: f.known!, props: { host: f.host, ...(f.port ? { port: f.port } : {}) } }], `${f.name}: new address`)}>Use this address</button></div>`
-              : html`<div class="rig-found" key=${f.name + f.host}><${Mark} state="ready" /><span class="grow">${f.name} answered at <span class="mono">${f.host}</span>${f.fw ? html` <span class="dim">· firmware ${f.fw}</span>` : null}</span>
-                <button class="btn small" disabled=${!editMode} onClick=${async () => { const taken = takenIds(s), id = /^[a-z][a-z0-9_]{0,31}$/.test(f.name) && !taken.has(f.name) ? f.name : idFrom(f.name, taken), name = propName(f.name); const r = await edit([{ op: 'device.add', device: { id, name, model: f.kind === 'switch' ? 'ec-prop-switch' : 'ec-prop-light', host: f.host, ...(f.port ? { port: f.port } : {}) } }], `add ${name}`); if (r && !r.error) setPicked(id); }}>Add it</button></div>`))}
-          ${found && !found.length ? html`<div class="rig-found dim"><${Mark} state="unknown" /><span class="grow">Nothing answered</span></div>` : null}` : null}
-        ${items.filter((it) => groupKey(it.group) === g && !(g === 'equipment' && /^device\./.test(String(it.id)))).map((it) => html`<${Row} key=${it.id} item=${it}
-          onPick=${(it.actions || []).some((a) => a.id === 'select' && a.cue) ? () => reveal(it.actions!.find((a) => a.id === 'select')!.cue!) : null}
-          actions=${(it.actions || []).map((a) => ({ id: a.id, label: a.label, run: act(it, a, null), disabled: !editMode && (a.id === 'relink' || !!(a.cmd && a.cmd.op === 'edit')), title: !editMode && (a.id === 'relink' || (a.cmd && a.cmd.op === 'edit')) ? 'Show mode: switch to Edit to change the show' : '' }))} />`)}
-      </div>`)}
-      ${(rig.senders || []).length ? html`<div class="rig-group" data-rig-group="heard">
-        <div class="rig-gl"><span>Heard on the network</span></div>
-        ${rig.senders!.map((x) => { const m: { address?: string; every?: number | null } = (x.messages || [])[0] || {};
-          return html`<div class="rig-found" key=${x.address + x.port}><${Mark} state="unknown" /><span class="grow"><span class="mono">${x.address}</span> sends <span class="mono">${m.address || 'messages'}</span>${m.every ? ` every ${Math.round(m.every * 10) / 10} s` : x.count ? ` (${x.count} so far)` : ''} <span class="dim">· not a device</span></span>
-            <button class="btn small" disabled=${!editMode} onClick=${async () => { const name = `Device at ${x.address}`, id = idFrom(name, takenIds(s)); const r = await edit([{ op: 'device.add', device: { id, name, host: x.address, ...(x.port ? { port: x.port } : {}), alive: { how: 'heartbeat', ...(m.address ? { hears: m.address } : {}), within: 5 } } }], 'a device from what was heard'); if (r && !r.error) { setPicked(id); setNaming(id); } }}>Make it a device</button></div>`; })}
+            <p>No devices yet. A device is a piece of equipment this show talks to: a lighting desk, a projector, a prop.</p>
+            ${editMode ? html`<div class="row-flex"><${AddDevice} s=${s} info=${info} scan=${scan} onAdded=${added} /></div>` : null}</div>` : null}` : null}
+        ${rest.map((it) => itemRow(it))}
+      </div>`; })}
+      ${offered.length || heard.length || (found && !found.length) ? html`<div class="rig-group" data-rig-group="found">
+        <div class="rig-gl"><span>Found on the network</span></div>
+        <div class="rig-explain">${offered.length || (found && !found.length) ? 'Props that answered Look for props.' : ''} ${heard.length ? 'Something sending to this computer that is not one of the show’s devices.' : ''} Nothing here is in the show until you add it.</div>
+        ${offered.map((f) => (f.moved ? html`<div class="rig-found" key=${f.name + f.host}><${Mark} state="look" /><span class="grow">${f.name} is now at <span class="mono">${f.host}</span></span>
+              <button class="btn small" disabled=${!editMode} onClick=${() => edit([{ op: 'device.set', id: f.known!, props: { host: f.host, ...(f.port ? { port: f.port } : {}) } }], `${f.name}: new address`)}>Use this address</button></div>`
+            : html`<div class="rig-found" key=${f.name + f.host}><${Mark} state="ready" /><span class="grow">${f.name} answered at <span class="mono">${f.host}</span>${f.fw ? html` <span class="dim">· firmware ${f.fw}</span>` : null}</span>
+              <button class="btn small" disabled=${!editMode} onClick=${async () => { const taken = takenIds(s), id = /^[a-z][a-z0-9_]{0,31}$/.test(f.name) && !taken.has(f.name) ? f.name : idFrom(f.name, taken), name = propName(f.name); const r = await edit([{ op: 'device.add', device: { id, name, model: f.kind === 'switch' ? 'ec-prop-switch' : 'ec-prop-light', host: f.host, ...(f.port ? { port: f.port } : {}) } }], `add ${name}`); if (r && !r.error) setPicked(id); }}>Add it</button></div>`))}
+        ${found && !found.length ? html`<div class="rig-found dim"><${Mark} state="unknown" /><span class="grow">No prop answered</span></div>` : null}
+        ${heard.map((x) => { const m: { address?: string; every?: number | null } = (x.messages || [])[0] || {};
+          return html`<div class="rig-found" key=${x.address + x.port}><${Mark} state="unknown" /><span class="grow"><span class="mono">${x.address}</span> sends <span class="mono">${m.address || 'messages'}</span>${m.every ? ` every ${Math.round(m.every * 10) / 10} s` : x.count ? ` (${x.count} so far)` : ''}</span>
+            <button class="btn small" disabled=${!editMode} onClick=${async () => { const name = `Device at ${x.address}`, id = idFrom(name, takenIds(s)); const r = await edit([{ op: 'device.add', device: { id, name, host: x.address, ...(x.port ? { port: x.port } : {}), alive: { how: 'heartbeat', ...(m.address ? { hears: m.address } : {}), within: 5 } } }], 'a device from what was heard'); if (r && !r.error) added(id); }}>Make it a device</button></div>`; })}
       </div>` : null}
       ${checks.length || editMode ? html`<div class="rig-group" data-rig-group="before">
-        <div class="rig-gl"><span>Before the show</span>${checks.length ? html`<span class="dim num">${ticked} of ${checks.length}</span>` : null}<span class="grow"></span>
+        <div class="rig-gl"><span>Before the show</span>${checks.length ? html`<span class="dim num">${ticked} of ${checks.length} done</span>` : null}<span class="grow"></span>
           ${checks.length ? html`<button class="btn small" data-rig-again disabled=${!ticked} onClick=${() => ask({ op: 'rig-ticks-clear' }, say)} title="Clear every tick">Start again</button>` : null}</div>
         ${checks.map((c) => html`<div class=${cx('rig-check', ticks[c.id] && 'done')} key=${c.id} data-rig-tick=${c.id}>
           <button class="tick" role="checkbox" aria-checked=${ticks[c.id] ? 'true' : 'false'} title=${ticks[c.id] ? 'Untick' : 'Tick when done'} onClick=${() => ask({ op: 'rig-tick', id: c.id, on: !ticks[c.id] }, say)}>${ticks[c.id] ? '☑' : '☐'}</button>
