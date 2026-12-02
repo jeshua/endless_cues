@@ -57,6 +57,7 @@ async function micChecks({ host, check, until, sleep, page, shot, win }: Pick<Sm
   await shot('9-mics');
   check('View ▸ Mics: a card for each mic, its meters moving', drawn, await page(`(() => { const d = document.querySelector('[data-mics]'); return d ? d.textContent.slice(0, 300) : 'no drawer'; })()`));
   await designChecks({ host, check, until, sleep, page, shot }, 'mic2', 'Web Audio');
+  await drawerChecks({ host, check, until, sleep, page, shot, win });
 
   // a mic a cue has muted, unmuted in the drawer in Edit mode: the show says it is on, and what the cue did is let go of
   host.cmd({ op: 'mics-set', strip: 'mic1', mute: true });
@@ -87,9 +88,11 @@ async function micChecks({ host, check, until, sleep, page, shot, win }: Pick<Sm
   edit([{ op: 'show.set', path: 'settings.mics.strips', value: both }], 'mic2 again');
   check('a mic removed and added again starts afresh: nothing a cue changed on the old one', await until(() => !snap().mics.live.mic2, 2000), snap().mics.live);
 
-  // the rig off closes every strip
+  // the rig off closes every strip, and the drawer says so in a line and one button
   edit([{ op: 'show.set', path: 'settings.mics.on', value: false }], 'rig off');
   check('the rig off: no strip is left in the audio window', await until(async () => (await av<number>('rig.strips.size')) === 0, 3000));
+  check('…and the drawer is one line and one button', await until(() => page<boolean>(`(() => { const e = document.querySelector('[data-mics-empty]'); return !!e && e.textContent.trim().startsWith('No mic rig.') && e.querySelectorAll('button').length === 1; })()`), 2000));
+  await shot('9-mics-empty');
   win.webContents.send('ec-menu', 'mics');
   while (host.document.undoStack.length > depth) host.cmd({ op: 'undo' });
   await sleep(200);
@@ -155,8 +158,9 @@ async function designChecks({ host, check, until, sleep, page, shot }: Pick<Smok
   const m = () => (snap().mics.meters as Record<string, { dry?: number; wet?: number }>)[strip] || {};
   const doc = host.document.doc;
   host.cmd({ op: 'mics-design', strip, voice: 'giant' });
-  check(`${on}: the voice designer opens on a mic with a built-in voice, read-only, and the drawer shows it`, !!d() && d()!.base === 'giant' && d()!.builtIn && !d()!.dirty
-    && await until(() => page<boolean>(`!!document.querySelector('[data-mic-design] [data-device="pitch"]') && !!document.querySelector('[data-mic-design] [data-device="reverb"]')`), 3000), d());
+  check(`${on}: the voice designer opens on a mic with a built-in voice, read-only, and the drawer shows it, every device of its rack in sight`, !!d() && d()!.base === 'giant' && d()!.builtIn && !d()!.dirty
+    && await until(() => page<boolean>(`!!document.querySelector('[data-mic-design] [data-device="pitch"]') && !!document.querySelector('[data-mic-design] [data-device="reverb"]')`), 3000)
+    && await page<boolean>(`(() => { const box = document.querySelector('[data-mic-design]').getBoundingClientRect(); return [...document.querySelectorAll('[data-mic-design] [data-device]')].every((e) => e.getBoundingClientRect().right <= box.right + 1); })()`), d());
   await shot(`9-mics-design-${on.toLowerCase().replace(/ /g, '-')}`);
   // a knob turned: a low pass far down on the voice: what comes out of it falls well under the dry mic
   const open = await until(() => typeof m().wet === 'number' && typeof m().dry === 'number', 3000);
@@ -181,6 +185,70 @@ async function designChecks({ host, check, until, sleep, page, shot }: Pick<Smok
   host.cmd({ op: 'edit', ops: [{ op: 'cue.add', cue: { type: 'mics', number: `DV-${on}`, mics: [{ strip, voice: 'smoke-voice' }] }, list: doc.lists[0].id }], label: 'mics cue (designed voice)' });
   host.cmd({ op: 'fire', number: `DV-${on}` });
   check(`${on}: a Mics cue gives a mic the new voice`, await until(() => !!snap().mics.live[strip] && snap().mics.live[strip].voice === 'smoke-voice', 2000) && await until(() => typeof m().wet === 'number', 2000), [snap().mics.live, m()]);
+}
+
+/**
+ * The drawer as the rest of the window is held to (07, docs/specs/19-mics.md): 1–9 give the chosen mic a voice after
+ * the cues' hotkeys, a level dragged moves the sound before it is let go, a change by a cue said on the card with
+ * ↺, Show mode locks Replay and editing, a Mics cue is named by its mics' names, and pictures at 1024 wide and in
+ * Graphite.
+ */
+async function drawerChecks({ host, check, until, sleep, page, shot, win }: Pick<Smoke, 'host' | 'check' | 'until' | 'sleep' | 'page' | 'shot' | 'win'>) {
+  const snap = () => host.snapshot() as Snap & { mics: Now & { by: Record<string, string> } };
+  const strip = (id: string) => host.document.doc.settings.mics.strips.find((x) => x.id === id)!;
+  const key = (k: string) => page(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, code: 'Digit' + ${JSON.stringify(k)}, bubbles: true }))`);
+  const doc = host.document.doc;
+  // a click on a card chooses it; 2 is the second voice in its list (built in: Telephone), written to the show in Edit mode
+  await page(`document.querySelector('[data-mic="mic1"] .mic-meters').click()`);
+  await sleep(150);
+  await key('2');
+  check('keys: a card clicked, 2 gives that mic the second voice (the window passes it on, after the hotkeys)', await until(() => strip('mic1').voice === 'telephone', 2000), strip('mic1').voice);
+  // a digit a cue has as its hotkey is the cue's
+  host.cmd({ op: 'edit', ops: [{ op: 'cue.add', cue: { type: 'memo', number: 'HK3', name: 'hotkey three', hotkey: '3' }, list: doc.lists[0].id }], label: 'a hotkey' });
+  await sleep(200);
+  await key('3');
+  await sleep(300);
+  check('…a digit that is a cue’s hotkey fires the cue, and leaves the mic alone', strip('mic1').voice === 'telephone' && host.showLog.tail(10).some((l) => /hotkey three/.test(l.text)), [strip('mic1').voice, host.showLog.tail(4)]);
+  host.cmd({ op: 'undo' });
+  // a level dragged: the sound moves as it goes (the rig as it is now), and is written when let go of
+  const dragged = await page(`(() => { const r = document.querySelector('[data-mic="mic1"] .mic-row input[aria-label="Level"]'); if (!r) return 'no slider'; r.value = '-12'; r.dispatchEvent(new Event('input', { bubbles: true })); return [r.value, r.dataset.moved]; })()`);
+  const moving = await until(() => !!snap().mics.live.mic1 && snap().mics.live.mic1.level === -12, 2000);
+  const notYet = strip('mic1').level !== -12;
+  await page(`(() => { const r = document.querySelector('[data-mic="mic1"] .mic-row input[aria-label="Level"]'); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  check('a level dragged moves the mic as it goes, and is written to the show when let go of', moving && notYet && await until(() => strip('mic1').level === -12 && !(snap().mics.live.mic1 && snap().mics.live.mic1.level !== undefined), 2000), [dragged, moving, notYet, snap().mics.live.mic1, strip('mic1').level]);
+  // a cue's change said on the card, in words, with ↺ back to the show's
+  host.cmd({ op: 'edit', ops: [{ op: 'cue.add', cue: { type: 'mics', number: 'MX9', mics: [{ strip: 'mic1', level: -20 }] }, list: doc.lists[0].id }], label: 'mics cue' });
+  host.cmd({ op: 'fire', number: 'MX9' });
+  check('a mic a cue has changed says so on its card: “Changed by cue MX9”', await until(() => page<boolean>(`/Changed by cue MX9: level/.test((document.querySelector('[data-mic="mic1"] [data-mic-changed]') || {}).textContent || '')`), 2000));
+  await page(`document.querySelector('[data-mic="mic1"] [data-mic-revert]').click()`);
+  check('…and ↺ puts it back to the show’s', await until(() => !snap().mics.live.mic1, 2000), snap().mics.live);
+  // the Mics cue in the list and the inspector: named by its mics' names, its changes in plain words
+  const rowJs = `[...document.querySelectorAll('.list tbody tr')].find((r) => /Mic 1: −?-?20 dB/.test((r.querySelector('.c-name') || {}).textContent || ''))`;
+  check('a Mics cue is named by what it changes, in its mics’ names', await until(() => page<boolean>(`!!${rowJs}`), 2000), await page(`[...document.querySelectorAll('.list tbody tr .c-name')].map((x) => x.textContent).filter((t) => /Mic/.test(t))`));
+  await page(`${rowJs}.click()`);
+  await sleep(200);
+  await page(`(() => { const b = [...document.querySelectorAll('.inspector .tabs button')].find((x) => /Mics/.test(x.textContent)); if (b) b.click(); })()`);
+  check('…and its inspector row has the voice, mute, a level in dB and a mix', await until(() => page<boolean>(`(() => { const r = document.querySelector('.inspector [data-mic-change="0"]'); return !!r && /dB/.test(r.textContent) && !!r.querySelector('input[placeholder="mix"]'); })()`), 2000));
+  await shot('9-mics-cue-inspector');
+  host.cmd({ op: 'undo' });
+  // Show mode: the show locked here too; Replay is for rehearsals
+  host.cmd({ op: 'mode', mode: 'show' });
+  const r = host.cmd({ op: 'mics-replay', on: true }) as { error?: string };
+  check('Show mode: Replay refused with the reason, its button and take picker locked, no Design or Add, the cards still mute', /Show mode: Replay is for rehearsals/.test(r.error || '')
+    && await until(() => page<boolean>(`!!document.querySelector('[data-mics-replay-go][disabled]') && !!document.querySelector('[data-mics-take][disabled]') && !document.querySelector('[data-mic-design-open]') && !document.querySelector('[data-mics-add]') && !!document.querySelector('[data-mic="mic1"] [data-mic-mute]:not([disabled])')`), 2000), r);
+  await shot('9-mics-show-mode');
+  host.cmd({ op: 'mode', mode: 'edit' });
+  // the drawer at 1024 wide, and in Graphite
+  win.setSize(1024, 760);
+  await sleep(400);
+  await shot('9-mics-1024');
+  check('at 1024 wide nothing in the drawer is wider than it', await page<boolean>(`(() => { const d = document.querySelector('[data-mics]'); const w = d.getBoundingClientRect().right + 1; return [...d.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= w); })()`),
+    await page(`(() => { const d = document.querySelector('[data-mics]'); const w = d.getBoundingClientRect().right + 1; return [...d.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > w).slice(0, 4).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right - w)); })()`));
+  win.setSize(1480, 940);
+  await page('document.documentElement.dataset.theme = "graphite"');
+  await sleep(300);
+  await shot('9-mics-graphite');
+  await page('document.documentElement.dataset.theme = "lab"');
 }
 
 /** The designer's source: a stretch of a take, round and round, on one mic, the others off, then the mics back. */

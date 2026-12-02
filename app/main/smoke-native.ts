@@ -73,8 +73,8 @@ async function nativeMics({ host, check, until, page, sleep, shot }: Pick<Smoke,
   check('the mic rig on the native engine: its input said (a stand-in), each strip heard on its bus by its meters', await until(() => !!now().input && now().input!.ok && meter(a.id).in > -40 && meter(a.id).out > -45 && meter(b.id).out > -55, 6000), [now()]);
   // the drawer says how its input keeps in step (a stand-in never slips)
   await page(`document.querySelector('[data-mics-button]').click()`);
-  const counts = await until(() => page<boolean>(`/In step.*0 slipped · 0 dry · 0 moved · 0 lost/.test((document.querySelector('[data-mics-counts]') || {}).textContent || '')`), 3000);
-  check('…the Mics drawer says how its input keeps in step: nothing slipped, dry, moved or lost', counts, await page(`(document.querySelector('[data-mics]') || {}).textContent?.slice(0, 300)`));
+  const counts = await until(() => page<boolean>(`/In step: nothing slipped/.test((document.querySelector('[data-mics-input-chip]') || {}).title || '') && !document.querySelector('[data-mics-counts]')`), 3000);
+  check('…the Mics drawer says how its input keeps in step, in the input’s title while nothing has slipped (no line of zeros)', counts, await page(`(document.querySelector('[data-mics-input-chip]') || {}).title`));
   await designChecks({ host, check, until, sleep, page, shot }, b.id, 'Native');
   await page(`document.querySelector('[data-mics-button]').click()`);
   host.cmd({ op: 'mics-set', strip: a.id, mute: true });

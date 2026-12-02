@@ -440,7 +440,7 @@ input.bad { border-color: var(--danger); }
 .listpick button.on { background: var(--accent-wash); color: var(--text-0); }
 
 /* ── drawers: the assistant, versions ─────────────────────────────────── */
-.drawer-pane { border-left: 1px solid var(--line); display: grid; grid-template-rows: 40px 1fr auto; min-height: 0; }
+.drawer-pane { border-left: 1px solid var(--line); display: grid; grid-template-rows: 40px 1fr auto; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .drawer-head { display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .drawer-body { overflow: auto; min-height: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 /* (nothing in a drawer is squeezed to make room: the body scrolls. A review card clips its corners, and a clipped box would otherwise be the one to shrink, hiding its Accept) */
@@ -500,21 +500,38 @@ input.bad { border-color: var(--danger); }
 .mic-banner b { color: var(--standby); }
 .mic-banner .btn { margin-left: auto; }
 .mic-banner .btn + .btn { margin-left: 0; }
+/* a level on a card: Lights' slider and typed number, across the row */
+.mic-row > .mic-level { grid-column: 2 / -1; grid-template-columns: 1fr auto; }
+.mic-num { display: inline-flex; align-items: center; gap: 4px; }
+.mic-num input[type=text] { width: 46px; text-align: right; }
+.mic-row > label { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.mic-row > .row-flex { grid-column: 2 / -1; gap: 4px; flex-wrap: wrap; }
+.mic-top .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.mic-changed { display: flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--standby); }
+.mic-changed .btn { margin-left: auto; color: var(--standby); }
+.mic-add { align-self: flex-start; }
+.mic-more .mic-row.mic-del { display: flex; justify-content: flex-end; }
+.chip[data-mics-input-chip] { cursor: pointer; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.mic-change { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mic-change > select { width: auto; flex: 1 1 110px; min-width: 0; }
+.mics [data-mics-take] { width: auto; flex: 1 1 120px; min-width: 0; }
+.mic-design-save { display: flex; flex-wrap: wrap; gap: 6px; }
 /* the voice designer: rows of controls that wrap, then the inspector's rack */
 .mic-design { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-1); }
 .mic-design .lx-section { margin: 0; }
 .mic-design .mic-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mic-design .mic-row > label { width: 64px; flex: none; }
-.mic-design .mic-row input[type=range] { flex: 1 1 90px; min-width: 70px; max-width: 200px; width: auto; }
+.mic-design .mic-row > .mic-level { flex: 1 1 160px; min-width: 0; }
 .mic-design .mic-row > select { flex: 1 1 120px; min-width: 90px; max-width: 220px; }
 .mic-design-head .lx-section { margin: 0; }
-.mic-design .mic-row input[type=text] { width: 120px; }
+.mic-design-save input[type=text] { width: 120px; }
 .mic-design [data-design-diff] { white-space: nowrap; }
-.mic-design .rack { overflow-x: auto; }
+/* (in the drawer the rack wraps: every device in sight, none cut at its edge) */
+.mic-design .rack { flex-wrap: wrap; overflow: visible; }
+.mic-design .rack-add { min-height: 64px; }
 .mic-span { display: inline-flex; align-items: center; gap: 4px; }
 .mic-design .mic-span input[type=text] { width: 52px; }
 .mic-changes { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-.mic-change { display: grid; grid-template-columns: 1.2fr 1.4fr 1fr 64px auto; gap: 4px; width: 100%; }
 .lx-param { display: grid; grid-template-columns: 104px 1fr; gap: 8px; align-items: center; min-height: 24px; }
 .lx-param .nm { color: var(--text-1); }
 .lx-param input[type=color] { width: 44px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: var(--radius-s); background: transparent; }

@@ -713,6 +713,8 @@ function App() {
         const id = base && st.hotkeys.get(`${e.shiftKey ? 'shift+' : ''}${e.altKey ? 'alt+' : ''}${base}`);
         if (id) { e.preventDefault(); if (!e.repeat) { cmd({ op: 'start', id, from: 'hotkey' }); st.down = { ...(st.down || {}), [e.code || e.key]: id }; } return; }
       }
+      // a digit not a cue's hotkey: a voice for the mic chosen in the Mics drawer, while it is open (Mics.ts)
+      if (!mod(e) && /^[0-9]$/.test(e.key) && typeof window.ecMicsKey === 'function' && window.ecMicsKey(e)) { e.preventDefault(); return; }
       // the keys as this person has set them (Settings ▸ Keys): a key bound to an action is handled as that action's
       // own key would be; a key that was an action's and has been taken off it does nothing. ⌘ shortcuts are not remapped.
       const pressed = comboOf(e);
