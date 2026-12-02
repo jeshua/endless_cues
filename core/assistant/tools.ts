@@ -480,6 +480,8 @@ const OPERATIONS = () => [
   '  { "op": "list.cart", "id": "…", "rows": 3, "columns": 4 }      resize a cart, or make a list one ("rows": null: a plain list again)',
   '  { "op": "show.set", "path": "settings.go.panicFade", "value": 2 }      see SETTINGS',
   '  { "op": "device.add", "device": { … } }   { "op": "device.set", "id": "lantern_a", "props": { … } }   { "op": "device.remove", "id": "lantern_a" }      see DEVICES',
+  '  { "op": "voice.add", "voice": { "name": "Elder", "chain": { … }, "eq": { … }, "gain": 2 } }   { "op": "voice.set", "id": "elder", "props": { "gain": 0 } }   { "op": "voice.rename", "id": "elder", "name": "…" }   { "op": "voice.remove", "id": "elder" }',
+  '      the mic rig\'s own voices (settings.mics.voices; a chain as a cue\'s). The built-in ones are read-only. voice.remove is refused while a mic or a Mics cue uses it (it says which); "force": true lets them go.',
   `An operation takes only these keys: ${Object.entries(OP_KEYS).map(([op, keys]) => `${op}: ${keys.join(', ')}`).join(' · ')}.`,
   'Naming cues: "#<number>"; an id as shown in [brackets] (the outline shows one only for a cue with no number, or with a number another cue has); or "@<ref>" (only inside the batch that made it: later, the id the answer gave).',
   'Units: times in seconds; levels in dB (0 = the file\'s own level, -60 is silence).',

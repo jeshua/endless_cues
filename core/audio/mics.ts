@@ -18,6 +18,8 @@
  *   trouble(value)                 what is wrong with a rig, as sentences (what an edit is refused for)
  *   problems(mics, buses)          { id, level, why }: what "Check the show" says about the rig
  *   VOICES, voiceOf(id, mics)      the built-in voices; a voice by id (the show's own first)
+ *   matchGain(dry, wet, now)       the designer's level match: the gain that makes a voice as loud as the dry mic
+ *   voiceIdFor(name, voices), voiceUses(id, mics, cues)   a new voice's id; the strips and Mics cues using one
  *   applyChanges(live, changes)    a Mics cue's changes on the strips as they now are (the host keeps that state)
  *   frontOf(strip), CLEANUP        what the audio window's mic front kernel is set to (core/audio/chain.ts MicFront)
  *
@@ -53,7 +55,8 @@ export interface MicStrip {
   /** how much of the voice over the dry mic, 0–1 */
   mix: number;
 }
-export interface MicVoice { name: string; chain?: ChainValue | null; eq?: EqValue | null; help?: string }
+/** A voice: its tools and eq, and its output gain (dB: what brings it level with the dry mic, `matchGain`). */
+export interface MicVoice { name: string; chain?: ChainValue | null; eq?: EqValue | null; gain?: number; help?: string }
 export interface MicsSettings { on: boolean; input: string; strips: MicStrip[]; voices: Record<string, MicVoice> }
 /** One strip's change from a Mics cue: any of these, the rest left as they are. */
 export interface MicChange { strip: string; voice?: string; mute?: boolean; level?: number; mix?: number }
@@ -142,10 +145,59 @@ function cleanStrip(raw: unknown, buses: { id: string; kind?: string }[], taken:
   } };
 }
 
+/** A voice as this version keeps it (none: not a voice). */
 function cleanVoice(raw: unknown): MicVoice | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const r = raw as Loose;
-  return { name: String(r.name || 'Voice').slice(0, 40), chain: (r.chain && typeof r.chain === 'object' ? r.chain : null) as ChainValue | null, eq: (r.eq && typeof r.eq === 'object' ? r.eq : null) as EqValue | null };
+  const v: MicVoice = { name: String(r.name || 'Voice').slice(0, 40), chain: (r.chain && typeof r.chain === 'object' ? r.chain : null) as ChainValue | null, eq: (r.eq && typeof r.eq === 'object' ? r.eq : null) as EqValue | null };
+  const gain = num(r.gain, 0, -GAIN_MAX, GAIN_MAX);
+  if (gain) v.gain = gain;
+  return v;
+}
+
+// ── designing a voice ─────────────────────────────────────────────────────
+// A voice is designed on a mic as it is heard (the Mics drawer's Design): knob turns are the rig's as it is now, and
+// only Save writes the show. Two things here are the designer's arithmetic.
+
+/** How far a voice's output gain may go either way (dB). */
+const GAIN_MAX = 24;
+
+/** The level of a stretch of meter readings (each the RMS of a short look, in dBFS): their mean power, in dB. Readings
+ *  of nothing (below −70 dBFS, the gaps between words) are not counted; none left: null. */
+function energyDb(readings: number[]): number | null {
+  const live = readings.filter((d) => Number.isFinite(d) && d > -70);
+  if (!live.length) return null;
+  const mean = live.reduce((a, d) => a + 10 ** (d / 10), 0) / live.length;
+  return 10 * Math.log10(mean);
+}
+
+/**
+ * Level match: the output gain that makes a voice as loud as the dry mic, from the same stretch of the source read
+ * both ways (the front's output, and the voice's output before its gain). `dry` and `wet` are RMS readings in dBFS
+ * taken together. Gives { gain, diff }: the gain to set (dB, a tenth at a time, within ±24), and how far the voice at
+ * its gain `now` was from the dry mic (dB; + louder). Nothing to go on (silence): null.
+ */
+function matchGain(dry: number[], wet: number[], now = 0): { gain: number; diff: number } | null {
+  const d = energyDb(dry), w = energyDb(wet);
+  if (d === null || w === null) return null;
+  const round = (x: number) => Math.round(x * 10) / 10 + 0;
+  return { gain: round(clamp(d - w, -GAIN_MAX, GAIN_MAX)), diff: round(w + now - d) };
+}
+
+/** An id for a new voice of the show, from its name: lower-case, unused by the show's voices and the built-in ones. */
+function voiceIdFor(name: string, voices: Record<string, MicVoice> = {}): string {
+  const base = (String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').replace(/-+$/, '').slice(0, 28)) || 'voice';
+  let id = base, n = 2;
+  while (voices[id] || VOICES[id]) id = `${base}-${n++}`;
+  return id;
+}
+
+/** Who uses a voice: the strips that have it, and the Mics cues that change a mic to it (by id). */
+function voiceUses(id: string, mics: Pick<MicsSettings, 'strips'>, cues: { id: string; type: string; number?: string; name?: string; mics?: MicChange[] }[]): { strips: string[]; cues: string[] } {
+  return {
+    strips: mics.strips.filter((s) => s.voice === id).map((s) => s.id),
+    cues: cues.filter((c) => c.type === 'mics' && Array.isArray(c.mics) && c.mics.some((m) => m.voice === id)).map((c) => c.id),
+  };
 }
 
 /** The rig as this version keeps it; what had to be left out, said. */
@@ -186,6 +238,7 @@ function problems(mics: MicsSettings | undefined, buses: { id: string }[]): { id
   const out: { id: string; level: 'error' | 'warning'; why: string }[] = [];
   if (!mics || !mics.on) return out;
   const ids = new Set(buses.map((b) => b.id)), byChannel = new Map<number, string>();
+  // (a Mics cue naming a voice that is not there is the cue's own problem: core/show/show.ts problems)
   for (const s of mics.strips) {
     if (!ids.has(s.bus)) out.push({ id: `mics:${s.id}`, level: 'error', why: `the mic ${s.name} is on a bus that is not there (${s.bus})` });
     if (s.voice && !voiceOf(s.voice, mics)) out.push({ id: `mics:${s.id}`, level: 'warning', why: `the mic ${s.name} has a voice that is not there (${s.voice}): it is heard as it is` });
@@ -297,4 +350,4 @@ function changeText(c: MicChange, mics?: Pick<MicsSettings, 'voices' | 'strips'>
   return `${s ? s.name : c.strip}: ${parts.join(', ')}`;
 }
 
-export { MAX_STRIPS, CLEANUP, STRIP_RANGES, VOICES, defaults, defaultCleanup, newStrip, busFor, cleanMics, cleanStrip, cleanChanges, trouble, problems, voiceOf, applyChanges, frontOf, changeText, liveAfter, liveAfterReset, liveCleared, livePruned };
+export { MAX_STRIPS, CLEANUP, STRIP_RANGES, VOICES, GAIN_MAX, cleanVoice, energyDb, matchGain, voiceIdFor, voiceUses, defaults, defaultCleanup, newStrip, busFor, cleanMics, cleanStrip, cleanChanges, trouble, problems, voiceOf, applyChanges, frontOf, changeText, liveAfter, liveAfterReset, liveCleared, livePruned };

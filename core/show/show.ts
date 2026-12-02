@@ -328,6 +328,7 @@ function problems(doc: ShowDoc): Problem[] {
     if (c.type === 'video' && c.file && !mediaKind(c.file)) out.push({ id: c.id, level: 'warning', why: `a .${String(c.file).split('.').pop()} file may not play` });
     if ((c.type === 'audio' || c.type === 'mic' || c.type === 'video' || c.type === 'fade') && Number(c[c.type === 'fade' ? 'db' : 'gainDb']) > levelMax && !(c.type === 'fade' && c.relative)) out.push({ id: c.id, level: 'warning', why: `+${Number(c[c.type === 'fade' ? 'db' : 'gainDb'])} dB is above this show’s maximum: plays at +${levelMax} dB` });
     if (c.chain && c.chain.bypass) out.push({ id: c.id, level: 'warning', why: 'its sound design is bypassed: no tools, no eq' });
+    if (c.type === 'mics') for (const m of Array.isArray(c.mics) ? c.mics : []) if (m.voice && !mics.voiceOf(m.voice, doc.settings.mics)) out.push({ id: c.id, level: 'warning', why: `gives ${m.strip} the voice “${m.voice}”, which is not there: the mic is heard as it is` });
     if (c.type === 'audio' && c.preservePitch && Number(c.rate) > 0 && Number(c.rate) !== 1 && ((c.loops && c.loops.length) || (c.loop && Number(c.cutAt) > 0) || Number(c.plays) > 1)) out.push({ id: c.id, level: 'warning', why: 'with Keep pitch at a rate other than 1, its loops and play count will not go round' });
     if ((c.type === 'audio' || c.type === 'mic' || c.type === 'video') && c.bus && !buses.has(c.bus)) out.push({ id: c.id, level: 'warning', why: `no bus “${c.bus}”: plays on ${[...buses][0]}` });
     if (c.type === 'network' && c.patch && !patches.has(c.patch)) {

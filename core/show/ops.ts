@@ -24,6 +24,12 @@
  *                                                           with `model` and no commands, the model's are copied in
  *   { op: 'device.set',    id, props: { field: value | null } }     null clears; commands, reports and alive are set whole
  *   { op: 'device.remove', id }                             cues that named it become broken
+ *   { op: 'voice.add',    voice: { name, chain?, eq?, gain? }, id? }   a voice of the mic rig's (settings.mics.voices);
+ *                                                           `id` made from the name if left out; never a built-in's id
+ *   { op: 'voice.set',    id, props: { name?, chain?, eq?, gain? } }   null clears; a built-in voice is read-only
+ *   { op: 'voice.rename', id, name }
+ *   { op: 'voice.remove', id, force? }                      refused while a mic or a Mics cue uses it; with force,
+ *                                                           those let go of it (the mic is heard as it is)
  *
  * A cue may be named by its id, or by "#<number>" (its cue number) — which is how
  * people, and the assistant, talk about cues. A cue added earlier in the same
@@ -72,7 +78,11 @@ export type Op =
   | { op: 'show.set'; path: string; value: unknown }
   | { op: 'device.add'; device: Partial<Device> }
   | { op: 'device.set'; id: string; props: Props }
-  | { op: 'device.remove'; id: string };
+  | { op: 'device.remove'; id: string }
+  | { op: 'voice.add'; voice: Partial<micsModel.MicVoice>; id?: string }
+  | { op: 'voice.set'; id: string; props: Props }
+  | { op: 'voice.rename'; id: string; name: string }
+  | { op: 'voice.remove'; id: string; force?: boolean };
 export type OpName = Op['op'];
 
 /** What applyOps gives back: the new show, the ids of the cues it made, their refs, and the devices it touched. */
@@ -104,6 +114,10 @@ const OP_KEYS: Record<OpName, string[]> = {
   'device.add': ['device'],
   'device.set': ['id', 'props'],
   'device.remove': ['id'],
+  'voice.add': ['voice', 'id'],
+  'voice.set': ['id', 'props'],
+  'voice.rename': ['id', 'name'],
+  'voice.remove': ['id', 'force'],
 };
 const DEVICE_OPS = 'device.add, device.set and device.remove';
 
@@ -156,8 +170,19 @@ function shaped(o: any, doc: ShowDoc, fail: (msg: string) => never): Op {
     case 'device.remove':
       if (!o.id) fail('"id" is required: the device to remove');
       break;
+    case 'voice.add':
+      if (!o.voice || typeof o.voice !== 'object' || Array.isArray(o.voice)) fail('"voice" is required: { "name": …, "chain"?: …, "eq"?: …, "gain"?: dB }');
+      break;
+    case 'voice.set':
+      if (!o.props || typeof o.props !== 'object' || Array.isArray(o.props) || !Object.keys(o.props).length) fail('"props" is required: what to change, { "name"?, "chain"?, "eq"?, "gain"? }');
+      break;
+    case 'voice.rename':
+      if (typeof o.name !== 'string' || !o.name.trim()) fail('"name" is required: the voice’s new name');
+      break;
     case 'show.set':
       if (!('value' in o)) fail('"value" is required');
+      // (a voice has strips and Mics cues that name it: changed by its own operations, which say who uses it)
+      if (String(o.path || '').startsWith('settings.mics.voices')) fail('the rig’s voices are changed with voice.add, voice.set, voice.rename and voice.remove, not show.set');
       // (a device has commands that must fit their messages, and an id cues hold on to: it is changed by its own operations, which check both)
       // (the whole of settings.rig may be set, which is how another show's settings file brings its equipment: every device in it is still held to the same checks when the batch ends)
       if (String(o.path || '').startsWith('settings.rig.devices')) fail(`devices are added and changed with ${DEVICE_OPS}, not show.set`);
@@ -455,6 +480,54 @@ function applyOps(input: ShowDoc, ops: readonly Op[]): Applied {
         if (i < 0) fail(`no device with the id “${o.id}” (the show has: ${rig.devices.map((d) => d.id).join(', ') || 'none'})`);
         rig.devices.splice(i, 1);
         if (devices.added.includes(o.id)) devices.added.splice(devices.added.indexOf(o.id), 1); else devices.removed.push(o.id);
+        break;
+      }
+      // ── the mic rig's voices (core/audio/mics.ts): a built-in voice is read-only; one in use is not removed unawares ──
+      case 'voice.add': {
+        const m = doc.settings.mics;
+        const v = micsModel.cleanVoice(o.voice);
+        if (!v || typeof o.voice.name !== 'string' || !o.voice.name.trim()) fail('a voice needs a name');
+        const id = o.id ? String(o.id) : micsModel.voiceIdFor(v!.name, m.voices);
+        if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) fail(`a voice's id “${id}” is lower-case letters, digits and -, starting with a letter`);
+        if (micsModel.VOICES[id]) fail(`“${id}” is a built-in voice's id (built-in voices are read-only: give the copy another id)`);
+        if (m.voices[id]) fail(`the show already has a voice “${id}” (${m.voices[id].name}): change it with voice.set`);
+        m.voices[id] = v!;
+        break;
+      }
+      case 'voice.set':
+      case 'voice.rename': {
+        const m = doc.settings.mics;
+        const id = String(o.id || '');
+        if (!m.voices[id]) fail(micsModel.VOICES[id] ? `“${id}” is a built-in voice: it is read-only (save a copy with voice.add)` : `the show has no voice “${id}” (it has: ${Object.keys(m.voices).join(', ') || 'none'})`);
+        const props: Props = o.op === 'voice.rename' ? { name: o.name } : o.props;
+        const next: Record<string, unknown> = { ...clone(m.voices[id]) };
+        for (const [key, value] of Object.entries(props)) {
+          if (!['name', 'chain', 'eq', 'gain'].includes(key)) fail(`a voice has no “${key}” (it has: name, chain, eq, gain)`);
+          if (key === 'name' && (typeof value !== 'string' || !value.trim())) fail('a voice needs a name');
+          if (key === 'gain' && value != null && !Number.isFinite(Number(value))) fail('a voice’s gain is a number of dB');
+          if (value === null || value === undefined) delete next[key]; else next[key] = clone(value);
+        }
+        m.voices[id] = micsModel.cleanVoice(next)!;
+        break;
+      }
+      case 'voice.remove': {
+        const m = doc.settings.mics;
+        const id = String(o.id || '');
+        if (!m.voices[id]) fail(micsModel.VOICES[id] ? `“${id}” is a built-in voice: it cannot be removed` : `the show has no voice “${id}”`);
+        const all: Cue[] = [];
+        show.walk(doc, (c) => { all.push(c); });
+        const uses = micsModel.voiceUses(id, m, all as Parameters<typeof micsModel.voiceUses>[2]);
+        if ((uses.strips.length || uses.cues.length) && !o.force) {
+          const said = [...uses.strips.map((s) => (m.strips.find((x) => x.id === s) || { name: s }).name), ...uses.cues.map((c) => { const q = all.find((x) => x.id === c)!; return `cue ${q.number || q.name || q.id}`; })];
+          fail(`the voice ${m.voices[id].name} is in use (${said.join(', ')}): change those first, or remove it with "force": true (they are then heard as they are)`);
+        }
+        for (const s of m.strips) if (s.voice === id) s.voice = '';
+        for (const c of all) {
+          if (c.type !== 'mics' || !Array.isArray(c.mics)) continue;
+          const kept = c.mics.map((x) => { if (x.voice !== id) return x; const { voice: _gone, ...rest } = x; return rest; }).filter((x) => Object.keys(x).length > 1);
+          if (kept.length) c.mics = kept; else delete c.mics;
+        }
+        delete m.voices[id];
         break;
       }
       default: fail('unknown operation');
