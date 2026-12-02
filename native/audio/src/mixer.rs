@@ -386,6 +386,7 @@ impl Mixer {
         let ch = self.channels;
         let frames = out.len() / ch;
         self.meters.latency_ns.store(latency_ns, Relaxed);
+        self.rig.out_frames = frames;
         let frame0 = self.frame;
         let mut at = 0;
         while at < frames {

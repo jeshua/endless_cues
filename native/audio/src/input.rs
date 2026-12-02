@@ -2,14 +2,19 @@
 //! buffer into the ring the audio thread reads (rig.rs `InputSide`). Every channel the device gives, at the output's
 //! rate (a device that cannot run at that rate is refused with the reason: this engine does not convert an input's
 //! rate). On a Mac an interface's input and output are two streams on one clock, so its ring never drifts; an input
-//! that is another device has its own clock, and the ring absorbs the difference a frame at a time.
+//! that is another device has its own clock, and the ring absorbs the difference a frame at a time. The device is
+//! opened with all the channels it has (one asked for fewer may refuse); the first `MAX_IN` of them are kept.
+//!
+//! Its callback says the buffer it was really given, and when (`InputShared`): the ring is held by the first, and the
+//! second is how an input that stops sending without an error is found (control.rs `mics_watch`).
 //!
 //! A device found again is found by its id only (`id_of`): with none named, the system's default AS IT IS when the
 //! rig opens it, kept by its own id, so a pulled interface is never replaced by the computer's own microphone.
 
 use crate::control::In;
 use crate::device::{id_of, name_of};
-use crate::rig::{InputSide, MAX_IN};
+use crate::rig::{InputShared, InputSide, MAX_IN};
+use crate::shared::now_ns;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use crossbeam_channel::Sender;
@@ -24,11 +29,7 @@ pub struct InputDev {
     pub label: String,
     pub channels: usize,
     pub frames: u32,
-}
-
-/// The fill the rig holds its input's ring at: one input buffer and a little more (frames).
-pub fn target_of(buffer: u32) -> usize {
-    (buffer.max(32) as usize) + 64
+    pub shared: Arc<InputShared>,
 }
 
 /// The input named `id` (None: the default as it is now), at `sr`, with as many channels as it gives.
@@ -59,9 +60,9 @@ pub fn open(id: Option<&str>, sr: f64, buffer: u32, errors: Sender<In>) -> Resul
         ));
     };
     let cfg = range.with_sample_rate(rate);
-    let channels = (cfg.channels() as usize).clamp(1, MAX_IN);
+    let width = (cfg.channels() as usize).max(1);
+    let channels = width.min(MAX_IN);
     let mut config: cpal::StreamConfig = cfg.config();
-    config.channels = channels as u16;
     let frames = if buffer > 0 {
         match cfg.buffer_size() {
             cpal::SupportedBufferSize::Range { min, max } if (*min..=*max).contains(&buffer) => {
@@ -74,34 +75,44 @@ pub fn open(id: Option<&str>, sr: f64, buffer: u32, errors: Sender<In>) -> Resul
         256
     };
     let (tx, rx) = RingBuffer::<f32>::new((sr as usize / 2).max(4096) * channels);
-    let side = Box::new(InputSide::new(rx, channels, target_of(frames)));
+    let side = Box::new(InputSide::new(rx, channels, frames as usize, sr));
     let shared = side.shared.clone();
+    // (watched for silence from now: a stream that never gives a buffer has stopped too)
+    shared.last_ns.store(now_ns(), Relaxed);
     let lost = errors.clone();
     let on_err = move |e: cpal::Error| {
         use cpal::ErrorKind::*;
         match e.kind() {
-            Xrun | DeviceChanged | RealtimeDenied => {}
+            Xrun | RealtimeDenied => {}
+            // (its format was changed under it: opened again, the same device)
+            DeviceChanged => {
+                let _ = lost.send(In::InputChanged);
+            }
             _ => {
                 let _ = lost.send(In::InputLost(e.to_string()));
             }
         }
     };
+    let s2 = shared.clone();
     let stream = match cfg.sample_format() {
-        SampleFormat::F32 => build::<f32>(&device, &config, tx, shared, on_err),
-        SampleFormat::I16 => build::<i16>(&device, &config, tx, shared, on_err),
-        SampleFormat::I32 => build::<i32>(&device, &config, tx, shared, on_err),
-        SampleFormat::U16 => build::<u16>(&device, &config, tx, shared, on_err),
+        SampleFormat::F32 => build::<f32>(&device, &config, width, channels, tx, s2, on_err),
+        SampleFormat::I16 => build::<i16>(&device, &config, width, channels, tx, s2, on_err),
+        SampleFormat::I32 => build::<i32>(&device, &config, width, channels, tx, s2, on_err),
+        SampleFormat::U16 => build::<u16>(&device, &config, width, channels, tx, s2, on_err),
         f => Err(format!("the input's samples are {f:?}, which this cannot read")),
     }?;
     stream.play().map_err(|e| e.to_string())?;
-    Ok((InputDev { _stream: stream, id: dev_id, label, channels, frames }, side))
+    Ok((InputDev { _stream: stream, id: dev_id, label, channels, frames, shared }, side))
 }
 
+/// The input's stream: each buffer (`width` channels a frame) into the ring, the first `keep` channels of each frame.
 fn build<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
+    width: usize,
+    keep: usize,
     mut ring: Producer<f32>,
-    shared: Arc<crate::rig::InputShared>,
+    shared: Arc<InputShared>,
     on_err: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
@@ -109,13 +120,16 @@ where
     f32: FromSample<T>,
 {
     let cb = move |data: &[T], _: &cpal::InputCallbackInfo| {
+        let frames = data.len() / width;
+        shared.quantum.fetch_max(frames as u64, Relaxed);
+        shared.last_ns.store(now_ns(), Relaxed);
         // (whole buffers only: a frame split across a full ring would turn every channel after it round by one)
-        match ring.write_chunk_uninit(data.len()) {
+        match ring.write_chunk_uninit(frames * keep) {
             Ok(chunk) => {
-                chunk.fill_from_iter(data.iter().map(|s| s.to_sample::<f32>()));
+                chunk.fill_from_iter(data.chunks_exact(width).flat_map(|f| f[..keep].iter()).map(|s| s.to_sample::<f32>()));
             }
             Err(_) => {
-                shared.overflow.fetch_add(data.len() as u64, Relaxed);
+                shared.overflow.fetch_add(frames as u64, Relaxed);
             }
         }
     };

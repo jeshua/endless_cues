@@ -161,6 +161,7 @@ fn run(args: &[String]) -> i32 {
             Ok(In::StreamInvalid) => control.stream_invalid(),
             Ok(In::DevicesChanged(default_moved)) => control.devices_changed(default_moved),
             Ok(In::InputLost(e)) => control.input_lost(e),
+            Ok(In::InputChanged) => control.input_changed(),
             Ok(In::Quit) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
         }

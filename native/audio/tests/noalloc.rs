@@ -83,3 +83,68 @@ fn the_mic_rig_allocates_nothing_on_the_audio_thread() {
     rig.cmd(json!({ "op": "mics", "on": false }));
     render(&mut rig, 4800);
 }
+
+/// The rig's input as a device fills it: started, steady, a backlog let go, frames dropped and repeated against a
+/// drifting clock, and run dry; every read under the assert.
+#[test]
+fn the_mic_rigs_input_ring_allocates_nothing_whatever_it_does() {
+    use ec_audio::micdsp::FrontParams;
+    use ec_audio::rig::{InputSide, Rig as MicRig, RigMsg, Strip, StripSet};
+    use ec_audio::voice::{Bin, Trash};
+    use std::sync::atomic::Ordering::Relaxed;
+    struct Keep(Vec<Trash>);
+    impl Bin for Keep {
+        fn put(&mut self, t: Trash) {
+            self.0.push(t);
+        }
+    }
+    let mut bin = Keep(Vec::with_capacity(64));
+    let (mut tx, rx) = rtrb::RingBuffer::<f32>::new(48000 * 2);
+    let side = Box::new(InputSide::new(rx, 2, 256, 48000.0));
+    let shared = side.shared.clone();
+    let mut mic = MicRig::default();
+    let set = StripSet {
+        channel: 1,
+        bus: Some(0),
+        front: FrontParams::default(),
+        level: 0.0,
+        pan: 0.0,
+        mute: false,
+        mix: 1.0,
+        ceiling: -3.0,
+        has_voice: false,
+        secs: 0.0,
+    };
+    mic.apply(RigMsg::Add(Box::new(Strip::new(1, &set, None, 48000.0))), 48000.0, &mut bin);
+    mic.apply(RigMsg::Input(Some(side)), 48000.0, &mut bin);
+    mic.out_frames = 256;
+    let (mut l, mut r) = (vec![0f32; 256], vec![0f32; 256]);
+    let mut t = 0.0f64;
+    let mut push = |tx: &mut rtrb::Producer<f32>, frames: usize| {
+        for _ in 0..frames {
+            let v = (0.3 * (t * 0.05).sin()) as f32;
+            t += 1.0;
+            let _ = tx.push(v);
+            let _ = tx.push(v);
+        }
+    };
+    // (frames pushed before each read of 256: in step, a backlog, a fast clock, a slow one, nothing)
+    let plan: Vec<usize> = std::iter::repeat_n(256, 200)
+        .chain([6000])
+        .chain((0..1600).map(|i| if i % 8 == 0 { 257 } else { 256 }))
+        .chain((0..1600).map(|i| if i % 8 == 0 { 255 } else { 256 }))
+        .chain(std::iter::repeat_n(0, 20))
+        .collect();
+    for (b, frames) in plan.into_iter().enumerate() {
+        push(&mut tx, frames);
+        assert_no_alloc(|| {
+            l.fill(0.0);
+            r.fill(0.0);
+            let mut buses = [(&mut l[..], &mut r[..])];
+            mic.render(256, 48000.0, b as u64 * 256, &mut buses, &mut bin);
+        });
+    }
+    for (what, n) in [("dropped", &shared.dropped), ("repeated", &shared.repeated), ("jumps", &shared.jumps), ("dry", &shared.dry)] {
+        assert!(n.load(Relaxed) > 0, "the ring {what} under the assert");
+    }
+}

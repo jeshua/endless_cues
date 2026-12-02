@@ -274,7 +274,6 @@ struct Pitch {
 
 impl Pitch {
     fn new(v: &Value, sr: f64) -> Self {
-        let n = 16384;
         let st = num(v, "semitones", 0.0, -12.0, 12.0);
         let ct = num(v, "cents", 0.0, -100.0, 100.0);
         let ratio = 2f64.powf(st / 12.0 + ct / 1200.0).clamp(0.5, 2.0);
@@ -282,6 +281,10 @@ impl Pitch {
         let lag_max = (sr * 0.028).round() as usize;
         let lo = (x as f64 * (ratio - 1.0).max(0.0)).ceil() + 48.0;
         let hi = lo + lag_max as f64 + x as f64;
+        // its memory: as far back as it ever reads (the far end of its window, a lag beyond that, and the window
+        // searched), at least the kernel's 16384, so that 176.4 and 192 kHz never read what has been written over
+        let reach = hi as usize + 2 * (lag_max + 2) + 2 * x + 64;
+        let n = reach.next_power_of_two().max(16384);
         Pitch {
             mask: n - 1,
             buf: [vec![0.0; n], vec![0.0; n]],
@@ -817,6 +820,30 @@ mod tests {
             c.process(&mut l[k..e], &mut r[k..e]);
         }
         (l, r)
+    }
+
+    #[test]
+    fn the_pitch_shifter_shifts_at_every_rate_up_to_192_khz() {
+        for sr in [44100.0, 48000.0, 96000.0, 176400.0, 192000.0] {
+            for (st, want) in [(-12.0, 200.0), (12.0, 800.0)] {
+                // its memory reaches as far back as it ever reads: the far end of its window, a lag beyond, the
+                // stretch it compares
+                let p = Pitch::new(&json!({ "semitones": st }), sr);
+                let farthest = p.hi + 2.0 * (p.lag_max + 2) as f64 + 2.0 * p.x as f64;
+                assert!((p.mask + 1) as f64 >= farthest, "{sr} Hz: {} frames of memory, read {farthest} back", p.mask + 1);
+                let n = sr as usize * 2;
+                let x: Vec<f32> = (0..n).map(|i| 0.5 * (2.0 * PI * 400.0 * i as f64 / sr).sin() as f32).collect();
+                let mut c = Chain::new(&json!({ "pitch": { "semitones": st } }), &Value::Null, sr);
+                let (mut l, mut r) = (x.clone(), x);
+                for k in (0..n).step_by(256) {
+                    let e = (k + 256).min(n);
+                    c.process(&mut l[k..e], &mut r[k..e]);
+                }
+                let second = &l[n / 2..]; // (a second)
+                let crossings = second.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count() as f64;
+                assert!((crossings / 2.0 - want).abs() < want * 0.08, "{sr} Hz, {st} semitones: about {} Hz", crossings / 2.0);
+            }
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::micdsp::FrontParams;
 use crate::mixer::{db1, Back, Bus, Msg, BLOCK};
 use crate::params::SHAPE_MAX;
 use crate::pcm::{self, path_of, Pcm};
-use crate::rig::{RigMsg, Strip, StripSet, StripShared};
+use crate::rig::{InputShared, RigMsg, Strip, StripSet, StripShared};
 use crate::shared::{now_ns, BusShared, Meters, VoiceShared, MAX_OUT};
 use crate::stream::{self, StreamInfo};
 use crate::voice::{BufHead, Head, Into, Lanes, Out, Own, StreamHead, Voice, OWN_MAX};
@@ -43,6 +43,8 @@ pub enum In {
     DevicesChanged(bool),
     /// the mic rig's input stream has failed (its device gone)
     InputLost(String),
+    /// the mic rig's input stream must be made again (its device's format was changed under it)
+    InputChanged,
     Quit,
 }
 
@@ -163,6 +165,12 @@ struct MicRec {
     trim: f64,
 }
 
+struct Watch {
+    shared: Arc<InputShared>,
+    label: String,
+    channels: usize,
+}
+
 /// The rig (the audio window's `rig`, app/audio/audio.ts): on or off, the input asked for and the one open (kept by
 /// its id, to open again only when that same device is back), the strips.
 #[derive(Default)]
@@ -176,6 +184,17 @@ struct Mics {
     strips: HashMap<String, MicRec>,
     next_key: u64,
     missing_said: String,
+    /// the last `mics` command (the rig is made again from it on a new mixer, or at a new rate)
+    last: Option<Value>,
+    /// the input open, as it is watched: what its callback says, what it is called, its channels
+    watch: Option<Watch>,
+    /// the input has sent nothing for a while (with no error): said, and said again when it is back
+    stalled: bool,
+    /// when the input was last watched (ns): a gap in that is this program not running, not the device
+    looked_ns: u64,
+    /// the input's ring's counts as last said (dropped, repeated, dry, jumps, overflow), and when they were last logged
+    counts: [u64; 5],
+    logged_ns: u64,
 }
 
 /// How long a real device may ask for no buffer before it is taken to have failed. Its buffers come every 3 to 12 ms;
@@ -279,6 +298,7 @@ impl Control {
         self.meters.called_ns.store(0, Relaxed);
         self.stall_said = false;
         let Opened { sr, channels, id, fresh, error } = self.out.open(id, &mut self.tx);
+        let was_fresh = fresh.is_some();
         if let Some((tx, rx)) = fresh {
             // the old device never gave the mixer back: a new one, set as the old one was (what was playing is gone)
             eprintln!("[native] the old device did not answer: starting the mixer again");
@@ -328,9 +348,14 @@ impl Control {
             }
         }
         self.emit(json!({ "type": "outputs", "channels": channels }));
-        if rate_changed && self.mics.on && self.mics.dev.is_some() && !self.silent_input {
-            eprintln!("[native] the output's rate changed: the mic rig's input is opened again at it");
-            self.mics_open(true);
+        // the mic rig: on a new mixer, made again whole (the old one kept its strips and its ring); at a new rate,
+        // every strip made again at it (its front, ceiling and voice are tuned to the rate they were made at), and
+        // its input opened again at it
+        if was_fresh || rate_changed {
+            if self.mics.on {
+                eprintln!("[native] the mic rig is made again {}", if was_fresh { "on the new mixer" } else { "at the output's new rate" });
+            }
+            self.mics_rebuild(was_fresh);
         }
         error.map_or(Ok(()), Err)
     }
@@ -931,7 +956,12 @@ impl Control {
     // ── the mic rig ──
     /// The whole rig, from the host: strips made, changed or let go to match; the input opened when it is asked anew.
     fn mics(&mut self, c: &Value) {
+        self.mics_apply(c, false);
+    }
+    /// (`reopen`: the rig made again, and its input is the one it had, found again by its id)
+    fn mics_apply(&mut self, c: &Value, reopen: bool) {
         let on = c.get("on").and_then(Value::as_bool).unwrap_or(false);
+        self.mics.last = on.then(|| c.clone());
         let input = text(c, "input").unwrap_or("").to_string();
         let secs = num(c, "secs").unwrap_or(0.0).max(0.0);
         let empty = Vec::new();
@@ -1021,7 +1051,9 @@ impl Control {
             return;
         }
         // (opened when the rig comes on, or another input is named: never because a strip asks for a channel the device lacks)
-        if !was_on || self.mics.input != was_input {
+        if reopen && self.mics.known.is_some() {
+            self.mics_open(true);
+        } else if !was_on || self.mics.input != was_input {
             self.mics.known = None;
             self.mics_open(false);
         } else {
@@ -1029,10 +1061,102 @@ impl Control {
         }
     }
 
+    /// The rig made again from the last command: on a fresh mixer (`fresh`: the old one kept the strips and the
+    /// input's ring end), or at a new rate (the strips let go, faded, and made again at it).
+    fn mics_rebuild(&mut self, fresh: bool) {
+        let Some(last) = self.mics.last.clone() else { return };
+        if !self.mics.on {
+            return;
+        }
+        for (_, r) in std::mem::take(&mut self.mics.strips) {
+            if !fresh {
+                self.send(Msg::Rig(RigMsg::Remove(r.key)));
+            }
+        }
+        if fresh {
+            self.mics.dev = None;
+            self.mics.watch = None;
+        } else {
+            self.mics_close();
+        }
+        self.mics.on = false;
+        self.mics_apply(&last, true);
+    }
+
     fn mics_close(&mut self) {
         if self.mics.dev.take().is_some() {
             self.send(Msg::Rig(RigMsg::Input(None)));
         }
+        self.mics.watch = None;
+        self.mics.stalled = false;
+    }
+
+    /// The input's stream must be made again (its format changed under it): the same device, opened again.
+    pub fn input_changed(&mut self) {
+        if self.mics.on && self.mics.dev.is_some() {
+            eprintln!("[native] the mic rig's input was changed under it: opening it again");
+            self.mics_open(true);
+        }
+    }
+
+    /// An input that has sent nothing for `STALL_NS`, with no error, is said to have gone (the strips silent, as if
+    /// pulled); when it sends again it is said to be back. A gap in the looking (the computer asleep) is not it.
+    fn mics_watch(&mut self) {
+        let Some(w) = &self.mics.watch else { return };
+        let now = now_ns();
+        let looked = std::mem::replace(&mut self.mics.looked_ns, now);
+        let last = w.shared.last_ns.load(Relaxed);
+        if looked == 0 || now > looked + STALL_NS / 2 {
+            w.shared.last_ns.store(now.max(last), Relaxed);
+            return;
+        }
+        let quiet = now.saturating_sub(last);
+        let (label, channels) = (w.label.clone(), w.channels);
+        if !self.mics.stalled && quiet > STALL_NS {
+            self.mics.stalled = true;
+            self.mics.lost = true;
+            eprintln!("[native] the mic rig's input ({label}) has sent nothing for {} ms", quiet / 1_000_000);
+            self.emit(json!({ "type": "mics-input", "ok": false, "lost": true, "label": label, "detail": format!("{label} has sent nothing for {} ms: the mics are silent until it sends again", quiet / 1_000_000) }));
+        } else if self.mics.stalled && quiet < STALL_NS / 5 {
+            self.mics.stalled = false;
+            self.mics.lost = false;
+            eprintln!("[native] the mic rig's input ({label}) is sending again");
+            let missing = self.mics_missing_ids(channels);
+            self.mics.missing_said = missing.join(",");
+            self.emit(json!({ "type": "mics-input", "ok": true, "label": label, "channels": channels, "missing": missing }));
+        }
+    }
+
+    /// The input watched (`mics_watch`, `mic_counts`) as if it had been opened: for a test, which has no device.
+    #[doc(hidden)]
+    pub fn mics_watch_as_open(&mut self, shared: Arc<InputShared>, label: &str, channels: usize) {
+        self.mics.watch = Some(Watch { shared, label: label.into(), channels });
+        self.mics.looked_ns = 0;
+    }
+
+    /// The input's ring's counts (`level`'s `micsInput`), and a line in the log, at most every ten seconds, when
+    /// they have grown.
+    fn mic_counts(&mut self) -> Option<Value> {
+        let Some(w) = self.mics.watch.as_ref() else {
+            // (a test run's stand-in has no ring: nothing it does is ever out of step)
+            return (self.silent_input && self.mics.on)
+                .then(|| json!({ "dropped": 0, "repeated": 0, "dry": 0, "jumps": 0, "overflow": 0, "buffer": 0 }));
+        };
+        let s = &w.shared;
+        let now = [s.dropped.load(Relaxed), s.repeated.load(Relaxed), s.dry.load(Relaxed), s.jumps.load(Relaxed), s.overflow.load(Relaxed)];
+        let t = now_ns();
+        if now != self.mics.counts && t > self.mics.logged_ns + 10_000_000_000 {
+            let d: Vec<u64> = now.iter().zip(self.mics.counts.iter()).map(|(a, b)| a.saturating_sub(*b)).collect();
+            eprintln!(
+                "[native] the mic rig's input ({}): {} frames dropped and {} repeated to keep in step, {} times run dry, {} times moved at once, {} frames lost to a full ring",
+                w.label, d[0], d[1], d[2], d[3], d[4]
+            );
+            self.mics.counts = now;
+            self.mics.logged_ns = t;
+        }
+        Some(
+            json!({ "dropped": now[0], "repeated": now[1], "dry": now[2], "jumps": now[3], "overflow": now[4], "buffer": s.quantum.load(Relaxed) }),
+        )
     }
 
     /// The rig's input opened: the one named (none: the default as it is now), or after it went, only that same one.
@@ -1045,13 +1169,16 @@ impl Control {
             "the default input".into()
         };
         let id: Option<String> = if again {
-            match &self.mics.known {
+            match self.mics.known.clone() {
                 Some(k) => {
                     if !crate::input::ids().contains(&k.0) {
                         eprintln!("[native] the mic rig's input ({}) is not back yet", k.1);
+                        // (opened when it is: `devices_changed`)
+                        self.mics_close();
+                        self.mics.lost = true;
                         return;
                     }
-                    Some(k.0.clone())
+                    Some(k.0)
                 }
                 None => return,
             }
@@ -1066,6 +1193,9 @@ impl Control {
                 eprintln!("[native] the mic rig's input: {} ({} channels, {} frames a buffer)", dev.label, dev.channels, dev.frames);
                 self.mics.known = Some((dev.id.clone(), dev.label.clone()));
                 self.mics.lost = false;
+                self.mics.looked_ns = 0;
+                self.mics.counts = [0; 5];
+                self.mics.watch = Some(Watch { shared: dev.shared.clone(), label: dev.label.clone(), channels: dev.channels });
                 let (label, channels) = (dev.label.clone(), dev.channels);
                 self.mics.dev = Some(dev);
                 self.send(Msg::Rig(RigMsg::Input(Some(side))));
@@ -1165,6 +1295,7 @@ impl Control {
     /// What the audio thread has said since: sounds that ended, and what it has finished with (let go of here).
     pub fn poll(&mut self) {
         self.stalled();
+        self.mics_watch();
         while let Ok(b) = self.rx.pop() {
             match b {
                 Back::Ended(id) => {
@@ -1277,6 +1408,11 @@ impl Control {
         });
         if let (Some(mics), Some(o)) = (self.mic_meters(), ev.as_object_mut()) {
             o.insert("mics".into(), mics);
+        }
+        if let Some(counts) = self.mic_counts() {
+            if let Some(o) = ev.as_object_mut() {
+                o.insert("micsInput".into(), counts);
+            }
         }
         self.emit(ev);
     }
