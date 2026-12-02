@@ -7,6 +7,13 @@
 //! latency. With `--loopback <input>` (a cable from outputs 1–2 back to that input) the input is recorded too and
 //! each click found in it: the round trip, as heard.
 //!
+//! With `--mic-loopback <input>` (`--channel N`, 1 if not said: that input's channel the cable or the interface's own
+//! loopback brings the outputs back on) the mic rig opens that input, as it would a microphone, and each click is
+//! timed from the mixer frame it was played at to the mixer frame the rig first read it back: what a voice takes from
+//! the microphone to the speakers through the rig (the device's input and output latency, the input's ring, the
+//! buffer it waits in). No strip is made, so nothing goes back out (no feedback); a strip adds no delay of its own
+//! unless its voice has one (the pitch shifter's, about 30 ms).
+//!
 //! Prints one JSON object: milliseconds, as mean, p50, p95, max, min and jitter (the standard deviation).
 
 use crate::control::{Control, In};
@@ -38,6 +45,12 @@ pub fn stats(v: &[f64]) -> Value {
     let at = |q: f64| s[((n * q) as usize).min(s.len() - 1)];
     let r = |x: f64| (x * 1000.0).round() / 1000.0;
     json!({ "n": s.len(), "mean": r(mean), "p50": r(at(0.5)), "p95": r(at(0.95)), "max": r(s[s.len() - 1]), "min": r(s[0]), "jitter": r(sd) })
+}
+
+/// A click played at mixer frame `sent` and read back by the rig at `heard`, in ms (None: not heard, or heard before
+/// it was played, which a click from an earlier one can be).
+pub fn mic_latency_ms(sent: u64, heard: u64, sr: f64) -> Option<f64> {
+    (heard != u64::MAX && heard >= sent && sr > 0.0).then(|| (heard - sent) as f64 / sr * 1000.0)
 }
 
 /// The click: 2 ms of 2 kHz under a Hann window, at `db`, in stereo.
@@ -157,6 +170,35 @@ pub fn run(args: &[String]) -> i32 {
         return 2;
     }
     control.insert("<click>", click(control.sr, db));
+    control.buffer = buffer;
+    // the mic rig's input, as a microphone would come in (no strips: nothing goes back out)
+    let mic_channel: usize = arg(args, "--channel").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1).max(1) - 1;
+    let probe = match arg(args, "--mic-loopback") {
+        Some(name) => {
+            control.command(&json!({ "op": "mics", "on": true, "input": name, "strips": [] }));
+            let said: Vec<Value> = ev_rx.try_iter().filter_map(|l| serde_json::from_str::<Value>(&l).ok()).filter(|e| e["type"] == "mics-input").collect();
+            match said.last() {
+                Some(e) if e["ok"] == true => {
+                    eprintln!("[native] the mic rig's input: {} ({} channels)", e["label"], e["channels"]);
+                    if e["channels"].as_u64().is_some_and(|c| mic_channel as u64 >= c) {
+                        eprintln!("[native] it has no channel {}", mic_channel + 1);
+                        return 2;
+                    }
+                }
+                Some(e) => {
+                    eprintln!("[native] the mic rig's input could not be opened: {}", e["detail"]);
+                    return 2;
+                }
+                None => {
+                    eprintln!("[native] the mic rig's input said nothing");
+                    return 2;
+                }
+            }
+            Some(control.mic_probe(mic_channel, (10f64.powf(db / 20.0) * 0.2) as f32))
+        }
+        None => None,
+    };
+    let mut mic = Vec::new();
     let mut loopback = match arg(args, "--loopback") {
         Some(name) => match listen(name, (10f64.powf(db / 20.0) * 0.2) as f32, None) {
             Ok(l) => Some(l),
@@ -184,6 +226,10 @@ pub fn run(args: &[String]) -> i32 {
         seed ^= seed << 5;
         std::thread::sleep(Duration::from_millis(60 + (seed % 100) as u64));
         let key = format!("click{i}");
+        if let Some(p) = &probe {
+            p.heard.store(u64::MAX, Relaxed);
+            p.armed.store(true, Relaxed);
+        }
         let line = json!({ "op": "play", "key": key, "file": "<click>", "bus": "effects" }).to_string();
         let t0 = now_ns();
         control.line(&line);
@@ -206,6 +252,20 @@ pub fn run(args: &[String]) -> i32 {
         go.push(g);
         device.push(lat);
         wait.push(g - lat);
+        if let Some(p) = &probe {
+            let until = Instant::now() + Duration::from_millis(500);
+            while Instant::now() < until && p.heard.load(Relaxed) == u64::MAX {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            match (control.started_frame(&key), p.heard.load(Relaxed)) {
+                (Some(sent), heard) => match mic_latency_ms(sent, heard, control.sr) {
+                    Some(ms) => mic.push(ms),
+                    None => eprintln!("[native] click {i} was not heard back on the input"),
+                },
+                (None, _) => {}
+            }
+            p.armed.store(false, Relaxed);
+        }
         if let Some((_, rx)) = &mut loopback {
             let until = Instant::now() + Duration::from_millis(500);
             while Instant::now() < until {
@@ -232,6 +292,9 @@ pub fn run(args: &[String]) -> i32 {
         // (where each click was found in the input, less where the program said it would leave: the device's own
         // round trip, or the error in the program's estimate)
         "loopback_minus_estimate_ms": if loopback.is_some() { stats(&agree) } else { Value::Null },
+        // (from a click leaving the mixer to the rig reading it back on its input: a microphone to the speakers)
+        "mic_in_to_out_ms": if probe.is_some() { stats(&mic) } else { Value::Null },
+        "mic_found": mic.len(),
         "xruns": meters.xruns.load(Relaxed),
         "device_buffer_frames": meters.buffer_frames.load(Relaxed),
     });
@@ -297,6 +360,15 @@ pub fn listen_run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clicks_round_trip_through_the_rig_is_the_frames_between_in_milliseconds() {
+        assert_eq!(mic_latency_ms(48000, 48480, 48000.0), Some(10.0));
+        assert_eq!(mic_latency_ms(1000, 1000 + 441, 44100.0), Some(10.0));
+        assert_eq!(mic_latency_ms(500, u64::MAX, 48000.0), None, "not heard");
+        assert_eq!(mic_latency_ms(500, 400, 48000.0), None, "an earlier click's, not this one's");
+        assert_eq!(stats(&[10.0, 11.0, 12.0])["mean"], 11.0);
+    }
 
     #[test]
     fn clicks_close_together_are_each_found_once() {

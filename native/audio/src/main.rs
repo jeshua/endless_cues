@@ -7,7 +7,9 @@
 //!       unless given): every buffer handed to the device written to FILE.wav, each buffer's moment to
 //!       FILE.blocks.csv and each command as it was taken to FILE.cmds.jsonl (capture.rs).
 //!   ec-audio measure [--clicks N] [--db DB] [--device NAME] [--buffer FRAMES] [--loopback INPUT]
-//!       How long from a GO to the sound leaving the device: see measure.rs.
+//!                    [--mic-loopback INPUT [--channel N]]
+//!       How long from a GO to the sound leaving the device; with --mic-loopback, how long a voice takes from the
+//!       mic rig's input to the speakers: see measure.rs.
 //!   ec-audio listen --input NAME [--db DB] [--record FILE.wav]
 //!       An input listened to for clicks, and recorded if asked (a test's: another program measured through a
 //!       loopback). See measure.rs.

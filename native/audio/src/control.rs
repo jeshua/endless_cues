@@ -1281,6 +1281,12 @@ impl Control {
     pub fn started_ns(&self, key: &str) -> Option<u64> {
         self.voices.get(key).map(|r| r.shared.started_ns.load(Relaxed)).filter(|n| *n != u64::MAX)
     }
+    /// A probe on a channel of the rig's input (`measure --mic-loopback`): the mixer frame a click is first read back.
+    pub fn mic_probe(&mut self, channel: usize, threshold: f32) -> Arc<crate::rig::Probe> {
+        let p = Arc::new(crate::rig::Probe::new(channel, threshold));
+        self.send(Msg::Rig(RigMsg::Probe(Some(p.clone()))));
+        p
+    }
     /// The mixer's frame a sound's first sample is at, once it has played.
     pub fn started_frame(&self, key: &str) -> Option<u64> {
         self.voices.get(key).map(|r| r.shared.started_frame.load(Relaxed)).filter(|n| *n != u64::MAX)

@@ -359,7 +359,7 @@ mod tests {
             f.set(&FrontParams { low_cut: 110.0, ..p });
             f.process(&x[2048..], &mut y[2048..]);
             // around the change, every sample stays on the tone (a 1 kHz tone is untouched by a 100 or 110 Hz low cut)
-            let worst = (2040..2100).map(|i| ((y[i] - y[i - 1]).abs())).fold(0f32, f32::max);
+            let worst = (2040..2100).map(|i| (y[i] - y[i - 1]).abs()).fold(0f32, f32::max);
             let step = (2.0 * std::f64::consts::PI * 1000.0 / sr * 0.3) as f32;
             assert!(worst < step * 1.05, "{sr}: the largest change from one sample to the next is {worst}, a tone's is {step}");
         }
