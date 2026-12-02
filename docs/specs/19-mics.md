@@ -56,16 +56,29 @@ In order, before any voice, so it holds with no voice on:
 A frequency changed while a mic plays (the low cut, the de-esser's) retunes the filters where they are, their state
 kept: nothing drops out or clicks. The front (trim to compressor) is one worklet, `MicFront`, and the ceiling another, `Ceiling` (both in
 `core/audio/chain.ts`, beside the sound-design kernels). Each part has its own switch, and the clean-up as a whole one
-more (the strip's **Exp**, **De-ess**, **Comp** and **On**). The thresholds are in dBFS at the input, so they assume
-the interface's gain is set for speech around −25 dBFS: set the gain first, then the trim.
+more (on a mic's card: **Clean-up** On or Off, and **Breaths**, **Hard s**, **Shouts**). The thresholds are fixed
+defaults, in dBFS at the input (the show file keeps them, and the assistant can set them; the drawer does not show
+them): they assume the interface's gain is set for speech around −25 dBFS, so set the gain first, then the trim.
+
+### The drawer
+
+The Mics drawer is held to the rest of the window (07): a card per mic, its name as text (double-click to rename in
+Edit mode), its meters, its voice, its Mix and Level as Lights draws a level (a slider and the number, typed or
+dragged). A level dragged moves the mic as it goes (the rig as it is now) and is written to the show when it is let
+go of; in Show mode it stays the rig as it is now. A mic a cue or a hand has changed says so on its card in words
+("Changed by cue 4.5: level") with ↺ back to the show's. The keys 1–9 (0: none) give the chosen mic a voice: the
+window passes a digit on to the drawer after the cues' hotkeys, so a digit a cue has is the cue's. Show mode locks
+editing and Replay (Replay is for rehearsals; Record stays). The input is the chip in the drawer's head (click to
+choose another); how its ring keeps in step is in that chip's title, and a line of its own only once something has
+slipped. Deleting a mic a Mics cue names, or a voice in use, says who and asks first.
 
 ## Voices
 
 A voice is a sound-design chain (`core/audio/chain.ts`): every tool a cue has (filters, eq, gate, compressor, drive,
 crush, pitch, chorus, tremolo, delay, reverb…). Ten are built in, made only of those tools: Radio, Telephone,
 Megaphone, Giant, Small creature, Robot, Cave, Underwater, Ghost, Stadium. A show's own voices are in
-`settings.mics.voices`: **New voice from the selected cue** in the drawer takes a cue's Sound design tab (where a
-chain is built and heard) and makes it a voice.
+`settings.mics.voices`, made in the designer (below); **Start from the selected cue** there takes a cue's Sound
+design tab into the voice being designed.
 
 `mix` is how much of the voice over the dry mic (1: the voice alone). A voice that changes is built beside the old one
 and the two crossfade over 50 ms: never a gap, never a click. A reverb or a delay rings on under the new voice for
