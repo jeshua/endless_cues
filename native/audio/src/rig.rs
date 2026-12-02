@@ -545,7 +545,18 @@ mod tests {
     }
 
     fn set(channel: usize) -> StripSet {
-        StripSet { channel, bus: Some(0), front: FrontParams::default(), level: 0.0, pan: 0.0, mute: false, mix: 1.0, ceiling: -3.0, has_voice: false, secs: 0.0 }
+        StripSet {
+            channel,
+            bus: Some(0),
+            front: FrontParams::default(),
+            level: 0.0,
+            pan: 0.0,
+            mute: false,
+            mix: 1.0,
+            ceiling: -3.0,
+            has_voice: false,
+            secs: 0.0,
+        }
     }
     fn render(rig: &mut Rig, n: usize, frame: u64, l: &mut [f32], r: &mut [f32], bin: &mut Keep) {
         let mut buses = [(&mut l[..], &mut r[..])];
@@ -593,7 +604,11 @@ mod tests {
         for b in 0..200 {
             if b == 100 {
                 let pitch = serde_json::json!({ "pitch": { "semitones": -12, "cents": 0 } });
-                rig.apply(RigMsg::Voice { key: 1, chain: Some(Box::new(Chain::new(&pitch, &serde_json::Value::Null, 48000.0))), mix: 1.0 }, 48000.0, &mut bin);
+                rig.apply(
+                    RigMsg::Voice { key: 1, chain: Some(Box::new(Chain::new(&pitch, &serde_json::Value::Null, 48000.0))), mix: 1.0 },
+                    48000.0,
+                    &mut bin,
+                );
             }
             l.fill(0.0);
             r.fill(0.0);

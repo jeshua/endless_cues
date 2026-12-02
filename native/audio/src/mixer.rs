@@ -122,7 +122,14 @@ impl Bus {
     pub fn new(db: f64) -> Self {
         let mut fader = Glide::new(1.0);
         fader.to_db(db, 0.0, 48000.0);
-        Bus { fader, pair: Some(0), shared: Arc::new(BusShared::default()), l: Box::new([0.0; BLOCK]), r: Box::new([0.0; BLOCK]), g: Box::new([1.0; BLOCK]) }
+        Bus {
+            fader,
+            pair: Some(0),
+            shared: Arc::new(BusShared::default()),
+            l: Box::new([0.0; BLOCK]),
+            r: Box::new([0.0; BLOCK]),
+            g: Box::new([1.0; BLOCK]),
+        }
     }
 }
 

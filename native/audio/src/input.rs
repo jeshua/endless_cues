@@ -54,7 +54,9 @@ pub fn open(id: Option<&str>, sr: f64, buffer: u32, errors: Sender<In>) -> Resul
     fits.sort_by_key(|c| (std::cmp::Reverse(c.channels()), matches!(c.sample_format(), SampleFormat::F32) as u8 ^ 1));
     let Some(range) = fits.into_iter().next() else {
         let native = device.default_input_config().map(|c| c.sample_rate()).unwrap_or(0);
-        return Err(format!("{label} runs at {native} Hz and the output at {rate} Hz: set them the same (Audio MIDI Setup, or the interface's own panel)"));
+        return Err(format!(
+            "{label} runs at {native} Hz and the output at {rate} Hz: set them the same (Audio MIDI Setup, or the interface's own panel)"
+        ));
     };
     let cfg = range.with_sample_rate(rate);
     let channels = (cfg.channels() as usize).clamp(1, MAX_IN);

@@ -176,7 +176,8 @@ pub fn run(args: &[String]) -> i32 {
     let probe = match arg(args, "--mic-loopback") {
         Some(name) => {
             control.command(&json!({ "op": "mics", "on": true, "input": name, "strips": [] }));
-            let said: Vec<Value> = ev_rx.try_iter().filter_map(|l| serde_json::from_str::<Value>(&l).ok()).filter(|e| e["type"] == "mics-input").collect();
+            let said: Vec<Value> =
+                ev_rx.try_iter().filter_map(|l| serde_json::from_str::<Value>(&l).ok()).filter(|e| e["type"] == "mics-input").collect();
             match said.last() {
                 Some(e) if e["ok"] == true => {
                     eprintln!("[native] the mic rig's input: {} ({} channels)", e["label"], e["channels"]);

@@ -41,7 +41,8 @@ impl Biquad {
         let w = 2.0 * std::f64::consts::PI * hz.clamp(10.0, sr * 0.45) / sr;
         let (cs, al) = (w.cos(), w.sin() / (2.0 * q));
         let a0 = 1.0 + al;
-        let (b0, b1, b2) = if hp { ((1.0 + cs) / 2.0, -(1.0 + cs), (1.0 + cs) / 2.0) } else { ((1.0 - cs) / 2.0, 1.0 - cs, (1.0 - cs) / 2.0) };
+        let (b0, b1, b2) =
+            if hp { ((1.0 + cs) / 2.0, -(1.0 + cs), (1.0 + cs) / 2.0) } else { ((1.0 - cs) / 2.0, 1.0 - cs, (1.0 - cs) / 2.0) };
         self.b0 = b0 / a0;
         self.b1 = b1 / a0;
         self.b2 = b2 / a0;

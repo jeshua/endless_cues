@@ -131,11 +131,35 @@ impl Dynamics {
     pub fn new(gate: bool, v: &Value, sr: f64) -> Self {
         let coef = |ms: f64| (-1.0 / (ms.max(0.05) / 1000.0 * sr)).exp();
         let (threshold, ratio, attack, hold, release, range, makeup) = if gate {
-            (num(v, "threshold", -45.0, -80.0, 0.0), 1.0, num(v, "attack", 2.0, 0.1, 200.0), num(v, "hold", 80.0, 0.0, 2000.0), num(v, "release", 200.0, 5.0, 4000.0), num(v, "range", -80.0, -80.0, 0.0), 0.0)
+            (
+                num(v, "threshold", -45.0, -80.0, 0.0),
+                1.0,
+                num(v, "attack", 2.0, 0.1, 200.0),
+                num(v, "hold", 80.0, 0.0, 2000.0),
+                num(v, "release", 200.0, 5.0, 4000.0),
+                num(v, "range", -80.0, -80.0, 0.0),
+                0.0,
+            )
         } else {
-            (num(v, "threshold", -18.0, -60.0, 0.0), num(v, "ratio", 3.0, 1.0, 20.0), num(v, "attack", 10.0, 0.1, 200.0), 0.0, num(v, "release", 200.0, 5.0, 4000.0), -80.0, num(v, "makeup", 0.0, -12.0, 24.0))
+            (
+                num(v, "threshold", -18.0, -60.0, 0.0),
+                num(v, "ratio", 3.0, 1.0, 20.0),
+                num(v, "attack", 10.0, 0.1, 200.0),
+                0.0,
+                num(v, "release", 200.0, 5.0, 4000.0),
+                -80.0,
+                num(v, "makeup", 0.0, -12.0, 24.0),
+            )
         };
-        let floor = if gate { if range <= -80.0 { 0.0 } else { lin(range) } } else { 0.0 };
+        let floor = if gate {
+            if range <= -80.0 {
+                0.0
+            } else {
+                lin(range)
+            }
+        } else {
+            0.0
+        };
         Dynamics {
             gate,
             threshold,
@@ -162,7 +186,13 @@ impl Dynamics {
             let g = if !self.gate {
                 let over = db - self.threshold;
                 let k = 1.0 - 1.0 / self.ratio;
-                let want = if 2.0 * over < -W { 0.0 } else if 2.0 * over > W { over * k } else { k * (over + W / 2.0) * (over + W / 2.0) / (2.0 * W) };
+                let want = if 2.0 * over < -W {
+                    0.0
+                } else if 2.0 * over > W {
+                    over * k
+                } else {
+                    k * (over + W / 2.0) * (over + W / 2.0) / (2.0 * W)
+                };
                 let c = if want > self.gr { self.att } else { self.rel };
                 self.gr = want + (self.gr - want) * c;
                 lin(-self.gr) * self.mk
@@ -539,7 +569,12 @@ impl Chain {
         // the eq: four bands, each a dB number at its usual place or { db, hz, q }
         if eq.is_object() {
             let mut l = Vec::new();
-            for (key, kind, hz0, q0) in [("low", Band::LowShelf, 250.0, 0.0), ("mid", Band::Peaking, 1000.0, 0.8), ("mid2", Band::Peaking, 3000.0, 0.8), ("high", Band::HighShelf, 4000.0, 0.0)] {
+            for (key, kind, hz0, q0) in [
+                ("low", Band::LowShelf, 250.0, 0.0),
+                ("mid", Band::Peaking, 1000.0, 0.8),
+                ("mid2", Band::Peaking, 3000.0, 0.8),
+                ("high", Band::HighShelf, 4000.0, 0.0),
+            ] {
                 let Some(b) = eq.get(key) else { continue };
                 let (db, hz, q) = match b {
                     Value::Number(n) => (n.as_f64().unwrap_or(0.0), hz0, q0),
@@ -564,7 +599,12 @@ impl Chain {
         if let Some(v) = tool("drive") {
             let g = lin(num(v, "db", 12.0, 0.0, 36.0));
             let tone = num(v, "tone", 8000.0, 500.0, 20000.0).min(nyq);
-            c.stages.push(Stage::Drive { g, norm: g.tanh(), tone: [Biquad::new(false, tone, 0.7071, sr); 2], out: lin(num(v, "out", 0.0, -24.0, 12.0)) });
+            c.stages.push(Stage::Drive {
+                g,
+                norm: g.tanh(),
+                tone: [Biquad::new(false, tone, 0.7071, sr); 2],
+                out: lin(num(v, "out", 0.0, -24.0, 12.0)),
+            });
         }
         if let Some(v) = tool("crush") {
             c.stages.push(Stage::Crush(Crusher::new(v, sr)));

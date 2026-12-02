@@ -6,9 +6,9 @@ use crate::arith::{db_of, to_lin, Point};
 use crate::fx::Chain;
 use crate::micdsp::FrontParams;
 use crate::mixer::{db1, Back, Bus, Msg, BLOCK};
-use crate::rig::{RigMsg, Strip, StripSet, StripShared};
 use crate::params::SHAPE_MAX;
 use crate::pcm::{self, path_of, Pcm};
+use crate::rig::{RigMsg, Strip, StripSet, StripShared};
 use crate::shared::{now_ns, BusShared, Meters, VoiceShared, MAX_OUT};
 use crate::stream::{self, StreamInfo};
 use crate::voice::{BufHead, Head, Into, Lanes, Out, Own, StreamHead, Voice, OWN_MAX};
@@ -528,7 +528,11 @@ impl Control {
             "mics-rec" | "mics-replay" => {
                 if c.get("on").and_then(Value::as_bool) == Some(true) {
                     self.not_yet(op, "", "recording and replaying the mics (switch to Web Audio to record a take)");
-                    let t = if op == "mics-rec" { json!({ "type": "mics-rec", "done": true }) } else { json!({ "type": "mics-replay", "ok": false, "detail": "the native engine cannot replay a take yet: switch to Web Audio (Settings ▸ Audio) to replay one" }) };
+                    let t = if op == "mics-rec" {
+                        json!({ "type": "mics-rec", "done": true })
+                    } else {
+                        json!({ "type": "mics-replay", "ok": false, "detail": "the native engine cannot replay a take yet: switch to Web Audio (Settings ▸ Audio) to replay one" })
+                    };
                     self.emit(t);
                 }
             }
