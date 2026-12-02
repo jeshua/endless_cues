@@ -69,7 +69,38 @@ chain is built and heard) and makes it a voice.
 
 `mix` is how much of the voice over the dry mic (1: the voice alone). A voice that changes is built beside the old one
 and the two crossfade over 50 ms: never a gap, never a click. A reverb or a delay rings on under the new voice for
-as long as its tail.
+as long as its tail. A voice has its own output `gain` (dB, ±24, on its wet side only): its level match, so that
+changing voices never jumps in level.
+
+A show's voices are changed only by their own operations (`core/show/ops.ts`): `voice.add` (an id made from the name;
+never a built-in's), `voice.set`, `voice.rename`, `voice.remove`. A built-in voice is read-only. A voice a mic or a
+Mics cue uses is not removed unless asked again (`force`), and then they let go of it (heard as they are). Check the
+show flags a Mics cue that names a voice that is not there.
+
+### Designing a voice
+
+**Design…** on a mic's card (Edit mode) opens the designer over the drawer's cards: the inspector's rack (every tool,
+the eq, presets; the order is the chain's own, as on a cue) editing a voice that the mic is heard through **as it is
+changed**. Nothing is kept in the show until it is saved: a knob turned is the rig as it is now (the host's
+`micsDesign`, sent with the strip as a voice called `design:<id>`), not an edit.
+
+- **Live on both engines.** In the audio window the same tools with other numbers glide there (`fx.set`, 20 ms) and
+  nothing is rebuilt; another tool rebuilds the voice beside the old one and they crossfade. In the native engine
+  every change is a new voice crossfaded over 50 ms; when it is the same tools (`Chain::sig`) the old one fades out
+  whole rather than ringing on, so turning a reverb's knob never stacks its tails.
+- **Source**: the mic live, or **a take**: a stretch of one of its tracks (the mic's own track if the take has it),
+  round and round, faded 5 ms at each end (`mics-replay` with `region`; both engines). The other mics are off
+  meanwhile, and a banner says so.
+- **Hear**: Voice or Dry (A/B; the voice keeps running to be measured), and its Mix while designing.
+- **Gain** and **Match level**: both engines report each strip's dry (the front's output) and wet (the voice before
+  its gain) as RMS in the level event; the host keeps about three seconds of them, says how far the voice is from the
+  dry mic, and Match level sets the gain to make up the difference (`matchGain`: mean power over the readings with
+  something in them, so the gaps between words do not count).
+- **Save**: *Update <voice>* for a show's own voice; *Save as new* (named) for anything, a built-in voice included,
+  which is how a built-in one is copied. Each is one edit, undoable. *Rename* and *Delete* are the operations above;
+  a voice in use is deleted only after the drawer says who uses it.
+- Leaving with changes not saved (Done, another voice, another mic, closing the drawer) asks first. Show mode closes
+  the designer. Keys 1–9 load that voice into the designer; nothing here takes Space or GO.
 
 ## Cues and hands
 
@@ -154,8 +185,8 @@ command:
   given the whole rig again. Nothing is cut: a strip comes in and goes faded, a channel changed goes down and back up
   (and changed back within its fade, stays), a change of input fades the old one out first, and a voice changed lets
   the old one's input fade while its tail rings out. Nothing allocates, locks or waits on the audio thread
-  (`native/audio/tests/noalloc.rs` holds the rig and its ring to that). **Record and Replay are not in the native
-  engine yet**: they are refused there, with the reason. Switching engines closes the rig (and stops a take) on the
+  (`native/audio/tests/noalloc.rs` holds the rig and its ring to that). **Record is not in the native engine yet**:
+  it is refused there, with the reason; Replay is. Switching engines closes the rig (and stops a take) on the
   one left before the other opens it: never both.
 
   What to expect: from a mic to the speakers, the input's buffer, the ring (an output buffer, the margin, and on
@@ -211,5 +242,5 @@ with strips the rig no longer has plays into the ones it still has.
 
 - Its latency measured on a real interface (above), and a voice listened to on the native engine against Web Audio's
   (the reverb is not the same).
-- Record and Replay on the native engine.
+- Record on the native engine (Replay is there).
 - Solo, and a strip's own outputs (a matrix, as a Mic cue has).

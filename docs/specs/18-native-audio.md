@@ -37,8 +37,9 @@ opened with cpal (every channel; at the output's rate), each strip in the mixer 
 voice, mute, level, pan, the ceiling: `rig.rs`, `micdsp.rs`, `fx.rs`), its meters in the `level` event's `mics` (in, out,
 the most taken off), the input said in `mics-input` events as the window says it (and, of its own, `level`'s
 `micsInput`: what its ring has dropped, repeated, run dry, let go and lost, and the buffer the input really gives;
-how the ring is steered is in 19, "Where it runs"). `mics-rec` and `mics-replay` are not
-here yet (refused with the reason). `ec-audio measure --mic-loopback` times a voice's way from the mic to the speakers.
+how the ring is steered is in 19, "Where it runs"; and each strip's `dry` and `wet` RMS, for the voice designer's
+level match). `mics-replay` plays a take's files (by path) into the strips, a looped stretch of them with `region`
+(`rig.rs` `Replay`, decoded by the control thread first). `mics-rec` is not here yet (refused with the reason). `ec-audio measure --mic-loopback` times a voice's way from the mic to the speakers.
 A voice's chain is the same tools as sound design's, built in Rust, which is the start of sound design on this engine;
 a cue's own `design` is still not carried out here (said, as before).
 
