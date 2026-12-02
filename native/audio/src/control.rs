@@ -3,7 +3,10 @@
 //! window's events (`AudioEvent`). It may allocate, wait and read files; the audio thread never does.
 
 use crate::arith::{db_of, to_lin, Point};
+use crate::fx::Chain;
+use crate::micdsp::FrontParams;
 use crate::mixer::{db1, Back, Bus, Msg, BLOCK};
+use crate::rig::{RigMsg, Strip, StripSet, StripShared};
 use crate::params::SHAPE_MAX;
 use crate::pcm::{self, path_of, Pcm};
 use crate::shared::{now_ns, BusShared, Meters, VoiceShared, MAX_OUT};
@@ -38,6 +41,8 @@ pub enum In {
     StreamInvalid,
     /// the computer's devices changed (true: its default output did)
     DevicesChanged(bool),
+    /// the mic rig's input stream has failed (its device gone)
+    InputLost(String),
     Quit,
 }
 
@@ -141,6 +146,36 @@ pub struct Control {
     /// when the stall was last looked for (ns): a gap in that is this program not running (the computer asleep), not
     /// the device
     stall_looked_ns: u64,
+    /// the mic rig, as the control thread knows it
+    mics: Mics,
+    /// a test run: the rig is fed stand-in tones, never an input
+    pub silent_input: bool,
+    /// frames per buffer asked of the devices (the input's ring is held at about one of them)
+    pub buffer: u32,
+}
+
+/// One strip of the rig: its key on the audio thread, its settings as last sent, its voice's key, its meters.
+struct MicRec {
+    key: u64,
+    set: StripSet,
+    voice: String,
+    shared: Arc<StripShared>,
+    trim: f64,
+}
+
+/// The rig (the audio window's `rig`, app/audio/audio.ts): on or off, the input asked for and the one open (kept by
+/// its id, to open again only when that same device is back), the strips.
+#[derive(Default)]
+struct Mics {
+    on: bool,
+    input: String,
+    /// the device opened, by id, and what it was called
+    known: Option<(String, String)>,
+    dev: Option<crate::input::InputDev>,
+    lost: bool,
+    strips: HashMap<String, MicRec>,
+    next_key: u64,
+    missing_said: String,
 }
 
 /// How long a real device may ask for no buffer before it is taken to have failed. Its buffers come every 3 to 12 ms;
@@ -215,6 +250,9 @@ impl Control {
             watch_stall: false,
             stall_said: false,
             stall_looked_ns: 0,
+            mics: Mics::default(),
+            silent_input: false,
+            buffer: 256,
         }
     }
 
@@ -290,6 +328,10 @@ impl Control {
             }
         }
         self.emit(json!({ "type": "outputs", "channels": channels }));
+        if rate_changed && self.mics.on && self.mics.dev.is_some() && !self.silent_input {
+            eprintln!("[native] the output's rate changed: the mic rig's input is opened again at it");
+            self.mics_open(true);
+        }
         error.map_or(Ok(()), Err)
     }
 
@@ -480,6 +522,14 @@ impl Control {
             "duck" => {
                 if num(c, "db").unwrap_or(0.0) != 0.0 {
                     self.not_yet("duck", text(c, "bus").unwrap_or(""), "the ducker's dip");
+                }
+            }
+            "mics" => self.mics(c),
+            "mics-rec" | "mics-replay" => {
+                if c.get("on").and_then(Value::as_bool) == Some(true) {
+                    self.not_yet(op, "", "recording and replaying the mics (switch to Web Audio to record a take)");
+                    let t = if op == "mics-rec" { json!({ "type": "mics-rec", "done": true }) } else { json!({ "type": "mics-replay", "ok": false, "detail": "the native engine cannot replay a take yet: switch to Web Audio (Settings ▸ Audio) to replay one" }) };
+                    self.emit(t);
                 }
             }
             "record" => {
@@ -867,7 +917,215 @@ impl Control {
                 eprintln!("[native] the new default output: {e}");
             }
         }
+        // a rig whose input went is opened again if, and only if, that same device is back
+        if self.mics.on && self.mics.lost {
+            self.mics_open(true);
+        }
         self.devices();
+    }
+
+    // ── the mic rig ──
+    /// The whole rig, from the host: strips made, changed or let go to match; the input opened when it is asked anew.
+    fn mics(&mut self, c: &Value) {
+        let on = c.get("on").and_then(Value::as_bool).unwrap_or(false);
+        let input = text(c, "input").unwrap_or("").to_string();
+        let secs = num(c, "secs").unwrap_or(0.0).max(0.0);
+        let empty = Vec::new();
+        let want: &Vec<Value> = if on { c.get("strips").and_then(Value::as_array).unwrap_or(&empty) } else { &empty };
+        let (was_on, was_input) = (self.mics.on, self.mics.input.clone());
+        self.mics.on = on;
+        // strips gone
+        let ids: HashSet<&str> = want.iter().filter_map(|s| text(s, "id")).collect();
+        let gone: Vec<String> = self.mics.strips.keys().filter(|k| !ids.contains(k.as_str())).cloned().collect();
+        for id in gone {
+            if let Some(r) = self.mics.strips.remove(&id) {
+                self.send(Msg::Rig(RigMsg::Remove(r.key)));
+            }
+        }
+        for s in want {
+            let Some(id) = text(s, "id") else { continue };
+            let bus = text(s, "bus").unwrap_or("voice").to_string();
+            let bus_idx = self.ensure_bus(&bus);
+            let voice = text(s, "voice").unwrap_or("").to_string();
+            let chain = s.get("chain").cloned().unwrap_or(Value::Null);
+            let eq = s.get("eq").cloned().unwrap_or(Value::Null);
+            let vkey = if voice.is_empty() { String::new() } else { json!([voice, chain, eq]).to_string() };
+            let prev = self.mics.strips.get(id).map(|r| r.set.front).unwrap_or_default();
+            let front = FrontParams::over(&prev, s.get("front").unwrap_or(&Value::Null));
+            let set = StripSet {
+                channel: (num(s, "channel").unwrap_or(1.0).max(1.0) as usize) - 1,
+                bus: Some(bus_idx),
+                front,
+                level: num(s, "level").unwrap_or(0.0),
+                pan: num(s, "pan").unwrap_or(0.0),
+                mute: s.get("mute").and_then(Value::as_bool).unwrap_or(false),
+                mix: num(s, "mix").unwrap_or(1.0),
+                ceiling: num(s, "ceiling").unwrap_or(-3.0),
+                has_voice: !vkey.is_empty(),
+                secs,
+            };
+            let sr = self.sr;
+            let make_voice = |this: &mut Control| -> Option<Box<Chain>> {
+                if vkey.is_empty() {
+                    return None;
+                }
+                let ch = Chain::new(&chain, &eq, sr);
+                for what in &ch.unlike {
+                    this.not_yet("mics", id, what);
+                }
+                Some(Box::new(ch))
+            };
+            match self.mics.strips.get(id).map(|r| (r.key, r.voice.clone())) {
+                None => {
+                    let v = make_voice(self);
+                    self.mics.next_key += 1;
+                    let key = self.mics.next_key;
+                    let strip = Strip::new(key, &set, v, sr);
+                    let shared = strip.shared.clone();
+                    self.send(Msg::Rig(RigMsg::Add(Box::new(strip))));
+                    self.mics.strips.insert(id.to_string(), MicRec { key, set, voice: vkey, shared, trim: front.trim });
+                }
+                Some((key, had)) => {
+                    if had != vkey {
+                        let v = make_voice(self);
+                        self.send(Msg::Rig(RigMsg::Voice { key, chain: v, mix: set.mix }));
+                    }
+                    self.send(Msg::Rig(RigMsg::Set(key, Box::new(set.clone()))));
+                    if let Some(r) = self.mics.strips.get_mut(id) {
+                        r.set = set;
+                        r.voice = vkey;
+                        r.trim = front.trim;
+                    }
+                }
+            }
+        }
+        if !on {
+            self.send(Msg::Rig(RigMsg::StandIn(false)));
+            self.mics_close();
+            self.mics.input.clear();
+            self.mics.known = None;
+            self.mics.lost = false;
+            return;
+        }
+        self.mics.input = input;
+        if self.silent_input {
+            if !was_on {
+                self.send(Msg::Rig(RigMsg::StandIn(true)));
+                let label = if self.mics.input.is_empty() { "a stand-in (test run)".to_string() } else { self.mics.input.clone() };
+                self.emit(json!({ "type": "mics-input", "ok": true, "label": label, "channels": 8, "missing": [] }));
+            }
+            return;
+        }
+        // (opened when the rig comes on, or another input is named: never because a strip asks for a channel the device lacks)
+        if !was_on || self.mics.input != was_input {
+            self.mics.known = None;
+            self.mics_open(false);
+        } else {
+            self.mics_missing(false);
+        }
+    }
+
+    fn mics_close(&mut self) {
+        if self.mics.dev.take().is_some() {
+            self.send(Msg::Rig(RigMsg::Input(None)));
+        }
+    }
+
+    /// The rig's input opened: the one named (none: the default as it is now), or after it went, only that same one.
+    fn mics_open(&mut self, again: bool) {
+        let label_asked = if !self.mics.input.is_empty() {
+            self.mics.input.clone()
+        } else if again {
+            self.mics.known.as_ref().map(|k| k.1.clone()).unwrap_or_else(|| "the input".into())
+        } else {
+            "the default input".into()
+        };
+        let id: Option<String> = if again {
+            match &self.mics.known {
+                Some(k) => {
+                    if !crate::input::ids().contains(&k.0) {
+                        eprintln!("[native] the mic rig's input ({}) is not back yet", k.1);
+                        return;
+                    }
+                    Some(k.0.clone())
+                }
+                None => return,
+            }
+        } else if self.mics.input.is_empty() {
+            None
+        } else {
+            Some(self.mics.input.clone())
+        };
+        self.mics_close();
+        match crate::input::open(id.as_deref(), self.sr, self.buffer, self.helpers.clone()) {
+            Ok((dev, side)) => {
+                eprintln!("[native] the mic rig's input: {} ({} channels, {} frames a buffer)", dev.label, dev.channels, dev.frames);
+                self.mics.known = Some((dev.id.clone(), dev.label.clone()));
+                self.mics.lost = false;
+                let (label, channels) = (dev.label.clone(), dev.channels);
+                self.mics.dev = Some(dev);
+                self.send(Msg::Rig(RigMsg::Input(Some(side))));
+                let missing = self.mics_missing_ids(channels);
+                self.mics.missing_said = missing.join(",");
+                self.emit(json!({ "type": "mics-input", "ok": true, "label": label, "channels": channels, "missing": missing }));
+            }
+            Err(detail) => {
+                eprintln!("[native] the mic rig's input could not be opened: {detail}");
+                if again {
+                    self.mics.lost = true;
+                }
+                self.emit(json!({ "type": "mics-input", "ok": false, "label": label_asked, "detail": detail }));
+            }
+        }
+    }
+
+    fn mics_missing_ids(&self, channels: usize) -> Vec<String> {
+        let mut m: Vec<String> = self.mics.strips.iter().filter(|(_, r)| r.set.channel >= channels).map(|(id, _)| id.clone()).collect();
+        m.sort();
+        m
+    }
+
+    /// The strips on a channel the device does not give: said when that changes.
+    fn mics_missing(&mut self, force: bool) {
+        let Some(dev) = &self.mics.dev else { return };
+        let (label, channels) = (dev.label.clone(), dev.channels);
+        let missing = self.mics_missing_ids(channels);
+        let key = missing.join(",");
+        if key == self.mics.missing_said && !force {
+            return;
+        }
+        self.mics.missing_said = key;
+        self.emit(json!({ "type": "mics-input", "ok": true, "label": label, "channels": channels, "missing": missing }));
+    }
+
+    /// The input's stream has failed (its cable pulled): the strips kept, silent, until that same device is back.
+    pub fn input_lost(&mut self, detail: String) {
+        if self.mics.dev.is_none() {
+            return;
+        }
+        let name = self.mics.dev.as_ref().map(|d| d.label.clone()).unwrap_or_default();
+        eprintln!("[native] the mic rig's input has gone: {detail}");
+        self.mics_close();
+        self.mics.lost = true;
+        self.emit(json!({ "type": "mics-input", "ok": false, "lost": true, "label": name, "detail": format!("{name} has gone (unplugged?): the mics are silent until it is back") }));
+    }
+
+    /// The strips' meters since the last look (the audio window's `level` `mics`): in (after its trim), out (to its bus),
+    /// and the most taken off (dB, ≤ 0).
+    fn mic_meters(&self) -> Option<Value> {
+        if self.mics.strips.is_empty() {
+            return None;
+        }
+        let mut m = Map::new();
+        for (id, r) in &self.mics.strips {
+            let inp = r.shared.inp.take() as f64 * to_lin(r.trim);
+            let out = r.shared.out.take() as f64;
+            let taken = (r.shared.taken.take() as f64).clamp(0.0, 1.0);
+            let gr = if taken > 0.0 { db_of(1.0 - taken).min(0.0) } else { 0.0 };
+            // (+ 0.0: a reduction of nothing is 0, not −0)
+            m.insert(id.clone(), json!({ "in": db_of(inp).round() + 0.0, "out": db_of(out).round() + 0.0, "gr": gr.round() + 0.0 }));
+        }
+        Some(Value::Object(m))
     }
 
     fn sink(&mut self, c: &Value) {
@@ -1008,11 +1266,15 @@ impl Control {
             self.outch_said = said;
             self.emit(json!({ "type": "outch", "ch": outch }));
         }
-        self.emit(json!({
+        let mut ev = json!({
             "type": "level", "monitor": null, "ducking": false, "ducked": [], "db": main, "channels": channels,
             "buses": buses, "outs": outs, "cues": cues, "voices": self.voices.len(), "limiting": limiting,
             "xruns": self.meters.xruns.load(Relaxed), "starved": self.starved, "load": (m.load.take() as f64 * 1000.0).round() / 1000.0,
-        }));
+        });
+        if let (Some(mics), Some(o)) = (self.mic_meters(), ev.as_object_mut()) {
+            o.insert("mics".into(), mics);
+        }
+        self.emit(ev);
     }
 
     /// The moment (ns since `shared::epoch()`) a sound's first sample was heard, once it has been.

@@ -61,3 +61,25 @@ fn rendering_allocates_nothing() {
     let said = rig.said();
     assert!(of(&said, "ended").iter().any(|e| e["key"] == "b"), "the short one ended, under the assert");
 }
+
+#[test]
+fn the_mic_rig_allocates_nothing_on_the_audio_thread() {
+    let mut rig = Rig::new(2);
+    rig.control.silent_input = true;
+    rig.cmd(json!({ "op": "buses", "list": [{ "id": "voice", "db": 0 }] }));
+    let s = |id: &str, ch: u32, voice: serde_json::Value, mute: bool, level: f64| {
+        json!({ "id": id, "channel": ch, "bus": "voice", "level": level, "pan": -30, "mute": mute, "mix": 0.8, "ceiling": -3, "front": { "lowCut": 120 },
+                "voice": if voice.is_null() { "" } else { "v" }, "chain": voice, "eq": { "mid": 3 } })
+    };
+    let every = json!({ "pitch": { "semitones": -12 }, "reverb": { "decay": 1.0, "mix": 0.3 }, "delay": { "time": 0.2, "feedback": 0.3, "pingpong": true }, "chorus": {}, "comp": {},
+                        "gate": {}, "drive": {}, "crush": {}, "tremolo": {}, "autopan": {}, "stereo": { "width": 1.5 }, "highpass": { "slope": 48 }, "lowpass": {} });
+    rig.cmd(json!({ "op": "mics", "on": true, "strips": [s("a", 1, every.clone(), false, 0.0), s("b", 2, serde_json::Value::Null, false, -6.0)] }));
+    render(&mut rig, 24000);
+    // a voice changed, a mute, a level moved, the channel moved, a strip let go and one added: all under the assert
+    rig.cmd(json!({ "op": "mics", "on": true, "secs": 0.2, "strips": [s("a", 3, json!({ "lowpass": { "hz": 700 } }), false, 6.0), s("b", 2, every.clone(), true, -6.0)] }));
+    render(&mut rig, 24000);
+    rig.cmd(json!({ "op": "mics", "on": true, "strips": [s("c", 4, serde_json::Value::Null, false, 0.0)] }));
+    render(&mut rig, 24000);
+    rig.cmd(json!({ "op": "mics", "on": false }));
+    render(&mut rig, 4800);
+}

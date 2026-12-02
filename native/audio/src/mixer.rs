@@ -12,6 +12,7 @@ use crate::arith::db_of;
 use crate::capture::Capture;
 use crate::limiter::Limiter;
 use crate::params::{Glide, SHAPE_MAX};
+use crate::rig::{Rig, RigMsg};
 use crate::shared::{BusShared, Meters, MAX_OUT};
 use crate::voice::{Bin, Fate, Head, Into, Lanes, Out, Pending, Trash, Voice};
 use rtrb::{Consumer, Producer};
@@ -96,6 +97,8 @@ pub enum Msg {
     },
     /// give the mixer back (the device is changing)
     Detach,
+    /// the mic rig (rig.rs)
+    Rig(RigMsg),
 }
 
 /// What the audio thread says back.
@@ -162,6 +165,7 @@ pub struct Mixer {
     pub detached: bool,
     /// `--capture`: every buffer handed to the device, copied out (a test's; None otherwise)
     pub capture: Option<Capture>,
+    rig: Rig,
 }
 
 impl Mixer {
@@ -185,6 +189,7 @@ impl Mixer {
             frame: 0,
             detached: false,
             capture: None,
+            rig: Rig::default(),
         }
     }
 
@@ -363,6 +368,7 @@ impl Mixer {
                 }
             }
             Msg::Detach => self.detached = true,
+            Msg::Rig(m) => self.rig.apply(m, sr, &mut bin),
         }
     }
 
@@ -461,6 +467,17 @@ impl Mixer {
                 let _ = self.tx.push(Back::Ended(v.id));
             }
             Return(&mut self.tx).put(Trash::Voice(v));
+        }
+        // the mic rig, each strip into its bus (before the bus's fader, as a sound is)
+        if !self.rig.is_idle() {
+            let mut bin = Return(&mut self.tx);
+            let used = self.buses.len();
+            let mut ends: [(&mut [f32], &mut [f32]); MAX_BUSES] = std::array::from_fn(|_| (&mut [][..], &mut [][..]));
+            for (k, b) in self.buses.iter_mut().enumerate() {
+                let b = &mut **b;
+                ends[k] = (&mut b.l[..n], &mut b.r[..n]);
+            }
+            self.rig.render(n, self.sr, self.frame, &mut ends[..used], &mut bin);
         }
         // the buses, each through its fader into its pair
         for b in &mut self.buses {

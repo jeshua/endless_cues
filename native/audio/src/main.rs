@@ -83,7 +83,10 @@ fn run(args: &[String]) -> i32 {
         let (mut mixer, ends) = engine(sr, outs, meters);
         mixer.capture = cap;
         run_silent(mixer, SILENT_BLOCK);
-        let c = Control::new(sr, outs, ends, ev_tx, in_tx.clone(), Box::new(NoOutput(sr, outs)));
+        let mut c = Control::new(sr, outs, ends, ev_tx, in_tx.clone(), Box::new(NoOutput(sr, outs)));
+        // (a test run opens no input either: the mic rig is fed a stand-in tone a channel)
+        c.silent_input = true;
+        c.buffer = buffer;
         c.emit(json!({ "type": "outputs", "channels": outs }));
         c
     } else {
@@ -92,6 +95,7 @@ fn run(args: &[String]) -> i32 {
         let out = CpalOut::new(mixer, meters, in_tx.clone(), buffer);
         let mut c = Control::new(48000.0, 2, ends, ev_tx, in_tx.clone(), Box::new(out));
         c.watch_stall = true;
+        c.buffer = buffer;
         if let Err(e) = c.open(arg(args, "--device")) {
             eprintln!("[native] no audio device could be opened: {e}");
             return 2;
@@ -154,6 +158,7 @@ fn run(args: &[String]) -> i32 {
             Ok(In::DeviceError(e)) => control.device_error(e),
             Ok(In::StreamInvalid) => control.stream_invalid(),
             Ok(In::DevicesChanged(default_moved)) => control.devices_changed(default_moved),
+            Ok(In::InputLost(e)) => control.input_lost(e),
             Ok(In::Quit) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {}
         }

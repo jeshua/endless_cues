@@ -309,6 +309,12 @@ pub enum Trash {
     Lanes(Box<Lanes>),
     Shape(Box<[f64; SHAPE_MAX]>),
     Pcm(Arc<Pcm>),
+    // the mic rig's (rig.rs)
+    Strip(Box<crate::rig::Strip>),
+    Chain(Box<crate::fx::Chain>),
+    Set(Box<crate::rig::StripSet>),
+    Input(Box<crate::rig::InputSide>),
+    Probe(Arc<crate::rig::Probe>),
 }
 
 /// The audio thread's way of handing back what it has finished with (it never frees memory itself).

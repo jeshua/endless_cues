@@ -491,7 +491,7 @@ impl Fdn {
 
 #[derive(Clone, Debug)]
 enum Stage {
-    Filter { hp: bool, l: Vec<Biquad>, r: Vec<Biquad> },
+    Filter { l: Vec<Biquad>, r: Vec<Biquad> },
     Eq { l: Vec<Rbj>, r: Vec<Rbj> },
     Dyn(Dynamics),
     Drive { g: f64, norm: f64, tone: [Biquad; 2], out: f64 },
@@ -533,7 +533,7 @@ impl Chain {
                 let slope = v.get("slope").and_then(Value::as_f64).unwrap_or(12.0) as i64;
                 let qs = SLOPE_Q.iter().min_by_key(|(s, _)| (s - slope).abs()).unwrap().1;
                 let make = || qs.iter().map(|q| Biquad::new(hp, hz, *q, sr)).collect::<Vec<_>>();
-                c.stages.push(Stage::Filter { hp, l: make(), r: make() });
+                c.stages.push(Stage::Filter { l: make(), r: make() });
             }
         }
         // the eq: four bands, each a dB number at its usual place or { db, hz, q }
@@ -641,7 +641,7 @@ impl Chain {
         let (l, r) = (&mut l[..n], &mut r[..n]);
         for s in &mut self.stages {
             match s {
-                Stage::Filter { l: fl, r: fr, .. } => {
+                Stage::Filter { l: fl, r: fr } => {
                     for i in 0..n {
                         let (mut a, mut b) = (l[i] as f64, r[i] as f64);
                         for f in fl.iter_mut() {

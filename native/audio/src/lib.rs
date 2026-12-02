@@ -4,7 +4,11 @@
 //! TypeScript (the cue engine) decides what should happen, and says so in the audio window's own commands.
 //!
 //!   control   the commands in, the events out (the control thread)
-//!   mixer     what the audio thread runs: voices, buses, pairs, the master, the limiter
+//!   mixer     what the audio thread runs: voices, the mic rig, buses, pairs, the master, the limiter
+//!   rig       the mic rig on the audio thread: its input, its strips (docs/specs/19-mics.md)
+//!   micdsp    a mic's front and its ceiling (core/audio/chain.ts's, ported)
+//!   fx        sound design's tools: the chain a voice is built from
+//!   input     the mic rig's input device (cpal), its frames into a ring
 //!   voice     one sound playing: where it reads from, its level, its lines, its pan
 //!   params    levels that move, a sample at a time
 //!   arith     the arithmetic shared with core/audio/curves.ts and lanes.ts
@@ -21,6 +25,7 @@ pub mod capture;
 pub mod control;
 pub mod device;
 pub mod fx;
+pub mod input;
 pub mod limiter;
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -29,6 +34,7 @@ pub mod micdsp;
 pub mod mixer;
 pub mod params;
 pub mod pcm;
+pub mod rig;
 pub mod shared;
 pub mod stream;
 pub mod voice;
