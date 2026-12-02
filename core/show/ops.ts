@@ -516,11 +516,8 @@ function applyOps(input: ShowDoc, ops: readonly Op[]): Applied {
         if (!m.voices[id]) fail(micsModel.VOICES[id] ? `“${id}” is a built-in voice: it cannot be removed` : `the show has no voice “${id}”`);
         const all: Cue[] = [];
         show.walk(doc, (c) => { all.push(c); });
-        const uses = micsModel.voiceUses(id, m, all as Parameters<typeof micsModel.voiceUses>[2]);
-        if ((uses.strips.length || uses.cues.length) && !o.force) {
-          const said = [...uses.strips.map((s) => (m.strips.find((x) => x.id === s) || { name: s }).name), ...uses.cues.map((c) => { const q = all.find((x) => x.id === c)!; return `cue ${q.number || q.name || q.id}`; })];
-          fail(`the voice ${m.voices[id].name} is in use (${said.join(', ')}): change those first, or remove it with "force": true (they are then heard as they are)`);
-        }
+        const said = micsModel.voiceUsers(id, m, doc.lists as Parameters<typeof micsModel.voiceUsers>[2]);
+        if (said.length && !o.force) fail(`the voice ${m.voices[id].name} is in use (${said.join(', ')}): change those first, or remove it with "force": true (they are then heard as they are)`);
         for (const s of m.strips) if (s.voice === id) s.voice = '';
         for (const c of all) {
           if (c.type !== 'mics' || !Array.isArray(c.mics)) continue;

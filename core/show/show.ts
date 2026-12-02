@@ -148,6 +148,8 @@ function index(doc: ShowDoc) {
   byId.lists = new Map((doc.lists || []).map((l) => [l.id, l]));
   // (and the show's devices, for a Device cue's name)
   byId.devices = new Map(rigDevices.list(doc).map((d) => [d.id, d]));
+  // (and the mic rig, for a Mics cue's name: its mics by name)
+  if (doc.settings && doc.settings.mics) byId.mics = doc.settings.mics;
   return { byId, parentOf, listOf };
 }
 

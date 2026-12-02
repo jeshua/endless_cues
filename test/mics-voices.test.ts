@@ -60,6 +60,15 @@ test('voice.remove: refused while a mic or a Mics cue uses it, saying which; wit
   assert.deepEqual(free.settings.mics.voices, {});
 });
 
+test('who uses a voice, and a mic, said by name and looked for inside groups (the drawer asks with these words)', () => {
+  let doc = applyOps(rigged(), [{ op: 'voice.add', id: 'elder', voice: { name: 'Elder' } }, { op: 'show.set', path: 'settings.mics.strips.mic2.voice', value: 'elder' }]).doc;
+  doc = applyOps(doc, [{ op: 'cue.add', ref: 'g', cue: { type: 'group', number: '5', children: [{ type: 'mics', number: '5.1', mics: [{ strip: 'mic1', voice: 'elder' }] }] } }]).doc;
+  assert.deepEqual(mics.voiceUsers('elder', doc.settings.mics, doc.lists as never), ['Mic 2', 'cue 5.1']);
+  assert.deepEqual(mics.stripUsers('mic1', doc.lists as never), ['cue 5.1']);
+  assert.deepEqual(mics.stripUsers('mic2', doc.lists as never), []);
+  assert.equal(mics.voiceIdFor('leave', {}), 'leave-2', '"leave" is the Mics cue’s own word');
+});
+
 test('Check the show: a Mics cue that names a voice that is not there', () => {
   const doc = applyOps(rigged(), [{ op: 'cue.add', cue: { type: 'mics', number: '3', mics: [{ strip: 'mic1', voice: 'gone' }, { strip: 'mic2', voice: 'robot' }] } }]).doc;
   const p = show.problems(doc).filter((x) => x.id === doc.lists[0].cues[0].id);

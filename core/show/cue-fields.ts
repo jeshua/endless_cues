@@ -221,7 +221,7 @@ export interface CueFields {
   lightCue?: string;
   /** Desk follows: The desk runs it after the one before; not fired from here. (light) */
   follows?: boolean;
-  /** Changes: [{ strip, voice?, mute?, level?, mix? }]: each mic named is changed; the rest stay as they are. A voice changes at once (crossfaded, never a gap); a level moves over the duration. (mics) */
+  /** Changes: The mics it changes, each with its voice, mute, level or mix. The others stay as they are. (mics) */
   mics?: MicChange[];
   /** Loop end (music) */
   end?: number;

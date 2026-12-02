@@ -202,7 +202,12 @@ test('a Mics cue: its changes are checked as it is written, named in the list, a
   const f = fieldOf('mics', 'mics')!;
   assert.deepEqual(coerce(f, [{ strip: 'mic1', voice: 'robot' }]), { ok: true, value: [{ strip: 'mic1', voice: 'robot' }] });
   assert.equal(coerce(f, [{ strip: 'mic1' }]).ok, false);
-  assert.equal(defaultName({ id: 'x', type: 'mics', mics: [{ strip: 'mic1', mute: true }, { strip: 'mic2', mute: true }] }), 'Mics: mic1, mic2');
+  // named by what it changes, in the mics' own names (and a voice by its name; one that is gone said so)
+  const named = show.newShow('names');
+  named.settings.mics = { on: true, input: '', voices: {}, strips: [{ ...mics.newStrip({ strips: [] }, []), name: 'Lead' }, { ...mics.newStrip({ strips: [{ id: 'mic1', channel: 1 }] as never }, []), name: 'Chorus' }] };
+  const cue = { id: 'x', type: 'mics' as const, mics: [{ strip: 'mic1', mute: true }, { strip: 'mic2', voice: 'robot' }, { strip: 'mic1', voice: 'gone' }] };
+  assert.equal(defaultName(cue, show.index(named).byId), 'Lead: muted · Chorus: Robot · …');
+  assert.equal(defaultName({ ...cue, mics: [{ strip: 'mic1', voice: 'gone' }] }, show.index(named).byId), 'Lead: a voice that is gone');
   const s = build([
     { op: 'cue.add', ref: 'a', cue: { type: 'mics', number: '1', mics: [{ strip: 'mic1', voice: 'giant', mute: false }], duration: 2 } },
     { op: 'cue.add', ref: 'b', cue: { type: 'group', number: '2', children: [{ type: 'mics', ref: 'c', mics: [{ strip: 'mic1', mute: true }] }, { type: 'audio', ref: 'd', file: 'x.wav' }] } },

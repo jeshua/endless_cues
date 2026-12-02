@@ -434,7 +434,7 @@ const TYPES: Record<string, TypeDef> = {
     label: 'Mics', glyph: '🎚',
     summary: 'Changes the mic rig: a voice, a mute or a level on any of its mics.',
     fields: [
-      { key: 'mics', kind: 'micChanges', label: 'Changes', help: '[{ strip, voice?, mute?, level?, mix? }]: each mic named is changed; the rest stay as they are. A voice changes at once (crossfaded, never a gap); a level moves over the duration.' },
+      { key: 'mics', kind: 'micChanges', label: 'Changes', help: 'The mics it changes, each with its voice, mute, level or mix. The others stay as they are.' },
       { key: 'duration', kind: 'seconds', label: 'Duration', default: 0, tip: 'How long a level or a mix takes to move. A voice or a mute changes at once.' },
     ],
   },
@@ -682,7 +682,8 @@ function defaultName(cue: Cue, byId?: CueIndex | null, depth = 0): string {
     case 'text': return cue.text ? String(cue.text).trim().split('\n')[0].slice(0, 40) : 'Text';
     case 'camera': return `Camera${cue.camera ? ` ${cue.camera}` : ''}`;
     case 'mic': return `Mic${cue.input ? ` ${cue.input}` : ''}${Number(cue.channel) > 1 ? ` in ${cue.channel}` : ''}`;
-    case 'mics': { const n = Array.isArray(cue.mics) ? cue.mics.length : 0; return n ? `Mics: ${cue.mics!.map((c) => c.strip).slice(0, 3).join(', ')}${n > 3 ? ', …' : ''}` : 'Mics'; }
+    // (each change as the show log says it: "Mic 2: Robot, muted")
+    case 'mics': { const n = Array.isArray(cue.mics) ? cue.mics.length : 0; return n ? `${cue.mics!.slice(0, 2).map((c) => require('../audio/mics').changeText(c, byId && byId.mics)).join(' · ')}${n > 2 ? ' · …' : ''}` : 'Mics'; }
     case 'midi': return cue.midi ? `MIDI ${cue.midi}` : 'MIDI';
     case 'midifile': return cue.file ? String(cue.file).split(/[\\/]/).pop()!.replace(/\.[a-z0-9]+$/i, '') : 'MIDI File';
     case 'timecode': return `${cue.output === 'ltc' ? 'LTC' : 'MTC'} from ${cue.timecode || '01:00:00:00'}`;

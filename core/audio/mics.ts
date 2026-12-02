@@ -188,10 +188,27 @@ function matchGain(dry: number[], wet: number[], now = 0): { gain: number; diff:
 function voiceIdFor(name: string, voices: Record<string, MicVoice> = {}): string {
   const base = (String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+/, '').replace(/-+$/, '').slice(0, 28)) || 'voice';
   let id = base, n = 2;
-  while (voices[id] || VOICES[id]) id = `${base}-${n++}`;
+  // ("leave" is the Mics cue's own word: never a voice's)
+  while (voices[id] || VOICES[id] || id === 'leave') id = `${base}-${n++}`;
   return id;
 }
 
+/** Who uses a voice, by name, in a show's cue lists (groups looked into): its mics, and its Mics cues ("cue 4"). */
+type CueLike = { id: string; type: string; number?: string; name?: string; mics?: MicChange[]; children?: CueLike[] };
+function voiceUsers(id: string, mics: Pick<MicsSettings, 'strips'>, lists: { cues: CueLike[] }[]): string[] {
+  const all: CueLike[] = [];
+  const walk = (cues: CueLike[] | undefined) => { for (const c of cues || []) { all.push(c); walk(c.children); } };
+  for (const l of lists) walk(l.cues);
+  const u = voiceUses(id, mics, all);
+  return [...u.strips.map((s) => (mics.strips.find((x) => x.id === s) || { name: s }).name), ...u.cues.map((c) => { const q = all.find((x) => x.id === c)!; return `cue ${q.number || q.name || 'Mics'}`; })];
+}
+/** The Mics cues that name a mic (groups looked into), as "cue 4". */
+function stripUsers(strip: string, lists: { cues: CueLike[] }[]): string[] {
+  const out: string[] = [];
+  const walk = (cues: CueLike[] | undefined) => { for (const c of cues || []) { if (c.type === 'mics' && (c.mics || []).some((m) => m.strip === strip)) out.push(`cue ${c.number || c.name || 'Mics'}`); walk(c.children); } };
+  for (const l of lists) walk(l.cues);
+  return out;
+}
 /** Who uses a voice: the strips that have it, and the Mics cues that change a mic to it (by id). */
 function voiceUses(id: string, mics: Pick<MicsSettings, 'strips'>, cues: { id: string; type: string; number?: string; name?: string; mics?: MicChange[] }[]): { strips: string[]; cues: string[] } {
   return {
@@ -343,11 +360,11 @@ function frontOf(s: MicStrip) {
 function changeText(c: MicChange, mics?: Pick<MicsSettings, 'voices' | 'strips'> | null) {
   const s = mics && mics.strips.find((x) => x.id === c.strip);
   const parts: string[] = [];
-  if (c.voice !== undefined) parts.push(c.voice ? (voiceOf(c.voice, mics as MicsSettings) || { name: c.voice }).name : 'no voice');
+  if (c.voice !== undefined) parts.push(c.voice ? (voiceOf(c.voice, mics as MicsSettings) || { name: 'a voice that is gone' }).name : 'no voice');
   if (c.mute !== undefined) parts.push(c.mute ? 'muted' : 'on');
   if (c.level !== undefined) parts.push(`${c.level > 0 ? '+' : ''}${c.level} dB`);
   if (c.mix !== undefined) parts.push(`mix ${Math.round(c.mix * 100)}%`);
   return `${s ? s.name : c.strip}: ${parts.join(', ')}`;
 }
 
-export { MAX_STRIPS, CLEANUP, STRIP_RANGES, VOICES, GAIN_MAX, cleanVoice, energyDb, matchGain, voiceIdFor, voiceUses, defaults, defaultCleanup, newStrip, busFor, cleanMics, cleanStrip, cleanChanges, trouble, problems, voiceOf, applyChanges, frontOf, changeText, liveAfter, liveAfterReset, liveCleared, livePruned };
+export { MAX_STRIPS, CLEANUP, STRIP_RANGES, VOICES, GAIN_MAX, cleanVoice, energyDb, matchGain, voiceIdFor, voiceUses, voiceUsers, stripUsers, defaults, defaultCleanup, newStrip, busFor, cleanMics, cleanStrip, cleanChanges, trouble, problems, voiceOf, applyChanges, frontOf, changeText, liveAfter, liveAfterReset, liveCleared, livePruned };

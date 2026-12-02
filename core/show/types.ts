@@ -192,7 +192,7 @@ export interface Modules {
 }
 
 /** The cues by id (show.index), with the show's cue lists and devices hung on it by id: a target may be a whole list. */
-export type CueIndex = Map<string, Cue> & { lists: Map<string, CueList>; devices: Map<string, Device> };
+export type CueIndex = Map<string, Cue> & { lists: Map<string, CueList>; devices: Map<string, Device>; mics?: Settings['mics'] };
 
 /** The whole show (show.json). */
 export interface ShowDoc {
