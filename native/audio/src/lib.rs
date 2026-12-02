@@ -20,6 +20,7 @@ pub mod arith;
 pub mod capture;
 pub mod control;
 pub mod device;
+pub mod fx;
 pub mod limiter;
 #[cfg(target_os = "macos")]
 pub mod mac;
