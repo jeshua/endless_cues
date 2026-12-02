@@ -80,6 +80,16 @@ fn the_mic_rig_allocates_nothing_on_the_audio_thread() {
     render(&mut rig, 24000);
     rig.cmd(json!({ "op": "mics", "on": true, "strips": [s("c", 4, serde_json::Value::Null, false, 0.0)] }));
     render(&mut rig, 24000);
+    // a take into it, round a stretch, a voice turned meanwhile, and its input back
+    let take = wav("noalloc-take.wav", 1.0, 48000, 1, 0.2);
+    rig.cmd(json!({ "op": "mics-replay", "on": true, "loop": true, "region": { "start": 0.2, "end": 0.4 }, "files": [{ "strip": "c", "file": take.to_str().unwrap() }] }));
+    render(&mut rig, 24000);
+    rig.cmd(json!({ "op": "mics", "on": true, "strips": [s("c", 4, json!({ "lowpass": { "hz": 900 } }), false, 0.0)] }));
+    render(&mut rig, 12000);
+    rig.cmd(json!({ "op": "mics", "on": true, "strips": [s("c", 4, json!({ "lowpass": { "hz": 1500 } }), false, 0.0)] }));
+    render(&mut rig, 12000);
+    rig.cmd(json!({ "op": "mics-replay", "on": false }));
+    render(&mut rig, 9600);
     rig.cmd(json!({ "op": "mics", "on": false }));
     render(&mut rig, 4800);
 }
@@ -113,6 +123,7 @@ fn the_mic_rigs_input_ring_allocates_nothing_whatever_it_does() {
         mix: 1.0,
         ceiling: -3.0,
         has_voice: false,
+        gain: 0.0,
         secs: 0.0,
     };
     mic.apply(RigMsg::Add(Box::new(Strip::new(1, &set, None, 48000.0))), 48000.0, &mut bin);

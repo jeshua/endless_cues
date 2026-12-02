@@ -161,6 +161,8 @@ struct MicRec {
     key: u64,
     set: StripSet,
     voice: String,
+    /// its voice's tools (`Chain::sig`): a voice with the same is a knob turned, not another voice
+    sig: String,
     shared: Arc<StripShared>,
     trim: f64,
 }
@@ -192,6 +194,9 @@ struct Mics {
     stalled: bool,
     /// when the input was last watched (ns): a gap in that is this program not running, not the device
     looked_ns: u64,
+    /// a take asked for and waiting for its files to be decoded (strip key, path), looped, its stretch (s); one playing
+    replay_wait: Option<(Vec<(u64, String)>, bool, Option<(f64, f64)>)>,
+    replay: Option<Arc<crate::rig::ReplayShared>>,
     /// the input's ring's counts as last said (dropped, repeated, dry, jumps, overflow), and when they were last logged
     counts: [u64; 5],
     logged_ns: u64,
@@ -550,17 +555,13 @@ impl Control {
                 }
             }
             "mics" => self.mics(c),
-            "mics-rec" | "mics-replay" => {
+            "mics-rec" => {
                 if c.get("on").and_then(Value::as_bool) == Some(true) {
-                    self.not_yet(op, "", "recording and replaying the mics (switch to Web Audio to record a take)");
-                    let t = if op == "mics-rec" {
-                        json!({ "type": "mics-rec", "done": true })
-                    } else {
-                        json!({ "type": "mics-replay", "ok": false, "detail": "the native engine cannot replay a take yet: switch to Web Audio (Settings ▸ Audio) to replay one" })
-                    };
-                    self.emit(t);
+                    self.not_yet(op, "", "recording the mics (switch to Web Audio to record a take)");
+                    self.emit(json!({ "type": "mics-rec", "done": true }));
                 }
             }
+            "mics-replay" => self.mics_replay(c),
             "record" => {
                 if c.get("on").and_then(Value::as_bool) == Some(true) {
                     self.not_yet("record", "", "recording");
@@ -825,6 +826,7 @@ impl Control {
                 let secs = pcm.secs();
                 let pcm = Arc::new(pcm);
                 self.cache.insert(path.clone(), pcm.clone());
+                self.mics_replay_ready(None);
                 if !quiet {
                     self.emit(json!({ "type": "decoded", "file": file, "secs": r1(secs) }));
                 }
@@ -844,6 +846,7 @@ impl Control {
                 }
             }
             Err(e) => {
+                self.mics_replay_ready(Some((&path, &e)));
                 if !quiet {
                     self.emit(json!({ "type": "decoded", "file": file, "secs": 0, "error": e }));
                 }
@@ -996,6 +999,7 @@ impl Control {
                 mix: num(s, "mix").unwrap_or(1.0),
                 ceiling: num(s, "ceiling").unwrap_or(-3.0),
                 has_voice: !vkey.is_empty(),
+                gain: num(s, "gain").unwrap_or(0.0),
                 secs,
             };
             let sr = self.sr;
@@ -1009,31 +1013,44 @@ impl Control {
                 }
                 Some(Box::new(ch))
             };
-            match self.mics.strips.get(id).map(|r| (r.key, r.voice.clone())) {
+            let sig_of = |v: &Option<Box<Chain>>| v.as_ref().map(|c| c.sig()).unwrap_or_default();
+            match self.mics.strips.get(id).map(|r| (r.key, r.voice.clone(), r.sig.clone())) {
                 None => {
                     let v = make_voice(self);
+                    let sig = sig_of(&v);
                     self.mics.next_key += 1;
                     let key = self.mics.next_key;
                     let strip = Strip::new(key, &set, v, sr);
                     let shared = strip.shared.clone();
                     self.send(Msg::Rig(RigMsg::Add(Box::new(strip))));
-                    self.mics.strips.insert(id.to_string(), MicRec { key, set, voice: vkey, shared, trim: front.trim });
+                    self.mics.strips.insert(id.to_string(), MicRec { key, set, voice: vkey, sig, shared, trim: front.trim });
                 }
-                Some((key, had)) => {
+                Some((key, had, had_sig)) => {
+                    let mut sig = had_sig.clone();
                     if had != vkey {
                         let v = make_voice(self);
-                        self.send(Msg::Rig(RigMsg::Voice { key, chain: v, mix: set.mix }));
+                        sig = sig_of(&v);
+                        // (the same tools with other numbers: no second tail; another voice: the old one rings out)
+                        let ring = had.is_empty() || vkey.is_empty() || sig != had_sig;
+                        let wet = crate::rig::wet_of(set.mix, set.gain);
+                        self.send(Msg::Rig(RigMsg::Voice { key, chain: v, mix: set.mix, wet, ring }));
                     }
                     self.send(Msg::Rig(RigMsg::Set(key, Box::new(set.clone()))));
                     if let Some(r) = self.mics.strips.get_mut(id) {
                         r.set = set;
                         r.voice = vkey;
+                        r.sig = sig;
                         r.trim = front.trim;
                     }
                 }
             }
         }
         if !on {
+            self.mics.replay_wait = None;
+            if self.mics.replay.take().is_some() {
+                self.send(Msg::Rig(RigMsg::Replay(None)));
+                self.emit(json!({ "type": "mics-replay", "ok": true, "ended": true }));
+            }
             self.send(Msg::Rig(RigMsg::StandIn(false)));
             self.mics_close();
             self.mics.input.clear();
@@ -1068,6 +1085,14 @@ impl Control {
         if !self.mics.on {
             return;
         }
+        // (a take playing is over: its strips are made again)
+        self.mics.replay_wait = None;
+        if self.mics.replay.take().is_some() {
+            self.emit(json!({ "type": "mics-replay", "ok": true, "ended": true }));
+        }
+        if !fresh {
+            self.send(Msg::Rig(RigMsg::Replay(None)));
+        }
         for (_, r) in std::mem::take(&mut self.mics.strips) {
             if !fresh {
                 self.send(Msg::Rig(RigMsg::Remove(r.key)));
@@ -1089,6 +1114,66 @@ impl Control {
         }
         self.mics.watch = None;
         self.mics.stalled = false;
+    }
+
+    /// Replay (and the voice designer's source): a take's files into the strips in place of their input, once each is
+    /// decoded at this rate; looped, a stretch of it (`region`, s) round and round.
+    fn mics_replay(&mut self, c: &Value) {
+        let on = c.get("on").and_then(Value::as_bool).unwrap_or(false);
+        self.mics.replay_wait = None;
+        if !on {
+            if self.mics.replay.take().is_some() {
+                self.send(Msg::Rig(RigMsg::Replay(None)));
+                self.emit(json!({ "type": "mics-replay", "ok": true, "ended": true }));
+            }
+            return;
+        }
+        let mut files = Vec::new();
+        for f in c.get("files").and_then(Value::as_array).into_iter().flatten() {
+            let (Some(strip), Some(file)) = (text(f, "strip"), text(f, "file").or_else(|| text(f, "url"))) else { continue };
+            if let Some(r) = self.mics.strips.get(strip) {
+                files.push((r.key, path_of(file)));
+            }
+        }
+        if files.is_empty() {
+            self.emit(json!({ "type": "mics-replay", "ok": false, "detail": "none of its files is a mic the rig has" }));
+            return;
+        }
+        let region = c.get("region").and_then(|r| Some((num(r, "start")?, num(r, "end")?))).filter(|(a, b)| b > a);
+        let looped = c.get("loop").and_then(Value::as_bool).unwrap_or(false);
+        for (_, p) in &files {
+            if !self.cache.contains_key(p) {
+                self.decode_file(p.clone(), p.clone(), true);
+            }
+        }
+        self.mics.replay_wait = Some((files, looped, region));
+        self.mics_replay_ready(None);
+    }
+
+    /// A take waiting: started once all its files are decoded; one that could not be read said, and dropped.
+    fn mics_replay_ready(&mut self, failed: Option<(&str, &str)>) {
+        let Some((files, looped, region)) = &self.mics.replay_wait else { return };
+        if let Some((path, why)) = failed {
+            if files.iter().any(|f| f.1 == path) {
+                let detail = format!(
+                    "{} could not be read: {why}",
+                    std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                );
+                self.mics.replay_wait = None;
+                self.emit(json!({ "type": "mics-replay", "ok": false, "detail": detail }));
+            }
+            return;
+        }
+        if !files.iter().all(|f| self.cache.contains_key(&f.1)) {
+            return;
+        }
+        let tracks: Vec<(u64, Arc<Pcm>)> = files.iter().map(|f| (f.0, self.cache[&f.1].clone())).collect();
+        let (start, end) = region.map(|(a, b)| ((a * self.sr) as usize, (b * self.sr) as usize)).unwrap_or((0, 0));
+        let r = crate::rig::Replay::new(tracks, start, end, *looped, self.sr);
+        self.mics.replay_wait = None;
+        self.mics.replay = Some(r.shared.clone());
+        self.send(Msg::Rig(RigMsg::Replay(Some(Box::new(r)))));
+        self.emit(json!({ "type": "mics-replay", "ok": true }));
     }
 
     /// The input's stream must be made again (its format changed under it): the same device, opened again.
@@ -1257,7 +1342,15 @@ impl Control {
             let taken = (r.shared.taken.take() as f64).clamp(0.0, 1.0);
             let gr = if taken > 0.0 { db_of(1.0 - taken).min(0.0) } else { 0.0 };
             // (+ 0.0: a reduction of nothing is 0, not −0)
-            m.insert(id.clone(), json!({ "in": db_of(inp).round() + 0.0, "out": db_of(out).round() + 0.0, "gr": gr.round() + 0.0 }));
+            let mut e = json!({ "in": db_of(inp).round() + 0.0, "out": db_of(out).round() + 0.0, "gr": gr.round() + 0.0 });
+            // (the dry mic and its voice as RMS since the last look, for the designer's level match)
+            let (dry, wet, frames) = (r.shared.dry_sq.take(), r.shared.wet_sq.take(), r.shared.frames.swap(0, Relaxed));
+            if r.set.has_voice && frames > 0 {
+                let rms = |sq: f64| ((10.0 * (sq / frames as f64 + 1e-14).log10()).max(-120.0) * 10.0).round() / 10.0 + 0.0;
+                e["dry"] = json!(rms(dry));
+                e["wet"] = json!(rms(wet));
+            }
+            m.insert(id.clone(), e);
         }
         Some(Value::Object(m))
     }
@@ -1296,6 +1389,10 @@ impl Control {
     pub fn poll(&mut self) {
         self.stalled();
         self.mics_watch();
+        if self.mics.replay.as_ref().is_some_and(|r| r.ended.load(Relaxed)) {
+            self.mics.replay = None;
+            self.emit(json!({ "type": "mics-replay", "ok": true, "ended": true }));
+        }
         while let Ok(b) = self.rx.pop() {
             match b {
                 Back::Ended(id) => {

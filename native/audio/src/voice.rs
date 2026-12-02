@@ -315,6 +315,7 @@ pub enum Trash {
     Set(Box<crate::rig::StripSet>),
     Input(Box<crate::rig::InputSide>),
     Probe(Arc<crate::rig::Probe>),
+    Replay(Box<crate::rig::Replay>),
 }
 
 /// The audio thread's way of handing back what it has finished with (it never frees memory itself).

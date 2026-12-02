@@ -18,7 +18,8 @@
 use crate::fx::Chain;
 use crate::micdsp::{Ceiling, FrontParams, MicFront};
 use crate::mixer::BLOCK;
-use crate::shared::Peak;
+use crate::pcm::Pcm;
+use crate::shared::{AtomicF64, Peak};
 use crate::voice::{Bin, Trash};
 use rtrb::Consumer;
 use std::sync::atomic::Ordering::Relaxed;
@@ -80,6 +81,11 @@ pub struct StripShared {
     pub inp: Peak,
     pub out: Peak,
     pub taken: Peak,
+    /// the dry mic (the front's output) and its voice (before its gain and mix), as sums of squares over `frames`: the
+    /// designer's level match
+    pub dry_sq: AtomicF64,
+    pub wet_sq: AtomicF64,
+    pub frames: AtomicU64,
 }
 
 /// The pan's two gains (core/audio/lanes.ts `panGains`: equal power, unity in the middle).
@@ -96,6 +102,8 @@ pub fn pan_gains(pan: f64) -> (f64, f64) {
 pub struct Going {
     chain: Box<Chain>,
     input: Ramp,
+    /// its output: held while its tail rings out, or faded with its input (the same tools again: nothing to ring)
+    out: Ramp,
     wet: f64,
     /// frames until it is handed back
     left: u64,
@@ -136,6 +144,8 @@ pub struct StripSet {
     pub mix: f64,
     pub ceiling: f64,
     pub has_voice: bool,
+    /// the voice's output gain (dB: its level match), on the wet side only
+    pub gain: f64,
     pub secs: f64,
 }
 
@@ -148,10 +158,16 @@ fn to_lin(db: f64) -> f64 {
     }
 }
 
+/// The wet side's gain: the mix and the voice's own gain.
+pub fn wet_of(mix: f64, gain_db: f64) -> f64 {
+    mix.clamp(0.0, 1.0) * 10f64.powf(gain_db.clamp(-24.0, 24.0) / 20.0)
+}
+
 impl Strip {
     /// A new strip (made on the control thread), with its voice (or none) in at once, and its channel faded in.
     pub fn new(key: u64, s: &StripSet, voice: Option<Box<Chain>>, sr: f64) -> Self {
         let mix = if voice.is_some() { s.mix.clamp(0.0, 1.0) } else { 0.0 };
+        let wet = if voice.is_some() { wet_of(s.mix, s.gain) } else { 0.0 };
         let (pl, pr) = pan_gains(s.pan);
         let mut feed = Ramp::new(0.0);
         feed.go(1.0, CHANNEL_XF, sr);
@@ -161,7 +177,7 @@ impl Strip {
             bus: s.bus,
             front: MicFront::new(sr, &s.front),
             voice,
-            wet: Ramp::new(mix),
+            wet: Ramp::new(wet),
             going: [None, None, None],
             dry: Ramp::new(1.0 - mix),
             mute: Ramp::new(if s.mute { 0.0 } else { 1.0 }),
@@ -188,9 +204,10 @@ impl Strip {
         self.pan_l.go(pl, 0.03, sr);
         self.pan_r.go(pr, 0.03, sr);
         self.bus = s.bus;
-        let mix = if self.voice.is_some() && s.has_voice { s.mix.clamp(0.0, 1.0) } else { 0.0 };
+        let on = self.voice.is_some() && s.has_voice;
+        let mix = if on { s.mix.clamp(0.0, 1.0) } else { 0.0 };
         let t = s.secs.max(VOICE_XF);
-        self.wet.go(mix, t, sr);
+        self.wet.go(if on { wet_of(s.mix, s.gain) } else { 0.0 }, t, sr);
         self.dry.go(1.0 - mix, t, sr);
         if s.channel == self.channel {
             // (back to the channel it is on before it has left it: it comes back up, and stays)
@@ -204,14 +221,21 @@ impl Strip {
     }
 
     /// A new voice (or none). The new one comes in over VOICE_XF; the old one's input fades over the same time, and it
-    /// rings on until its tail is out, then is handed back.
-    fn set_voice(&mut self, chain: Option<Box<Chain>>, mix: f64, sr: f64, bin: &mut dyn Bin) {
+    /// rings on until its tail is out (`ring`), then is handed back; or, the same tools with other numbers (a knob
+    /// turned in the designer), it fades out whole with its input, as the window's glides do not ring twice.
+    /// `mix` and `wet`: the dry/wet mix and the wet side's gain (`wet_of`).
+    fn set_voice(&mut self, chain: Option<Box<Chain>>, mix: f64, wet: f64, ring: bool, sr: f64, bin: &mut dyn Bin) {
         let mix = if chain.is_some() { mix.clamp(0.0, 1.0) } else { 0.0 };
+        let wet = if chain.is_some() { wet } else { 0.0 };
         if let Some(prev) = self.voice.take() {
-            let left = ((VOICE_XF + prev.tail_secs) * sr).ceil() as u64 + 1;
+            let left = ((VOICE_XF + if ring { prev.tail_secs } else { 0.0 }) * sr).ceil() as u64 + 1;
             let mut input = Ramp::new(1.0);
             input.go(0.0, VOICE_XF, sr);
-            let going = Going { chain: prev, input, wet: self.wet.v, left };
+            let mut out = Ramp::new(1.0);
+            if !ring {
+                out.go(0.0, VOICE_XF, sr);
+            }
+            let going = Going { chain: prev, input, out, wet: self.wet.v, left };
             // a free place, or the one closest to its end let go
             let at = match self.going.iter().position(Option::is_none) {
                 Some(i) => i,
@@ -227,7 +251,7 @@ impl Strip {
         }
         self.voice = chain;
         self.wet = Ramp::new(0.0);
-        self.wet.go(mix, VOICE_XF, sr);
+        self.wet.go(wet, VOICE_XF, sr);
         self.dry.go(1.0 - mix, VOICE_XF, sr);
     }
 }
@@ -511,14 +535,88 @@ impl Probe {
     }
 }
 
+/// A take played into the strips in place of their input (Replay, and the voice designer's source): each strip's own
+/// track, or silence for a strip with none (the mics are off meanwhile). Looped, a stretch of it goes round, faded
+/// 5 ms at each end so the wrap never clicks; not looped, it ends, and the strips have their input back.
+pub struct Replay {
+    /// each strip's track (by its key): a take's raw file, at the mixer's rate, its first channel read
+    pub tracks: Vec<(u64, Arc<Pcm>)>,
+    pub start: usize,
+    pub end: usize,
+    pub looped: bool,
+    pos: usize,
+    fade: usize,
+    pub shared: Arc<ReplayShared>,
+}
+
+#[derive(Default, Debug)]
+pub struct ReplayShared {
+    /// it played to its end (said by the control thread)
+    pub ended: AtomicBool,
+}
+
+impl Replay {
+    /// `start`, `end`: frames (end 0: the longest track's end).
+    pub fn new(tracks: Vec<(u64, Arc<Pcm>)>, start: usize, end: usize, looped: bool, sr: f64) -> Self {
+        let longest = tracks.iter().map(|t| t.1.frames).max().unwrap_or(0);
+        let end = if end == 0 || end > longest { longest } else { end };
+        let start = start.min(end);
+        let fade = ((sr * 0.005) as usize).min((end - start) / 2);
+        Replay { tracks, start, end, looped, pos: start, fade, shared: Arc::new(ReplayShared::default()) }
+    }
+    /// The frame of the take `k` frames into this block, and its edge fade (None: past its end).
+    #[inline]
+    fn at(&self, k: usize) -> Option<(usize, f32)> {
+        let len = self.end - self.start;
+        if len == 0 {
+            return None;
+        }
+        let i = if self.looped { self.start + (self.pos - self.start + k) % len } else { self.pos + k };
+        if i >= self.end {
+            return None;
+        }
+        if !self.looped || self.fade == 0 {
+            return Some((i, 1.0));
+        }
+        let d = (i - self.start).min(self.end - 1 - i);
+        Some((i, (d as f32 / self.fade as f32).min(1.0)))
+    }
+    fn sample(&self, key: u64, k: usize) -> f32 {
+        let Some((i, g)) = self.at(k) else { return 0.0 };
+        match self.tracks.iter().find(|t| t.0 == key) {
+            Some((_, p)) if i < p.frames => p.data[i * p.channels] * g,
+            _ => 0.0,
+        }
+    }
+    fn advance(&mut self, n: usize) -> bool {
+        let len = self.end - self.start;
+        if self.looped && len > 0 {
+            self.pos = self.start + (self.pos - self.start + n) % len;
+            false
+        } else {
+            self.pos += n;
+            self.pos >= self.end
+        }
+    }
+}
+
 pub enum RigMsg {
     Add(Box<Strip>),
     Remove(u64),
     Set(u64, Box<StripSet>),
-    Voice { key: u64, chain: Option<Box<Chain>>, mix: f64 },
+    /// `wet`: the wet side's gain (`wet_of`); `ring`: the old voice's tail rings out (another set of tools)
+    Voice {
+        key: u64,
+        chain: Option<Box<Chain>>,
+        mix: f64,
+        wet: f64,
+        ring: bool,
+    },
     Input(Option<Box<InputSide>>),
     StandIn(bool),
     Probe(Option<Arc<Probe>>),
+    /// a take into the strips in place of their input (None: their input back), faded across as a change of input is
+    Replay(Option<Box<Replay>>),
 }
 
 /// The rig, inside the mixer.
@@ -531,7 +629,11 @@ pub struct Rig {
     /// a change of input waiting for the one there to fade out (`swap`): the new ring end (or none), the stand-in
     next_input: Option<Option<Box<InputSide>>>,
     next_stand: Option<bool>,
+    replay: Option<Box<Replay>>,
+    next_replay: Option<Option<Box<Replay>>>,
     swap: Ramp,
+    /// the swap's gain, frame by frame, in this block
+    sw: Box<[f32; BLOCK]>,
     stand_phase: [f64; 8],
     probe: Option<Arc<Probe>>,
     /// the output's buffer (frames a callback; 0: a block is one), as the mixer was last given it
@@ -553,7 +655,10 @@ impl Default for Rig {
             stand_in: false,
             next_input: None,
             next_stand: None,
+            replay: None,
+            next_replay: None,
             swap: Ramp::new(1.0),
+            sw: Box::new([1.0; BLOCK]),
             stand_phase: [0.0; 8],
             probe: None,
             out_frames: 0,
@@ -593,8 +698,8 @@ impl Rig {
                 }
                 bin.put(Trash::Set(set));
             }
-            RigMsg::Voice { key, chain, mix } => match self.strips.iter_mut().find(|s| s.key == key) {
-                Some(s) => s.set_voice(chain, mix, sr, bin),
+            RigMsg::Voice { key, chain, mix, wet, ring } => match self.strips.iter_mut().find(|s| s.key == key) {
+                Some(s) => s.set_voice(chain, mix, wet, ring, sr, bin),
                 None => {
                     if let Some(c) = chain {
                         bin.put(Trash::Chain(c));
@@ -620,6 +725,16 @@ impl Rig {
                     self.stand_in = on;
                 }
             }
+            RigMsg::Replay(r) => {
+                if self.heard() || self.replay.is_some() {
+                    if let Some(Some(old)) = self.next_replay.replace(r) {
+                        bin.put(Trash::Replay(old));
+                    }
+                    self.swap.go(0.0, CHANNEL_XF, sr);
+                } else if let Some(old) = std::mem::replace(&mut self.replay, r) {
+                    bin.put(Trash::Replay(old));
+                }
+            }
             RigMsg::Probe(p) => {
                 if let Some(old) = std::mem::replace(&mut self.probe, p) {
                     bin.put(Trash::Probe(old));
@@ -630,16 +745,22 @@ impl Rig {
 
     /// Whether the input is reaching a strip now (and so must be faded out before it changes).
     fn heard(&self) -> bool {
-        !self.strips.is_empty() && (self.input.is_some() || self.stand_in || self.next_input.is_some() || self.next_stand.is_some())
+        !self.strips.is_empty()
+            && (self.input.is_some() || self.stand_in || self.replay.is_some() || self.next_input.is_some() || self.next_stand.is_some())
     }
 
     pub fn is_idle(&self) -> bool {
-        self.strips.is_empty() && self.input.is_none() && self.probe.is_none() && self.next_input.is_none()
+        self.strips.is_empty()
+            && self.input.is_none()
+            && self.probe.is_none()
+            && self.next_input.is_none()
+            && self.replay.is_none()
+            && self.next_replay.is_none()
     }
 
     /// A change of input waiting, made once the old one has faded out; the new one faded in.
     fn swap_now(&mut self, sr: f64, bin: &mut dyn Bin) {
-        if self.next_input.is_none() && self.next_stand.is_none() {
+        if self.next_input.is_none() && self.next_stand.is_none() && self.next_replay.is_none() {
             return;
         }
         let out = self.swap.still() && self.swap.v == 0.0;
@@ -653,6 +774,11 @@ impl Rig {
         }
         if let Some(on) = self.next_stand.take() {
             self.stand_in = on;
+        }
+        if let Some(r) = self.next_replay.take() {
+            if let Some(old) = std::mem::replace(&mut self.replay, r) {
+                bin.put(Trash::Replay(old));
+            }
         }
         self.swap.go(1.0, CHANNEL_XF, sr);
     }
@@ -690,10 +816,14 @@ impl Rig {
             }
             None => 0,
         };
-        // the input's own fade, while it is being changed
-        if ch > 0 && !(self.swap.still() && self.swap.v == 1.0) {
+        // the input's own fade, while it is being changed (a take's too)
+        let swapping = !(self.swap.still() && self.swap.v == 1.0);
+        for k in 0..n {
+            self.sw[k] = self.swap.tick() as f32;
+        }
+        if ch > 0 && swapping {
             for k in 0..n {
-                let g = self.swap.tick() as f32;
+                let g = self.sw[k];
                 for v in &mut self.inbuf[k * ch..(k + 1) * ch] {
                     *v *= g;
                 }
@@ -723,13 +853,24 @@ impl Rig {
                         s.feed.go(1.0, CHANNEL_XF, sr);
                     }
                 }
-                self.x[k] = if s.channel < ch { (self.inbuf[k * ch + s.channel] as f64 * g) as f32 } else { 0.0 };
+                self.x[k] = match &self.replay {
+                    // (a take in place of the input: this strip's own track, or nothing)
+                    Some(r) => (r.sample(s.key, k) as f64 * g) as f32 * self.sw[k],
+                    None if s.channel < ch => (self.inbuf[k * ch + s.channel] as f64 * g) as f32,
+                    None => 0.0,
+                };
             }
             let peak_in = self.x[..n].iter().fold(0f32, |a, v| a.max(v.abs()));
             s.shared.inp.put(peak_in);
             s.front.min_g = 1.0;
             s.front.process(&self.x[..n], &mut self.f[..n]);
             let front_g = s.front.min_g;
+            let mut sq = 0f64;
+            for v in &self.f[..n] {
+                sq += (*v as f64) * (*v as f64);
+            }
+            s.shared.dry_sq.add(sq);
+            s.shared.frames.fetch_add(n as u64, Relaxed);
             // the voice (and the ones going out)
             let has_voice = s.voice.is_some();
             if has_voice {
@@ -738,6 +879,12 @@ impl Rig {
                 if let Some(v) = &mut s.voice {
                     v.process(&mut self.wl[..n], &mut self.wr[..n]);
                 }
+                let mut sq = 0f64;
+                for k in 0..n {
+                    let m = (self.wl[k] as f64 + self.wr[k] as f64) / 2.0;
+                    sq += m * m;
+                }
+                s.shared.wet_sq.add(sq);
             }
             for k in 0..n {
                 let (w, d) = (s.wet.tick(), s.dry.tick());
@@ -756,8 +903,9 @@ impl Rig {
                 }
                 g.chain.process(&mut self.wl[..n], &mut self.wr[..n]);
                 for k in 0..n {
-                    self.dl[k] += (self.wl[k] as f64 * g.wet) as f32;
-                    self.dr[k] += (self.wr[k] as f64 * g.wet) as f32;
+                    let w = g.wet * g.out.tick();
+                    self.dl[k] += (self.wl[k] as f64 * w) as f32;
+                    self.dr[k] += (self.wr[k] as f64 * w) as f32;
                 }
                 g.left = g.left.saturating_sub(n as u64);
                 if g.left == 0 {
@@ -803,6 +951,13 @@ impl Rig {
             }
             i += 1;
         }
+        // a take played to its end: said, and the strips' input back (faded in)
+        if let Some(r) = &mut self.replay {
+            if r.advance(n) && !r.shared.ended.swap(true, Relaxed) && self.next_replay.is_none() {
+                self.next_replay = Some(None);
+                self.swap.go(0.0, CHANNEL_XF, sr);
+            }
+        }
         // (with no strip left to hear it, a change of input waits for nothing)
         if self.strips.is_empty() {
             self.swap_now(sr, bin);
@@ -833,6 +988,7 @@ mod tests {
             mix: 1.0,
             ceiling: -3.0,
             has_voice: false,
+            gain: 0.0,
             secs: 0.0,
         }
     }
@@ -947,7 +1103,13 @@ mod tests {
             if b == 100 {
                 let pitch = serde_json::json!({ "pitch": { "semitones": -12, "cents": 0 } });
                 rig.apply(
-                    RigMsg::Voice { key: 1, chain: Some(Box::new(Chain::new(&pitch, &serde_json::Value::Null, 48000.0))), mix: 1.0 },
+                    RigMsg::Voice {
+                        key: 1,
+                        chain: Some(Box::new(Chain::new(&pitch, &serde_json::Value::Null, 48000.0))),
+                        mix: 1.0,
+                        wet: 1.0,
+                        ring: true,
+                    },
                     48000.0,
                     &mut bin,
                 );
@@ -979,13 +1141,19 @@ mod tests {
         // three changes ten milliseconds apart: none of the voices going out is cut
         for c in [serde_json::json!({ "lowpass": { "hz": 2000 } }), serde_json::json!({ "highpass": { "hz": 300 } })] {
             rig.apply(
-                RigMsg::Voice { key: 1, chain: Some(Box::new(Chain::new(&c, &serde_json::Value::Null, 48000.0))), mix: 1.0 },
+                RigMsg::Voice {
+                    key: 1,
+                    chain: Some(Box::new(Chain::new(&c, &serde_json::Value::Null, 48000.0))),
+                    mix: 1.0,
+                    wet: 1.0,
+                    ring: true,
+                },
                 48000.0,
                 &mut bin,
             );
             all.extend(run(&mut rig, 4, 120, &mut bin));
         }
-        rig.apply(RigMsg::Voice { key: 1, chain: None, mix: 1.0 }, 48000.0, &mut bin);
+        rig.apply(RigMsg::Voice { key: 1, chain: None, mix: 1.0, wet: 1.0, ring: true }, 48000.0, &mut bin);
         all.extend(run(&mut rig, 40, 120, &mut bin));
         // (the two filters, with no tail, are handed back once their input is out; the room is not)
         assert_eq!(bin.0.iter().filter(|t| matches!(t, Trash::Chain(_))).count(), 2, "a tenth of a second on, the room still rings");

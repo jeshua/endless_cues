@@ -679,6 +679,33 @@ impl Chain {
     }
 
     /// One stereo block, in place.
+    /// What it is made of: its tools in order (a filter by its poles). Two chains alike are the same tools with other
+    /// numbers (a knob turned), which the rig crossfades without letting the old one ring on.
+    pub fn sig(&self) -> String {
+        let mut out = String::new();
+        for st in &self.stages {
+            let part = match st {
+                Stage::Filter { l, .. } => format!("filter{}", l.len()),
+                Stage::Eq { l, .. } => format!("eq{}", l.len()),
+                Stage::Dyn(_) => "dyn".into(),
+                Stage::Drive { .. } => "drive".into(),
+                Stage::Crush(_) => "crush".into(),
+                Stage::Pitch(_) => "pitch".into(),
+                Stage::Chorus(_) => "chorus".into(),
+                Stage::Tremolo { .. } => "tremolo".into(),
+                Stage::Autopan { .. } => "autopan".into(),
+                Stage::Stereo { .. } => "stereo".into(),
+                Stage::Delay(_) => "delay".into(),
+                Stage::Reverb(_) => "reverb".into(),
+            };
+            if !out.is_empty() {
+                out.push('>');
+            }
+            out.push_str(&part);
+        }
+        out
+    }
+
     pub fn process(&mut self, l: &mut [f32], r: &mut [f32]) {
         let n = l.len().min(r.len());
         let (l, r) = (&mut l[..n], &mut r[..n]);

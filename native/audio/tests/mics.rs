@@ -95,11 +95,80 @@ fn whatever_the_level_nothing_reaches_the_bus_over_the_strips_ceiling() {
 }
 
 #[test]
-fn recording_and_replaying_say_they_are_not_here_yet() {
+fn recording_says_it_is_not_here_yet_and_a_take_with_no_mic_of_the_rigs_is_refused() {
     let mut r = rig();
     r.cmd(json!({ "op": "mics", "on": true, "strips": [strip("a", 1, None)] }));
     r.said();
-    r.cmd(json!({ "op": "mics-replay", "on": true, "files": [] }));
+    r.cmd(json!({ "op": "mics-rec", "on": true, "keys": ["a"] }));
+    r.cmd(json!({ "op": "mics-replay", "on": true, "files": [{ "strip": "zz", "file": "/nowhere.wav" }] }));
     let said = r.said();
+    assert!(said.iter().any(|e| e["type"] == "mics-rec" && e["done"] == true));
     assert!(said.iter().any(|e| e["type"] == "mics-replay" && e["ok"] == false));
+}
+
+/// Sign changes in a second: twice a tone's frequency.
+fn crossings(x: &[f32]) -> usize {
+    x.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count()
+}
+
+#[test]
+fn a_take_replayed_into_a_mic_in_place_of_its_input_round_a_stretch_and_the_input_back_after() {
+    let mut r = rig();
+    // a mic on the stand-in's channel 1 (220 Hz), and one on a channel the stand-in has not (silent: the take is all there is)
+    r.cmd(json!({ "op": "mics", "on": true, "strips": [strip("a", 1, None), strip("b", 9, None)] }));
+    r.left(9600);
+    let take = wav("take-a.wav", 2.0, 48000, 1, 0.3);
+    r.cmd(json!({ "op": "mics-replay", "on": true, "loop": true, "region": { "start": 0.5, "end": 0.75 }, "files": [{ "strip": "a", "file": take.to_str().unwrap() }] }));
+    assert!(r.said().iter().any(|e| e["type"] == "mics-replay" && e["ok"] == true));
+    let out = r.left(48000 * 2);
+    let last = &out[48000..];
+    // the take's 440 Hz, not the stand-in's 220 (and b's input is off meanwhile: nothing else)
+    let n = crossings(last);
+    assert!((860..=900).contains(&n), "the take's tone through mic a: {n} crossings in a second");
+    // going round a quarter of a second, faded at the wrap: no step bigger than the tone's own
+    let worst = last.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+    assert!(worst < 0.05, "the largest step: {worst}");
+    // stopped: said, and the input back
+    r.cmd(json!({ "op": "mics-replay", "on": false }));
+    assert!(r.said().iter().any(|e| e["type"] == "mics-replay" && e["ended"] == true));
+    let out = r.left(48000);
+    let n = crossings(&out[24000..]);
+    assert!((210..=230).contains(&n), "the stand-in back (220 Hz): {n} crossings in half a second");
+    // not looped: it plays to its end, says so, and the input comes back by itself
+    r.cmd(json!({ "op": "mics-replay", "on": true, "loop": false, "files": [{ "strip": "a", "file": take.to_str().unwrap() }] }));
+    r.said();
+    r.left(48000 * 3);
+    assert!(r.said().iter().any(|e| e["type"] == "mics-replay" && e["ended"] == true), "its end said");
+}
+
+#[test]
+fn a_voices_gain_is_on_its_wet_side_its_meters_read_dry_and_wet_and_a_knob_turned_never_steps() {
+    let mut r = rig();
+    let with = |gain: f64, hz: f64| {
+        let mut s = strip("a", 1, Some(json!({ "lowpass": { "hz": hz, "slope": 12 } })));
+        s["gain"] = json!(gain);
+        s["front"] = json!({ "trim": 0, "lowCut": 0 });
+        json!({ "op": "mics", "on": true, "strips": [s] })
+    };
+    r.cmd(with(0.0, 8000.0));
+    let a = peak(&r.left(48000)[24000..]);
+    r.control.level();
+    r.said();
+    r.left(9600);
+    r.control.level();
+    let lv = r.said().into_iter().find(|e| e["type"] == "level").unwrap();
+    let (dry, wet) = (lv["mics"]["a"]["dry"].as_f64().unwrap(), lv["mics"]["a"]["wet"].as_f64().unwrap());
+    assert!((dry - wet).abs() < 0.5, "a filter far above the tone leaves it as loud as the dry mic: {dry} and {wet}");
+    // +6 dB of gain on the voice: twice as loud (the mix is all voice), and the meters read before it
+    r.cmd(with(6.0, 8000.0));
+    let b = peak(&r.left(48000)[24000..]);
+    assert!((b / a - 2.0).abs() < 0.1, "{a} then {b}");
+    // a knob turned over and over (the same tools with other numbers): every one crossfaded, none stepping
+    let mut all = Vec::new();
+    for i in 0..30 {
+        r.cmd(with(6.0, 3000.0 + 200.0 * i as f64));
+        all.extend(r.left(1200));
+    }
+    let worst = all.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+    assert!(worst < 0.05, "the largest step: {worst}");
 }
