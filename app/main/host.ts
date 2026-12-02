@@ -533,7 +533,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   // ── the voice designer ──
   /** A voice as the designer holds it: its tools, eq and gain, the way a saved one is compared with it. */
-  const voiceText = (v: { chain?: unknown; eq?: unknown; gain?: number } | null) => JSON.stringify(v ? [v.chain || null, v.eq || null, Number(v.gain) || 0] : null);
+  // (a voice as compared for "unsaved": none, an empty chain and an empty eq all being nothing, so a new voice not yet
+  // touched is not unsaved)
+  const some = (x: unknown) => (x && typeof x === 'object' && Object.keys(x).length ? x : null);
+  const voiceText = (v: { chain?: unknown; eq?: unknown; gain?: number } | null) => JSON.stringify(v ? [some(v.chain), some(v.eq), Number(v.gain) || 0] : [null, null, 0]);
   function designView() {
     const d = micsDesign;
     if (!d) return null;

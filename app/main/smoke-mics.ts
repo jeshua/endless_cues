@@ -157,6 +157,10 @@ async function designChecks({ host, check, until, sleep, page, shot }: Pick<Smok
   const d = () => snap().mics.design;
   const m = () => (snap().mics.meters as Record<string, { dry?: number; wet?: number }>)[strip] || {};
   const doc = host.document.doc;
+  // opened, nothing is changed yet: not unsaved (a new voice no more than one already kept), so another voice is
+  // chosen without being asked
+  host.cmd({ op: 'mics-design', strip });
+  check(`${on}: the voice designer just opened is not unsaved before anything is changed`, !!d() && !d()!.dirty, d());
   host.cmd({ op: 'mics-design', strip, voice: 'giant' });
   check(`${on}: the voice designer opens on a mic with a built-in voice, read-only, and the drawer shows it, every device of its rack in sight`, !!d() && d()!.base === 'giant' && d()!.builtIn && !d()!.dirty
     && await until(() => page<boolean>(`!!document.querySelector('[data-mic-design] [data-device="pitch"]') && !!document.querySelector('[data-mic-design] [data-device="reverb"]')`), 3000)
