@@ -220,6 +220,10 @@ export type HostOp = HostCommand['op'];
 export type HostResult = { error?: string; [field: string]: any };
 /** The ops whose answer may come later: they wait for the audio window, a device, a person or a model (a refusal comes at once). */
 type LaterOp = 'tempo-find' | 'loops-find' | 'osc-learn' | 'midi-learn' | 'media-clean' | 'ask' | 'device-ask' | 'rig-check' | 'import' | 'point' | 'rig-scan';
+/** The native engine's mic rig input, as its ring has done since it was opened (docs/specs/19-mics.md "Where it
+ *  runs"): frames dropped and repeated to keep in step with the output, times it ran dry, times it was moved at once
+ *  (a backlog let go), frames lost to a full ring, and the buffer its device gives. */
+export interface MicsCounts { dropped: number; repeated: number; dry: number; jumps: number; overflow: number; buffer: number }
 /** What the audio window says (app/audio/audio.ts `report`), by `type`. */
 export type AudioEvent =
   | { type: 'ready' }
@@ -248,7 +252,7 @@ export type AudioEvent =
   | { type: 'recording'; rate: number }
   | { type: 'operror'; op: string; key?: string; detail?: string }
   | { type: 'ctx'; state?: string; error?: unknown; late?: unknown }
-  | { type: 'level'; monitor?: number | null; db?: number; channels: Meter[] | null; buses: Record<string, number>; outs?: number[]; ducking?: boolean; ducked?: string[]; limiting?: boolean; voices: number; cues?: Record<string, number>; mics?: Record<string, { in: number; out: number; gr: number }>; xruns?: number; starved?: number; load?: number }
+  | { type: 'level'; monitor?: number | null; db?: number; channels: Meter[] | null; buses: Record<string, number>; outs?: number[]; ducking?: boolean; ducked?: string[]; limiting?: boolean; voices: number; cues?: Record<string, number>; mics?: Record<string, { in: number; out: number; gr: number }>; micsInput?: MicsCounts | null; xruns?: number; starved?: number; load?: number }
   | { type: 'pcm'; file: string; samples: Float32Array; rate: number; error?: undefined }
   | { type: 'pcm'; file: string; samples: null; rate?: number; error: string }
   | { type: 'peaks'; file: string; bins?: number; peaks?: number[] | null; rms?: number[] }
@@ -270,7 +274,7 @@ interface Learner<T> { resolve: (v: T | null) => void; timer: ReturnType<typeof 
 /** What the host knows of the running app, apart from the show: the audio window's reports, the mode, what was said. */
 interface HostRun {
   /** the mic rig: its input as the audio window last said, every strip muted at once (a hand on the rig), the strips' meters */
-  micsInput?: { ok: boolean; label: string; channels?: number; detail?: string; missing?: string[] } | null; micsMuted?: boolean; micsReplay?: { name: string; loop: boolean; strips: string[] } | null; micMeters?: Record<string, { in: number; out: number; gr: number }>;
+  micsInput?: { ok: boolean; label: string; channels?: number; detail?: string; missing?: string[] } | null; micsMuted?: boolean; micsReplay?: { name: string; loop: boolean; strips: string[] } | null; micMeters?: Record<string, { in: number; out: number; gr: number }>; micsCounts?: MicsCounts | null;
   audioReady: boolean; devices: AudioDevice[]; device: string; deviceOk: boolean; deviceDetail: string;
   level: Meter[] | null; busPeaks: Record<string, number>; limiting: boolean;
   mode: string; notice: { text: string; at: number; until: number } | null; muted: boolean;
@@ -624,6 +628,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     onDown: (was, why) => {
       if (engine.running.size) log(`[audio] ${why}: the sounds playing are gone`);
       if (was === 'native') { relist = true; xrunsSaid = 0; }        // (the window lists its devices as it opens, and not again unless asked; a new engine counts from 0)
+      // (the mic rig went with it: a take it was recording is finished with what came, a replay is over, and the rig is
+      // sent again, whole, to the engine that is ready next)
+      if (micsTake) closeTake(micsTake);
+      state.micsReplay = null; state.micsInput = null; state.micMeters = {}; state.micsCounts = null;
       state.audioReady = false; state.devices = []; state.level = null;
       // (cut off, not played out: no auto-follow, playlist or move on the beat fires from a sound that is gone)
       engine.audioLost(); stage.clear(); decodeSent.clear(); irSent.clear();
@@ -1240,7 +1248,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         }
         else if (ev.state === 'running' && state.deviceOk === false && !state.deviceDetail.includes('could not')) { state.deviceOk = true; state.deviceDetail = ''; schedulePush(); }
         break;
-      case 'level': state.monitorPeak = ev.monitor == null ? null : ev.monitor; state.level = ev.channels; state.busPeaks = ev.buses; state.outPeaks = ev.outs || []; state.ducking = !!ev.ducking; state.ducked = ev.ducked || []; state.limiting = !!ev.limiting && ev.voices > 0; state.voices = ev.voices; state.cuePeaks = ev.cues || {}; state.micMeters = ev.mics || {};
+      case 'level': state.monitorPeak = ev.monitor == null ? null : ev.monitor; state.level = ev.channels; state.busPeaks = ev.buses; state.outPeaks = ev.outs || []; state.ducking = !!ev.ducking; state.ducked = ev.ducked || []; state.limiting = !!ev.limiting && ev.voices > 0; state.voices = ev.voices; state.cuePeaks = ev.cues || {}; state.micMeters = ev.mics || {}; state.micsCounts = ev.micsInput || null;
         // (the native engine says when the device played a buffer it had not filled: a click or a gap, put in the show log)
         if (typeof ev.xruns === 'number' && ev.xruns > xrunsSaid) { if (xrunsSaid >= 0) showLog.add('warning', `The native audio engine missed ${ev.xruns - xrunsSaid} audio buffer${ev.xruns - xrunsSaid === 1 ? '' : 's'} (a click or a gap in the sound).`); xrunsSaid = ev.xruns; }
         break;
@@ -1467,7 +1475,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       modules: moduleStates(),
       light: lighting.snapshot(),
       // the mic rig as it is now (core/audio/mics.ts): what cues have changed over the show's settings, the input, the meters
-      mics: { live: micsLive, input: state.micsInput || null, muted: !!state.micsMuted, meters: state.micMeters || {}, recording: micsTake ? { started: micsTake.started, dir: path.basename(micsTake.dir) } : null, replay: state.micsReplay || null, takes: (micsTakes = micsTakes || listTakes(document.showDir)).slice(0, 12).map((t) => ({ dir: t.dir, name: t.name, tracks: t.tracks })), voices: Object.entries(micsModel.VOICES).map(([id, v]) => ({ id, name: v.name, help: v.help || '' })) },
+      mics: { live: micsLive, input: state.micsInput || null, muted: !!state.micsMuted, meters: state.micMeters || {}, counts: state.micsCounts || null, recording: micsTake ? { started: micsTake.started, dir: path.basename(micsTake.dir) } : null, replay: state.micsReplay || null, takes: (micsTakes = micsTakes || listTakes(document.showDir)).slice(0, 12).map((t) => ({ dir: t.dir, name: t.name, tracks: t.tracks })), voices: Object.entries(micsModel.VOICES).map(([id, v]) => ({ id, name: v.name, help: v.help || '' })) },
       mode: state.mode,
       imported: state.imported || null,
       added: state.added || null,

@@ -35,7 +35,9 @@ starts it "soon"; the native engine starts a preloaded sound on the next audio b
 The engine runs the mic rig ([19](19-mics.md), "Where it runs") from the audio window's own `mics` command: its input
 opened with cpal (every channel; at the output's rate), each strip in the mixer before its bus's fader (the front, the
 voice, mute, level, pan, the ceiling: `rig.rs`, `micdsp.rs`, `fx.rs`), its meters in the `level` event's `mics` (in, out,
-the most taken off), the input said in `mics-input` events as the window says it. `mics-rec` and `mics-replay` are not
+the most taken off), the input said in `mics-input` events as the window says it (and, of its own, `level`'s
+`micsInput`: what its ring has dropped, repeated, run dry, let go and lost, and the buffer the input really gives;
+how the ring is steered is in 19, "Where it runs"). `mics-rec` and `mics-replay` are not
 here yet (refused with the reason). `ec-audio measure --mic-loopback` times a voice's way from the mic to the speakers.
 A voice's chain is the same tools as sound design's, built in Rust, which is the start of sound design on this engine;
 a cue's own `design` is still not carried out here (said, as before).

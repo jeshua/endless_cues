@@ -16,7 +16,9 @@ type Typed = Event & { target: HTMLInputElement };
 type Picked = Event & { target: HTMLSelectElement };
 /** The rig as the host has it now (host.ts `snapshot`: mics). */
 interface MicsNow { live: Record<string, MicChange>; input: { ok: boolean; label: string; channels?: number; detail?: string; missing?: string[] } | null; muted: boolean; meters: Record<string, { in: number; out: number; gr: number }>; voices: { id: string; name: string; help: string }[];
-  recording: { started: number; dir: string } | null; replay: { name: string; loop: boolean; strips: string[] } | null; takes: { dir: string; name: string; tracks: number }[] }
+  recording: { started: number; dir: string } | null; replay: { name: string; loop: boolean; strips: string[] } | null; takes: { dir: string; name: string; tracks: number }[];
+  /** the native engine's input ring since it was opened (host.ts `MicsCounts`; none on Web Audio) */
+  counts?: { dropped: number; repeated: number; dry: number; jumps: number; overflow: number; buffer: number } | null }
 
 const setRig = (path: string, value: unknown, label: string) => edit([{ op: 'show.set', path: `settings.mics.${path}`, value }], label);
 /** A meter: −60 … 0 dBFS as a bar, red over −6. */
@@ -124,6 +126,9 @@ export function MicsDrawer({ s, sel, byId, close, say }: { s: State; sel: string
             <option value="">This computer’s default input</option>
             ${rig.input && !inputs.includes(rig.input) ? html`<option value=${rig.input}>${rig.input} (not connected)</option>` : null}
             ${inputs.map((n) => html`<option value=${n}>${n}</option>`)}</select></div>
+        ${inp && inp.ok && now.counts ? html`<div class="mic-row dim" data-mics-counts
+          title="How the input keeps in step with the output (the native engine): frames dropped or repeated, one at a time, when the two clocks drift; times it ran dry; times it was moved at once to let a backlog go; frames lost to a full buffer. All 0, or slowly growing, is well">
+          <label>In step</label><span class="mono">${now.counts.buffer ? `${now.counts.buffer}-frame buffers · ` : ''}${now.counts.dropped + now.counts.repeated} slipped · ${now.counts.dry} dry · ${now.counts.jumps} moved · ${now.counts.overflow} lost</span></div>` : null}
         ${rep ? html`<div class="mic-banner" data-mics-replay><b>Replaying a take</b> (${rep.name})${rep.loop ? ', round and round' : ''}: the mics are off until it ends.
           <button class="btn small" onClick=${() => run({ op: 'mics-replay', on: false })}>Stop</button></div>` : null}
         ${rig.strips.map((st) => html`<${Strip} key=${st.id} st=${st} live=${now.live[st.id]} now=${now} s=${s} voices=${voices} selected=${chosen === st.id} onSelect=${() => setChosen(st.id)} editing=${editing} />`)}

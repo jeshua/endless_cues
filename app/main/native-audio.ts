@@ -36,6 +36,10 @@ export const WINDOW_OPS: ReadonlySet<string> = new Set(['midi', 'peaks', 'pcm', 
  *  a failure it reports. Its devices, its context, its levels and the rest are about a sound it is not making. */
 export const WINDOW_EVENTS: ReadonlySet<string> = new Set(['midi-ports', 'midi-in', 'peaks', 'pcm', 'operror', 'dmx-usb']);
 
+/** What the audio window is sent when the native engine takes over: its mic rig closed, and a take it is recording
+ *  or replaying stopped. */
+export const MICS_OFF: readonly AudioCommand[] = [{ op: 'mics-rec', on: false }, { op: 'mics-replay', on: false }, { op: 'mics', on: false, input: '', strips: [], secs: 0 }];
+
 /** Where a command goes. */
 export function routeOf(op: string, engine: AudioEngine): 'window' | 'native' {
   return engine === 'native' && !WINDOW_OPS.has(op) ? 'native' : 'window';
@@ -289,6 +293,10 @@ export function createAudioRouter({ toWindow, makeNative, resolve, onEvent, onDo
     if (engine === 'native' && failed) engine = 'webaudio';
     if (engine === using) return;
     const was = using;
+    // (the mic rig is the engine's own: the one left closes its rig, and stops a take it is recording or replaying,
+    // or every mic would play twice, once from each; the host sends the rig to the new one when it is ready)
+    if (was === 'webaudio' && windowReady) for (const c of MICS_OFF) toWindow(c);
+    if (was === 'native' && native && nativeReady) native.send({ op: 'mics', on: false });
     using = engine;
     names.clear();
     onDown(was, `switched to ${engine === 'native' ? 'the native engine' : 'Web Audio'}`);

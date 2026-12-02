@@ -202,8 +202,8 @@ test('the host on the native engine: sound to it, MIDI and waveforms to the wind
   r.router.cmd({ op: 'pcm', file: 'a.wav', bytes: new Uint8Array(3) });
   r.router.cmd({ op: 'masterDb', db: -3 });
   assert.deepEqual(r.toNative, [{ op: 'play', key: 'a', gainDb: 0, file: native('/a.wav') }, { op: 'decode', file: native('/show/a.wav') }, { op: 'masterDb', db: -3 }]);
-  assert.deepEqual(r.toWindow.map((c) => c.op), ['midi', 'peaks', 'pcm']);
-  assert.ok(r.toWindow.every((c) => c.op === 'midi' || c.bytes), 'the window still gets its bytes');
+  assert.deepEqual(r.toWindow.map((c) => c.op), ['mics-rec', 'mics-replay', 'mics', 'midi', 'peaks', 'pcm'], 'the window’s mic rig closed as it was left');
+  assert.ok(r.toWindow.every((c) => c.op === 'midi' || c.op.startsWith('mics') || c.bytes), 'the window still gets its bytes');
   // events: the native engine's count; of the window's, only what is still its own
   const before = r.heard.length;
   r.router.fromWindow(level(0));
@@ -227,6 +227,26 @@ test('the host on the native engine: sound to it, MIDI and waveforms to the wind
   assert.equal(r.toNative.length, 4);
 });
 
+test('the mic rig is only ever open on one engine: the one left closes its rig and stops a take, either way', () => {
+  const r = routed();
+  r.router.fromWindow({ type: 'ready' });
+  r.router.cmd({ op: 'mics', on: true, input: '', strips: [{ id: 'm1', channel: 1 }], secs: 0 });
+  r.router.cmd({ op: 'mics-rec', on: true, keys: ['m1'] });
+  assert.deepEqual(r.toWindow.map((c) => c.op), ['mics', 'mics-rec']);
+  r.router.choose('native');
+  // (a take stopped, a replay stopped, the rig off; and nothing of the rig sent to the native engine before it is ready)
+  assert.deepEqual(r.toWindow.slice(2), [{ op: 'mics-rec', on: false }, { op: 'mics-replay', on: false }, { op: 'mics', on: false, input: '', strips: [], secs: 0 }]);
+  assert.equal(r.toNative.length, 0);
+  r.native().onEvent({ type: 'ready' });
+  r.router.cmd({ op: 'mics', on: true, input: '', strips: [{ id: 'm1', channel: 1 }], secs: 0 });
+  assert.deepEqual(r.toNative.map((c) => [c.op, c.on]), [['mics', true]], 'the host sends the rig to the native engine once it is ready');
+  assert.equal(r.toWindow.length, 5, 'and not to the window');
+  // back to Web Audio: the native engine's rig closed before it is stopped
+  r.router.choose('webaudio');
+  assert.deepEqual(r.toNative.at(-1), { op: 'mics', on: false });
+  assert.equal(r.stopped(), 1);
+});
+
 test('choosing the engine while something plays waits for the next stop-all', () => {
   const r = routed();
   r.router.fromWindow({ type: 'ready' });
@@ -236,7 +256,7 @@ test('choosing the engine while something plays waits for the next stop-all', ()
   r.router.cmd({ op: 'fade', key: 'a', db: -60 });
   assert.equal(r.toWindow.at(-1)!.op, 'fade', 'the window plays on until then');
   r.router.cmd({ op: 'stopAll' });
-  assert.equal(r.toWindow.at(-1)!.op, 'stopAll', 'the stop-all goes to the engine that was playing');
+  assert.deepEqual(r.toWindow.slice(-4).map((c) => c.op), ['stopAll', 'mics-rec', 'mics-replay', 'mics'], 'the stop-all goes to the engine that was playing (and then its mic rig is closed)');
   assert.deepEqual(r.router.status(), { wanted: 'native', using: 'native', pending: null, failed: null });
   assert.equal(r.started(), 1);
   r.native().onEvent({ type: 'ready' });

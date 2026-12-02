@@ -138,17 +138,31 @@ command:
   ceiling are core/audio/chain.ts's kernels ported to Rust (`micdsp.rs`) and held to the TypeScript's own output sample
   for sample (`native/audio/tests/mic_parity.rs`, from `build/mic-fixtures.ts`); a voice is sound design's chain built
   in Rust (`fx.rs`: the same tools, but the **reverb is a feedback-delay network, not the window's convolution**, and
-  the drive is not oversampled). The ring is held at about one input buffer (`--buffer`, 256 frames unless said, plus
-  64): an input and an output on one interface share a clock, so it never drifts; two devices' clocks are kept
-  together by dropping or repeating **one frame** in a block when the ring strays 48 frames from its target (counted).
-  An input that goes is opened again only when that same device (by its id) is back; a new output rate reopens it at
-  that rate. Nothing allocates, locks or waits on the audio thread (`native/audio/tests/noalloc.rs` holds the rig to
-  that). **Record and Replay are not in the native engine yet**: they are refused there, with the reason.
+  the drive is not oversampled). The ring (`InputSide`) is steered by its **lowest** fill over half a second, held
+  at one output buffer plus 64 frames: its fill saws by an input buffer and an output buffer whatever their sizes
+  (the size the input really gives is what counts, not the one asked for: a MOTU on WASAPI gives 512 whatever is
+  asked), so equal clocks slip nothing, however the two buffers fall. The fill is only seen at a read, so two devices'
+  clocks that drift move it in steps of an output buffer; past half of one it is brought back **one frame** at a
+  time, at most one in 1024, and over a sitting it slips as many frames as the clocks drift (`rig.rs` tests: 50 ppm
+  either way). Far off (the output stopped while the input went on: a device moved, a fallback) the backlog is let go
+  at once, faded out and in over a few ms, never left to creep back; a ring that runs dry fades to silence and comes
+  back faded. Counted, said in the level event (`micsInput`), the log every ten seconds when they grow, and the Mics
+  drawer's **In step** line. An input that goes is opened again only when that same device (by its id) is back; one
+  that sends nothing for 250 ms with no error is said to have gone, and to be back when it sends again; one whose
+  format changes under it is opened again. A new output rate makes every strip again at it (its front, ceiling and
+  voice are tuned to their rate) and reopens the input; a mixer made again (an old device that never gave it back) is
+  given the whole rig again. Nothing is cut: a strip comes in and goes faded, a channel changed goes down and back up
+  (and changed back within its fade, stays), a change of input fades the old one out first, and a voice changed lets
+  the old one's input fade while its tail rings out. Nothing allocates, locks or waits on the audio thread
+  (`native/audio/tests/noalloc.rs` holds the rig and its ring to that). **Record and Replay are not in the native
+  engine yet**: they are refused there, with the reason. Switching engines closes the rig (and stops a take) on the
+  one left before the other opens it: never both.
 
-  What to expect: from a mic to the speakers, the input's buffer, the ring's target, the output's buffer and the
-  interface's converters. At 256 frames and 48 kHz that is about 5.3 + 6.7 + 5.3 ms plus the device's own (a few ms on
-  a USB interface): roughly 15–20 ms; at `--buffer 128`, roughly 9–12 ms. A voice with the pitch shifter adds its ~30
-  ms. **These are arithmetic: measure it** (below).
+  What to expect: from a mic to the speakers, the input's buffer, the ring (an output buffer, the margin, and on
+  average half the two buffers' saw), the output's buffer and the interface's converters. At 256 frames each and
+  48 kHz that is about 5.3 + 6.7 + 5.3 + 5.3 ms plus the device's own (a few ms on a USB interface): roughly 20–25 ms;
+  at `--buffer 128`, roughly 12–15 ms. A voice with the pitch shifter adds its ~30 ms. **These are arithmetic: measure
+  it** (below).
 
 ## What is measured, and what is not
 
