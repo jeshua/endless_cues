@@ -82,8 +82,8 @@ After any document change the host reloads the engine, applies a changed `gainDb
 | Op | Arguments | Does | Result |
 |---|---|---|---|
 | `ask` | `text` | One assistant turn. Asynchronous: `cmd` returns a promise. The assistant may stage a proposal; it cannot edit. | `{ ok: true, proposal }` or `{ error }` |
-| `accept` | `id?` | Lands the staged proposal as one edit, with a version saved before (if there were unsaved changes) and after. Refused if the show changed since it was proposed. | As `edit`, or `{ error }` |
-| `reject` | `id?` | Discards the staged proposal. | |
+| `accept` | `id?`, `keys?` | Lands the staged proposal as one edit, with a version saved before (if there were unsaved changes) and after. With `keys`, only those of its changes (and what they need: [03](03-show-file.md)); the rest keeps waiting. Refused if the show changed since it was proposed, and in Show mode. | As `edit` (with `keys`: and `taken`, `left`), or `{ error }` |
+| `reject` | `id?`, `keys?` | Discards the staged proposal; with `keys`, only those of its changes (and what goes with them). | With `keys`: `{ dropped, left }` |
 | `assistant-reset` | — | Clears the conversation. | |
 | `assistant-config` | `config` | Reconfigures the assistant in memory. The window uses the `ec-app` op of the same name instead, which also saves it per computer. | |
 
@@ -108,7 +108,7 @@ The host pushes state to every registered view on the `ec-state` channel: after 
 | `mixer` | `{ masterDb, buses: [{ id, name, db, peak }], level, limiting, device, devices, deviceOk, audioReady, muted }`. `level` is per-channel `[{ peak, rms }]` in dB. |
 | `modules` | `[{ id, name, summary, fields, enabled, running, status }]`. |
 | `mode` | `'edit'` or `'show'`. |
-| `proposal` | `{ id, summary, author, changes, counts }` or `null`. |
+| `proposal` | `{ id, summary, author, changes, counts }` or `null`. Each change also carries `key`, `alone` (whether it can be answered on its own), `with` (the keys that come with it) and, for a cue it adds, `place` (where it lands in the show as it is) and `row` (`number`, `name`, `type`, `target`, `depth`). |
 | `assistant` | `{ available, provider, busy, transcript, signedIn }`, or `{ available: false }`. |
 | `sent` | The last 12 Network cue sends: `{ at, message, to, ok, why? }`. |
 | `notice` | A transient message from the host, or `''`. |

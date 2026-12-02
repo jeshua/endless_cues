@@ -46,7 +46,8 @@ import type { LtcCmd } from '../../core/timecode/transport';
 import type { createAssistant, AssistantView } from '../../core/assistant/assistant';
 import type { Cue, CueList, CueType, Modules, Region, ShowDoc } from '../../core/show/types';
 import type { Problem } from '../../core/show/show';
-import type { FieldChange } from '../../core/show/diff';
+import type { FieldChange, Change } from '../../core/show/diff';
+import type { ChangeView } from '../../core/show/take';
 import type { TriggerRow } from '../../core/show/triggers';
 import type { EngineCue } from '../../core/engine/cue-engine';
 import type { AppConfig } from './main';
@@ -61,6 +62,7 @@ import type { TempoIn } from '../../core/audio/tempo';
 import { findLoops } from '../../core/audio/loops';
 import type { FoundLoop } from '../../core/audio/loops';
 import * as clipboard from '../../core/show/clipboard';
+import { views as changeViews } from '../../core/show/take';
 import * as templates from '../../core/show/templates';
 import * as routing from '../../core/audio/routing';
 import * as kinds from '../../core/audio/kinds';
@@ -180,8 +182,8 @@ interface Commands {
   'compare-version': { id: string; other?: string | null };
   'restore-version': { id: string };
   // proposals, the assistant, pointing
-  accept: { id?: string | null };
-  reject: { id?: string | null };
+  accept: { id?: string | null; keys?: string[] };
+  reject: { id?: string | null; keys?: string[] };
   ask: { text: string };
   point: { target: string; cue?: string | null; say?: string };
   pointed: { id: number; ok?: boolean; why?: string; instead?: string };
@@ -1611,7 +1613,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       added: state.added || null,
       // double-GO protection: how long GO is still locked for (the button shows it)
       goLock: goGuard.lockLeft(),
-      proposal: document.proposal ? { id: document.proposal.id, summary: document.proposal.summary, author: document.proposal.author, changes: document.proposal.changes, counts: document.proposal.counts,
+      proposal: document.proposal ? { id: document.proposal.id, summary: document.proposal.summary, author: document.proposal.author, changes: proposalChanges(document.proposal), counts: document.proposal.counts,
                                       files: (document.proposal.files || []).map((f) => ({ path: f.path, lines: f.lines, replaces: !!f.replaces, text: f.text })) } : null,
       assistant: assistant ? assistant.status({ document, engine, rig: rig.service, imported: state.imported || null }) as AssistantView : { available: false } as AssistantView,
       // a place the assistant is pointing at (show_in_app): the main window rings it once and says whether it could
@@ -1671,6 +1673,19 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     return any;
   }
   function schedulePush() { if (pushPending) return; pushPending = true; setImmediate(push); }
+  // a proposal's changes as the window shows them (take.ts `views`: each one's key, whether it can be answered alone,
+  // what comes with it, and where a cue it adds would land), worked out once a proposal
+  const changesSeen = new WeakMap<object, (Change & Partial<ChangeView>)[]>();
+  function proposalChanges(p: NonNullable<typeof document.proposal>) {
+    let v = changesSeen.get(p);
+    if (!v) {
+      let extra: ReturnType<typeof changeViews> = [];
+      try { extra = changeViews(document.doc, p.doc, p.changes); } catch (err) { log(`[proposal] ${(err as Error).message}`); }
+      v = p.changes.map((c, i) => ({ ...c, ...(extra[i] || {}) }));
+      changesSeen.set(p, v);
+    }
+    return v;
+  }
   // (a notice is a line of the show log: a warning when it says something is wrong, else one of the show's own)
   function notice(text: string, ms = 3500) { showLog.add(/\b(gone|away|lost|missing|cannot|could not|failed|not answering|not connected|not sent|no output|has no)\b/i.test(text) ? 'warning' : 'show', text); state.notice = { text, at: Date.now(), until: Date.now() + ms }; schedulePush(); setTimeout(schedulePush, ms + 50); }
 
@@ -1986,8 +2001,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'restore-version': return { version: document.restoreVersion(c.id) };
 
       // proposals (the assistant's edits, reviewed before they land)
-      case 'accept': return document.accept(c.id);
-      case 'reject': document.reject(c.id); break;
+      // (`keys`: some of its changes, take.ts; the rest keeps waiting)
+      case 'accept': if (state.mode === 'show') return { error: 'Show mode: nothing is accepted' }; return Array.isArray(c.keys) ? document.acceptPart(c.id, c.keys) : document.accept(c.id);
+      case 'reject': if (Array.isArray(c.keys)) return document.rejectPart(c.id, c.keys); document.reject(c.id); break;
       case 'ask': if (!assistant) return { error: 'the assistant is not available' }; agentSessions.delete('app');      // (a draft the last turn edited and never proposed does not carry into this one)
         return assistant.ask(c.text, { document, engine, rig: rig.service, ui: pointer, canApply: () => state.mode !== 'show' });
       // pointing at a place in the window (core/ui/places.ts): the assistant's, or a test's; `pointed` is the window's answer

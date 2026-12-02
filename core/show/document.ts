@@ -38,6 +38,7 @@ import { EventEmitter } from 'events';
 import * as show from './show';
 import { applyOps } from './ops';
 import { diffShows, describe, summary } from './diff';
+import { take } from './take';
 import * as versions from './versions';
 import * as backups from './backups';
 import * as showFiles from './files';
@@ -262,8 +263,8 @@ class ShowDocument extends EventEmitter {
   }
 
   /** Apply ops as one undoable edit. Throws (OpError) and changes nothing if they do not fit. */
-  edit(ops: readonly Op[], { label = '', reason = 'edit' }: { label?: string; reason?: string } = {}): Edited {
-    const r = applyOps(this.doc, ops);
+  edit(ops: readonly Op[], { label = '', reason = 'edit', keepIds = false }: { label?: string; reason?: string; keepIds?: boolean } = {}): Edited {
+    const r = applyOps(this.doc, ops, { keepIds });
     const before = show.stringify(this.doc);
     if (show.stringify(r.doc) === before) return { made: r.made, changed: false };
     this.undoStack.push({ doc: before, label });
@@ -392,6 +393,44 @@ class ShowDocument extends EventEmitter {
     if (written.length) r = { ...r, files: written };
     this.emit('proposal', null);
     return r;
+  }
+
+  /**
+   * One change of the proposal lands (or several: `keys`, from take.ts `keyOf`), with what it cannot land without; the
+   * rest keeps waiting, now as the show it would make from here. One undoable edit, as accepting the whole is. Its
+   * files are written only when the rest is accepted.
+   */
+  acceptPart(id: string | null | undefined, keys: readonly string[]): Edited & { taken: string[]; left: number } {
+    const p = this.proposal;
+    if (!p || (id && p.id !== id)) throw new Error('no such proposal');
+    if (p.base !== show.hash(this.doc)) throw new Error('the show changed since this was proposed; ask again');
+    const t = take(this.doc, p.doc, keys);
+    const r = this.edit(t.ops, { label: describe(t.changes), reason: 'proposal', keepIds: true });
+    if (r.changed) this.assisted = true;
+    this.narrow(p, p.doc);
+    return { ...r, taken: t.keys, left: this.proposal ? this.proposal.changes.length : 0 };
+  }
+
+  /** One change of the proposal is turned down (or several, as for acceptPart, with what goes with them): the
+   *  proposal becomes the show it would make without them, and the rest keeps waiting. Nothing in the show changes. */
+  rejectPart(id: string | null | undefined, keys: readonly string[]): { dropped: string[]; left: number } {
+    const p = this.proposal;
+    if (!p || (id && p.id !== id)) throw new Error('no such proposal');
+    if (p.base !== show.hash(this.doc)) throw new Error('the show changed since this was proposed; ask again');
+    const t = take(p.doc, this.doc, keys);
+    this.narrow(p, t.doc);
+    return { dropped: t.keys, left: this.proposal ? this.proposal.changes.length : 0 };
+  }
+
+  /** The proposal after part of it was answered: the show it would make from the show as it is now (`doc`); gone
+   *  when nothing is left of it (its files are something left). */
+  private narrow(p: Proposal, doc: ShowDoc) {
+    const changes = diffShows(this.doc, doc);
+    this.displaced = null;
+    this.proposal = changes.length || (p.files && p.files.length)
+      ? { ...p, ops: null, doc, base: show.hash(this.doc), changes, counts: { ...summary(changes), files: p.files ? p.files.length : 0 }, made: [] }
+      : null;
+    this.emit('proposal', this.proposal);
   }
 
   reject(id?: string | null) {

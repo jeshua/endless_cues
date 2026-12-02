@@ -248,7 +248,9 @@ function settingsTrouble(doc: ShowDoc): string[] {
   return out;
 }
 
-function applyOps(input: ShowDoc, ops: readonly Op[]): Applied {
+/** `keepIds`: an added cue (and each cue inside it) keeps the `id` its spec gives, when no cue has it yet. Only a
+ *  proposal taken a change at a time uses it (take.ts): the cue lands as the cue the rest of the proposal names. */
+function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { keepIds?: boolean } = {}): Applied {
   if (!Array.isArray(ops)) throw new OpError('ops: a list of operations', -1);
   const doc = clone(input);
   const refs = new Map<string, string>();
@@ -310,7 +312,8 @@ function applyOps(input: ShowDoc, ops: readonly Op[]): Applied {
 
   const build = (spec: CueSpec): { cue: Cue; pending: (() => void)[] } => {
     if (!spec || !TYPES[spec.type]) fail(`unknown cue type ${JSON.stringify(spec && spec.type)} (types: ${Object.keys(TYPES).join(', ')})`);
-    const cue: Cue = { id: show.newId(), type: spec.type as Cue['type'] };
+    const kept = keepIds && typeof spec.id === 'string' && spec.id && !made.includes(spec.id) && !show.locate(doc, spec.id) ? spec.id : null;
+    const cue: Cue = { id: kept || show.newId(), type: spec.type as Cue['type'] };
     const { type, children, id, ref, ...props } = spec;
     if (ref) refs.set(String(ref), cue.id);
     made.push(cue.id);

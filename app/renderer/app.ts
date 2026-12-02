@@ -1,6 +1,6 @@
 // Endless Cues — the window. A view of the show host (app/main/host.ts): it sends commands and draws the state it is pushed.
 import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber } from './lib.js';
-import { CueList, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
+import { CueList, ProposalBar, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
 import { SectionStrip, foldAll } from './Sections.js';
 import { Inspector } from './Inspector.js';
 import { Sidebar, Playing } from './Sidebar.js';
@@ -951,6 +951,7 @@ function App() {
           ${sel.some((id) => byId.get(id) && byId.get(id)!.cue.type === 'group') ? html`<button class="tool" onClick=${ungroupSel} title=${keys('Ungroup: its cues stay in its place (⇧⌘G)')}>Ungroup</button>` : null}
         </div>` : html`<div></div>`}
         ${cart ? null : html`<${SectionStrip} secs=${secs} s=${s} shut=${shut} go=${goSection} />`}
+        ${!cart && s.proposal ? html`<${ProposalBar} s=${s} say=${say} onReview=${() => setDrawer('assistant')} />` : null}
         ${cart ? html`<${Cart} s=${s} list=${list} layout=${cart} byId=${byId} sel=${sel} setSel=${setSel} spot=${spot} setSpot=${setSpot} editMode=${editMode} info=${info} onMenu=${rowMenu} />`
           : html`<${CueList} lockPlayhead=${locked(s)} revealed=${revealed} zoomRef=${listZoom} linked=${linked} rowSize=${(info.view || {}).rowSize} addCue=${addCue} say=${say} onMenu=${rowMenu} s=${s} list=${list} rows=${rows} byId=${byId} sel=${sel} select=${select} setSel=${setSel} collapsed=${shut} setCollapsed=${setFolded} secs=${secs}
           editMode=${editMode} editing=${editing} setEditing=${setEditing} info=${info} pending=${pending} />`}

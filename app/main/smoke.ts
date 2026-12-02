@@ -826,7 +826,7 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
     // the cue list's own rescue tools and a quantised GO (smoke-rescue.ts)
     await part('smoke-rescue', async () => { await (require('./smoke-rescue') as typeof import('./smoke-rescue')).rescue({ host, win, check, until, page, sleep, shot }); });
     // the rig, the assistant on it, and its pages (docs/specs/15-assistant-and-rig.md): each part's checks are a file of its own, run if it is there
-    for (const part of ['./smoke-rig', './smoke-assistant-rig', './smoke-rig-pages', './smoke-qirx', './smoke-tabs']) {
+    for (const part of ['./smoke-rig', './smoke-assistant-rig', './smoke-rig-pages', './smoke-qirx', './smoke-tabs', './smoke-proposal']) {
       let mod = null;
       try { mod = require(part); } catch (err) { if (!((err as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND' && String((err as Error).message).includes(`'${part}'`))) throw err; }
       if (mod) await mod.run({ host, win, check, until, page, sleep, shot, dir });

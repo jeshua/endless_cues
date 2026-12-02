@@ -7,6 +7,8 @@ import type { ListZoom } from './ListTools.js';
 import type { State, Info, Cue, CueList as List, CueIndex, Row, Active, sectionsIn } from './lib.js';
 import type { Problem } from './Sections.js';
 import type { Change } from '../../core/show/diff';
+import type { ChangeView } from '../../core/show/take';
+import { answerChange, changeName } from './Drawers.js';
 import type { Pending } from './app.js';
 
 /**
@@ -42,6 +44,79 @@ const TIME_LABEL: Record<TimeField, string> = { preWait: 'pre-wait', postWait: '
 export const HAS_DURATION = ['fade', 'wait', 'mix', 'network', 'device', 'midi', 'timecode'];
 export const NEXT_CONTINUE: Record<string, 'none' | 'auto-continue' | 'auto-follow'> = { none: 'auto-continue', 'auto-continue': 'auto-follow', 'auto-follow': 'none' };
 
+// ── a proposal in the list: each change where it happens ──
+/** A proposal's change as the list draws it (core/show/take.ts `views`). */
+type PChange = Change & Partial<ChangeView>;
+/** The height of a proposal's line under a row (styles.css `.list tr.pdiff`): the long list counts it in. */
+const PDIFF_H = 26;
+const PSIGN: Record<string, string> = { added: '+', removed: '−', changed: '~', moved: '↕' };
+/** What goes where among the rows on screen, by row index: the lines under a cue the proposal changes, moves or
+ *  removes, and the cues it adds, each a row where it would land (`before` a row, or `after` it: after a group's
+ *  last row shown). A cue added inside a folded group, or in another list, is in the assistant's card only. */
+interface Around { before: PChange[]; after: PChange[]; lines: PChange[] }
+function proposalAround(changes: PChange[], rows: Row[], listId: string | null, collapsed: Set<string>): Map<number, Around> {
+  const out = new Map<number, Around>();
+  const at = (i: number) => { let a = out.get(i); if (!a) out.set(i, a = { before: [], after: [], lines: [] }); return a; };
+  const index = new Map(rows.map((r, i) => [r.cue.id, i]));
+  const end = (i: number) => { let j = i; while (j + 1 < rows.length && rows[j + 1].depth > rows[i].depth) j++; return j; };
+  for (const c of changes) {
+    const id = 'id' in c ? (c as { id?: string }).id : undefined;
+    if (c.kind === 'added') {
+      const pl = c.place, row = c.row;
+      if (!pl || !row) continue;
+      if (pl.after != null && index.has(pl.after)) at(end(index.get(pl.after)!)).after.push(c);
+      else if (pl.before != null && index.has(pl.before)) at(index.get(pl.before)!).before.push(c);
+      else if (pl.parent != null && index.has(pl.parent) && !collapsed.has(pl.parent)) at(end(index.get(pl.parent)!)).after.push(c);
+      else if (pl.list != null && pl.list === listId && rows.length) at(rows.length - 1).after.push(c);
+    } else if (id && index.has(id) && (c.kind === 'changed' || c.kind === 'removed' || c.kind === 'moved')) at(index.get(id)!).lines.push(c);
+  }
+  return out;
+}
+/** The words of a change on its line: the fields old → new, where a cue moves, that it goes. */
+function changeWords(c: PChange) {
+  if (c.kind === 'changed') return (c.fields || []).map((f) => html`<span class="pf">${f.label} <del>${f.from}</del> → <ins>${f.to}</ins></span>`);
+  if (c.kind === 'removed') return html`<span class="pf">Removed${c.count ? ` with the ${c.count} cue${c.count === 1 ? '' : 's'} inside` : ''}</span>`;
+  if (c.kind === 'moved') return html`<span class="pf">Moves ${(c as { to?: string }).to}</span>`;
+  return null;
+}
+
+/** Above the list while a proposal waits: what it is, a step to each of its changes in the list, and the whole of it
+ *  answered at once (one with files is answered in the assistant's card, where the files can be read). */
+export function ProposalBar({ s, say, onReview }: { s: State; say: (text: string, bad?: boolean) => void; onReview: () => void }) {
+  const p = s.proposal as { id: string; summary: string; changes: PChange[]; files?: unknown[] } | null;
+  const [at, setAt] = useState(-1);
+  useEffect(() => setAt(-1), [p && p.id, p && p.changes.length]);
+  if (!p) return null;
+  const n = p.changes.length, files = (p.files || []).length;
+  const locked = s.mode === 'show';
+  const step = (by: number) => {
+    // the changes the list shows, in the list's order
+    const els = [...document.querySelectorAll<HTMLElement>('.list [data-change]')];
+    if (!els.length) { say('Its changes are not in this list: see the assistant', true); onReview(); return; }
+    const i = ((at + by) % els.length + els.length) % els.length;
+    setAt(i);
+    const el = els[i];
+    el.scrollIntoView({ block: 'center' });
+    el.classList.remove('pfocus'); void el.offsetWidth; el.classList.add('pfocus');
+  };
+  const all = async (yes: boolean) => {
+    if (yes && files) { onReview(); return; }
+    const r = await cmd({ op: yes ? 'accept' : 'reject', id: p.id });
+    if (r && r.error) say(String(r.error), true);
+    else say(keys(yes ? 'Accepted — ⌘Z undoes it' : 'Turned down'));
+  };
+  return html`<div class="pbar" data-proposal-bar>
+    <span class="k">Proposed</span>
+    <span class="s" title=${p.summary}>${p.summary}</span>
+    <span class="dim">${n} change${n === 1 ? '' : 's'}${files ? ` · ${files} file${files === 1 ? '' : 's'}` : ''}</span>
+    <button class="btn small ghost" data-proposal-prev title="The change before" onClick=${() => step(-1)}>‹</button>
+    <button class="btn small ghost" data-proposal-next title="The next change in the list" onClick=${() => step(1)}>›</button>
+    <button class="btn small ghost" onClick=${onReview} title="The whole proposal, in the assistant">Review</button>
+    <button class="btn small" data-proposal-reject onClick=${() => all(false)}>${n > 1 ? 'Reject all' : 'Reject'}</button>
+    <button class="btn small go" data-proposal-accept disabled=${locked} title=${locked ? 'Show mode: nothing is accepted' : files ? 'It writes files: accepted in the assistant, where they can be read' : ''} onClick=${() => all(true)}>${n > 1 ? 'Accept all' : 'Accept'}</button>
+  </div>`;
+}
+
 function Inline({ value, onDone, mono }: { value: string; onDone: (v: string | null) => void; mono?: boolean }) {
   const ref = useRef<HTMLInputElement>(null), over = useRef(false);        // Enter or Esc ends it once; the blur that follows is ignored
   const end = (v: string | null) => { if (over.current) return; over.current = true; onDone(v); };
@@ -68,11 +143,15 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
   const viewAt = useRef({ top: 0, h: 0 });
   const long = rows.length > LONG;
   // where each row starts, below the table's head (a prefix sum of the heights)
+  const pchanges = (s.proposal ? s.proposal.changes : []) as PChange[];
+  const around = useMemo(() => proposalAround(pchanges, rows, list ? list.id : null, collapsed), [s.proposal, rows, list, collapsed]);
   const tops = useMemo(() => {
     const t = new Float64Array(rows.length + 1);
-    if (long && pitch.row > 0) for (let i = 0; i < rows.length; i++) t[i + 1] = t[i] + (rows[i].heading ? pitch.sec || pitch.row + 8 : pitch.row);
+    // (a proposal's lines and added rows are counted with the row they stand by)
+    const extra = (i: number) => { const a = around.get(i); return a ? (a.before.length + a.after.length) * pitch.row + a.lines.length * PDIFF_H : 0; };
+    if (long && pitch.row > 0) for (let i = 0; i < rows.length; i++) t[i + 1] = t[i] + (rows[i].heading ? pitch.sec || pitch.row + 8 : pitch.row) + extra(i);
     return t;
-  }, [rows, pitch, long]);
+  }, [rows, pitch, long, around]);
   const headH = () => { const h = wrap.current && wrap.current.querySelector<HTMLElement>('thead'); return h ? h.offsetHeight : 24; };
   const look = (force = false) => {
     const el = wrap.current; if (!el) return;
@@ -272,6 +351,36 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
   // rows, where nothing can be clicked or picked up)
   const span = 9 - (['target', 'preWait', 'duration', 'postWait'] as const).filter((k) => !cols[k]).length;
 
+  // ── a proposal's changes where they happen: a line under a cue it changes, a row for a cue it adds ──
+  const pid = s.proposal ? s.proposal.id : '';
+  const plocked = s.mode === 'show';
+  const answer = (c: PChange, yes: boolean) => { if (s.proposal) answerChange(s.proposal as { id: string; changes: PChange[] }, c, yes, say || (() => {})); };
+  const pname = (k: string) => { const c = pchanges.find((x) => x.key === k); return c ? changeName(c) : ''; };
+  const acts = (c: PChange) => (c.alone ? html`<span class="acts">
+      ${c.with && c.with.length ? html`<span class="pwith" title="It cannot land without them">with ${c.with.map(pname).filter(Boolean).join(', ')}</span>` : null}
+      <button class="btn small ghost" data-change-reject title="Turn this change down; the rest still waits" onClick=${(ev: MouseEvent) => { ev.stopPropagation(); answer(c, false); }}>Reject</button>
+      <button class="btn small" data-change-accept disabled=${plocked} title=${plocked ? 'Show mode: nothing is accepted' : 'Accept this change alone; the rest still waits'} onClick=${(ev: MouseEvent) => { ev.stopPropagation(); answer(c, true); }}>Accept</button>
+    </span>` : html`<span class="acts dim">with the whole proposal</span>`);
+  const stop = (ev: MouseEvent) => ev.stopPropagation();
+  const added = (c: PChange) => {
+    const r = c.row!, t = info.types[r.type];
+    return html`<tr key=${`p:${pid}:${c.key}`} class="proposed-add ghost" data-ghost=${c.key} data-change=${c.key} onClick=${stop}>
+      <td class="c-status"><span class="psign">+</span></td>
+      <td class="c-type" title=${t ? t.label : r.type}>${t ? t.glyph : ''}</td>
+      <td class="c-num">${r.number}</td>
+      <td class="c-name"><span class="indent" style=${`width:${r.depth * 18}px`}></span><span>${r.name}</span>${c.kind === 'added' && c.count ? html`<span class="tag">${c.count} inside</span>` : null}</td>
+      <td class="c-target">${r.target}</td>
+      <td class="c-time c-pre"></td><td class="c-time c-dur"></td><td class="c-time c-post"></td><td class="c-cont">${acts(c)}</td>
+    </tr>`;
+  };
+  const line = (c: PChange) => html`<tr key=${`p:${pid}:${c.key}`} class=${cx('pdiff', c.kind)} data-change=${c.key} onClick=${stop}>
+      <td colspan=${span}><div class="pd"><span class="psign">${PSIGN[c.kind] || '~'}</span><span class="pwhat">${changeWords(c)}</span>${acts(c)}</div></td>
+    </tr>`;
+  const withProposal = (i: number, main: unknown) => {
+    const a = around.get(i);
+    return a ? html`${a.before.map(added)}${main}${a.lines.map(line)}${a.after.map(added)}` : main;
+  };
+
   return html`<div ref=${wrap} class=${cx('list', filesOver && 'dropping', rowSize && rowSize !== 'normal' && `rows-${rowSize}`, zoom.zoomed && 'zoomed', zoom.overview && 'overview',
       !cols.target && 'no-target', !cols.preWait && 'no-pre', !cols.duration && 'no-dur', !cols.postWait && 'no-post')} tabindex="-1"
       onDragOver=${(ev: DragEvent) => { if (editMode && ev.dataTransfer!.types.includes('Files')) { ev.preventDefault(); setFilesOver(true); } else if (editMode && ev.dataTransfer!.types.includes('application/x-ec-type')) ev.preventDefault(); }}
@@ -286,7 +395,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
       </tr></thead>
       <tbody>
         ${padTop > 0 ? html`<tr key="pad-top" class="pad" aria-hidden="true" style=${`height:${padTop}px`}><td colspan=${span}></td></tr>` : null}
-        ${shown.map((row) => {
+        ${shown.map((row, k) => withProposal(first + k, (() => {
           const c = row.cue, id = c.id;
           // a section: a heading across the whole row; a plain click folds it (and selects it, so it can be renamed)
           if (row.heading) {
@@ -355,7 +464,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
                 onClick=${(ev: MouseEvent) => { if (!editMode) return; ev.stopPropagation(); setCue(id, { continue: NEXT_CONTINUE[c.continue || 'none'] }, 'continue'); }}>${cont ? cont[0] : ''}
               ${pct > 0 ? html`<span class=${cx('progress', a!.kind === 'wait' && 'wait')} style=${`width:${pct}%`}></span>` : null}</td>
           </tr>`;
-        })}
+        })()))}
         ${padBottom > 0 ? html`<tr key="pad-bottom" class="pad" aria-hidden="true" style=${`height:${padBottom}px`}><td colspan=${span}></td></tr>` : null}
       </tbody>
     </table>

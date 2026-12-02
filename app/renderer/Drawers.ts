@@ -6,7 +6,9 @@ import type { State, Info } from './lib.js';
 
 type Say = (text: string, bad?: boolean) => void;
 /** One line of a diff (core/show/diff.ts): a cue, a list, a device or a setting, and what changed of it. */
-export interface Change { kind: string; label?: string; path?: string | null; from?: unknown; to?: unknown; count?: number; text?: string; fields?: { label: string; from: unknown; to: unknown }[] }
+export interface Change { kind: string; label?: string; path?: string | null; from?: unknown; to?: unknown; count?: number; text?: string; fields?: { label: string; from: unknown; to: unknown }[];
+  /** A proposal's change (take.ts `views`): its key, whether it can be answered alone, the keys that come with it. */
+  key?: string; alone?: boolean; with?: string[] }
 /** A file a proposal would write into the show folder. */
 interface ProposalFile { path: string; lines: number; replaces: boolean; text?: string | null }
 /** A change the assistant proposes, waiting to be accepted (host.ts `snapshot`: proposal). */
@@ -23,10 +25,22 @@ interface First { state?: string; line: string; asks?: Ask[]; next?: Ask; setup?
 const SIGN: Record<string, string> = { added: '+', removed: '−', changed: '~', moved: '↕', setting: '~', 'list-added': '+', 'list-removed': '−', 'list-renamed': '~', 'device-added': '+', 'device-removed': '−', 'device-changed': '~' };
 const isDevice = (c: Change) => String(c.kind).startsWith('device-');
 
-/** A diff, as an operator reads it: one line per cue, the fields that changed under it. */
-export function Changes({ changes }: { changes: Change[] }) {
+/** What a change is called in a sentence: its cue's label, or its setting's path. */
+export const changeName = (c: Change) => (c.kind === 'setting' ? String(c.path || '').replace(/^settings\./, '') : c.label || 'the change');
+/** A proposal's change answered on its own (the rest keeps waiting): what was taken with it, said, and any refusal. */
+export async function answerChange(p: { id: string; changes: Change[] }, c: Change, yes: boolean, say: Say) {
+  const r = await cmd({ op: yes ? 'accept' : 'reject', id: p.id, keys: [c.key || ''] });
+  if (!r || r.error) { say(r && r.error ? String(r.error) : 'Not done', true); return; }
+  const got: string[] = (yes ? r.taken : r.dropped) || [];
+  const also = got.filter((k) => k !== c.key).map((k) => p.changes.find((x) => x.key === k)).filter((x): x is Change => !!x).map(changeName);
+  say(keys(`${yes ? 'Accepted' : 'Turned down'}: ${changeName(c)}${also.length ? `, with ${also.join(', ')}` : ''}${yes ? ' — ⌘Z undoes it' : ''}`));
+}
+
+/** A diff, as an operator reads it: one line per cue, the fields that changed under it. With `act`, a proposal's: each
+ *  line that can be answered alone has its own Reject and Accept. */
+export function Changes({ changes, act, locked }: { changes: Change[]; act?: (c: Change, yes: boolean) => void; locked?: boolean }) {
   if (!changes.length) return html`<div class="nothing">No differences.</div>`;
-  return changes.map((c) => html`<div class=${cx('change', c.kind.replace('list-', '').replace('device-', ''))}>
+  return changes.map((c) => html`<div class=${cx('change', c.kind.replace('list-', '').replace('device-', ''))} data-change=${c.key || null}>
     <span class="sign">${SIGN[c.kind] || '~'}</span>
     <div class="what">
       ${c.kind === 'setting' ? html`<span class="mono">${c.path}</span>` : html`<b>${c.label}</b>`}
@@ -40,7 +54,11 @@ export function Changes({ changes }: { changes: Change[] }) {
       ${c.kind === 'device-removed' ? html` <span class="dim">· device removed${c.text ? ` (${c.text})` : ''}</span>` : null}
       ${c.kind === 'setting' ? html`<div class="f"><del>${c.from}</del> → <ins>${c.to}</ins></div>` : null}
       ${(c.fields || []).map((f) => html`<div class="f">${f.label}: <del>${f.from}</del> → <ins>${f.to}</ins></div>`)}
-    </div></div>`);
+    </div>
+    ${act && c.key && c.alone ? html`<span class="acts">
+      <button class="btn small ghost" data-change-reject title="Turn this change down; the rest still waits" onClick=${() => act(c, false)}>Reject</button>
+      <button class="btn small" data-change-accept disabled=${locked} title=${locked ? 'Show mode: nothing is accepted' : 'Accept this change alone; the rest still waits'} onClick=${() => act(c, true)}>Accept</button>
+    </span>` : null}</div>`);
 }
 
 /** A proposal's files: each a line (click it to read the file before accepting), a replaced one signed ~. */
@@ -64,17 +82,21 @@ function Review({ p, s, say, onHanded }: { p: Proposal; s: State | null; say: Sa
     const r = await cmd({ op: 'accept', id: p.id });
     if (r && !r.error) { say(keys(files.length ? `Accepted: ${files.length} file${files.length === 1 ? '' : 's'} written — ⌘Z undoes the show’s part` : 'Accepted — ⌘Z undoes it')); if ((wrote.guide || wrote.props.length) && onHanded) onHanded(wrote); }
   };
+  const locked = !!(s && s.mode === 'show');
+  // (one line answered on its own; with a single change, the card's own buttons are the line's)
+  const act = p.changes.length > 1 ? (c: Change, yes: boolean) => answerChange(p, c, yes, say) : undefined;
+  const many = p.changes.length + files.length > 1;
   return html`<div class="review" data-review>
     <div class="rh"><span class="k">Proposed change · ${parts.join(' · ')}</span><span class="s">${p.summary}</span></div>
     <div class="rb">
-      ${rest.length || (!devices.length && !files.length) ? html`<${Changes} changes=${rest} />` : null}
-      ${devices.length ? html`<div class="rpart" data-review-devices>Devices</div><${Changes} changes=${devices} />` : null}
+      ${rest.length || (!devices.length && !files.length) ? html`<${Changes} changes=${rest} act=${act} locked=${locked} />` : null}
+      ${devices.length ? html`<div class="rpart" data-review-devices>Devices</div><${Changes} changes=${devices} act=${act} locked=${locked} />` : null}
       ${files.length ? html`<div class="rpart" data-review-files>Files for the show folder</div><${Files} files=${files} />` : null}
     </div>
     <div class="rf">
       <span class="dim grow note">Nothing has changed yet.${files.length ? ' Undo does not remove files.' : ''}</span>
-      <button class="btn" onClick=${() => cmd({ op: 'reject', id: p.id })}>Reject</button>
-      <button class="btn go" data-accept disabled=${s && s.mode === 'show'} title=${s && s.mode === 'show' ? 'Show mode: nothing is accepted' : ''} onClick=${accept}>Accept</button>
+      <button class="btn" data-reject onClick=${() => cmd({ op: 'reject', id: p.id })}>${many ? 'Reject all' : 'Reject'}</button>
+      <button class="btn go" data-accept disabled=${locked} title=${locked ? 'Show mode: nothing is accepted' : ''} onClick=${accept}>${many ? 'Accept all' : 'Accept'}</button>
     </div>
   </div>`;
 }
