@@ -337,7 +337,7 @@ function FadeTools({ cue, s }: { cue: Cue; s: State }) {
 
 // The ⓘ beside a field whose name alone does not say what it does: a click shows one plain line under it, a
 // click anywhere else (or Esc) puts it away. Nothing on hover.
-function Info({ text }: { text: string }) {
+export function Info({ text }: { text: string }) {
   const [open, setOpen] = useState<string | null>(null);        // where its line goes: under the ⓘ, or over it near the window's foot
   const me = useRef<HTMLSpanElement>(null);
   const place = (b: HTMLElement) => { const r = b.getBoundingClientRect(), left = Math.max(8, Math.min(r.left - 6, innerWidth - 268));

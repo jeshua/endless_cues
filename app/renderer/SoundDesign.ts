@@ -115,30 +115,74 @@ function Device({ id, label, help, on, power = true, pending, curve, zero = 12 /
  */
 /** A field of the cue as last sent from here, until the host's copy says it back (or 2 s go by): two changes made
  *  faster than that round trip each build on the one before, instead of the second undoing the first. */
-function useSent<T>(cue: Cue, field: 'chain' | 'eq'): [T | null, (value: T | null) => void] {
+function useSent<T>(id: string, value: T | null | undefined): [T | null, (value: T | null) => void] {
   const ref = useRef<{ id: string; value: T | null; json: string; at: number } | null>(null);
-  const now = (cue[field] as T | undefined) ?? null;
-  if (ref.current && (ref.current.id !== cue.id || JSON.stringify(now) === ref.current.json || Date.now() - ref.current.at > 2000)) ref.current = null;
-  return [ref.current ? ref.current.value : now, (value: T | null) => { ref.current = { id: cue.id, value, json: JSON.stringify(value), at: Date.now() }; }];
+  const now = value ?? null;
+  if (ref.current && (ref.current.id !== id || JSON.stringify(now) === ref.current.json || Date.now() - ref.current.at > 2000)) ref.current = null;
+  return [ref.current ? ref.current.value : now, (v: T | null) => { ref.current = { id, value: v, json: JSON.stringify(v), at: Date.now() }; }];
 }
 
 export interface SoundDesignProps { cue: Cue; s: State; info: Info; pending: Pending | null }
+/** The inspector's tab: the rack on a cue, every change an edit of the cue (its lines kept in step). */
 export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
-  const [chainNow, sentChain] = useSent<Rack>(cue, 'chain'), [eqNow, sentEq] = useSent<Bands>(cue, 'eq');
+  // (a device removed takes its lines with it, in the same edit: core/audio/lanes.ts pruneFor)
+  const withLanes = (props: { chain: Rack | null; eq?: Bands | null }) => { const kept = Lanes.pruneFor(cue.automation, props.chain); return kept === cue.automation ? props : { ...props, automation: kept }; };
+  // what the saved show has, to mark what has changed since (nothing is marked when the field is not pending)
+  const was = (pending && pending.cues.get(cue.id)) || null;
+  // (a cue added since the save has nothing saved: every device on it is new)
+  const added = !!(was && was.kinds.has('added'));
+  const chain = (cue.chain || {}) as Rack, eq = (cue.eq || {}) as Bands;
+  const saved = { chain: added ? {} : was && was.fields.get('chain') ? (was.fields.get('chain')!.rawFrom || {}) as Rack : chain, eq: added ? {} : was && was.fields.get('eq') ? (was.fields.get('eq')!.rawFrom || {}) as Bands : eq };
+  const kind = ((s.mixer.kinds || {})[cue.bus || (cue.type === 'mic' ? 'vocals' : 'effects')]) || '';
+  const S = info.sound;
+  const offer = S.offer[kind] && !cue.chain && !cue.eq ? { kind, preset: S.offer[kind] } : null;
+  const playing = s.engine.active.some((a: { id: string; kind: string }) => a.id === cue.id && a.kind === 'audio');
+  // A knob with a line over it (Time & Loops) shows where the line is (where the sound is playing, else at its
+  // Start), and turning it moves the whole line by as much, along the knob's own scale.
+  const here = (s.engine.active.find((a: { id: string; kind: string }) => a.id === cue.id && a.kind === 'audio') || {}).elapsed ?? (Number(cue.from) || 0);
+  return html`<${RackView} id=${cue.id} chain=${(cue.chain || null) as Rack | null} eq=${(cue.eq || null) as Bands | null} s=${s} info=${info} saved=${saved} offer=${offer} flags=${true}
+    note=${playing && (cue.chain || cue.eq) ? 'a change may click' : null}
+    lines=${{ at: (lid: string) => ((cue.automation || {})[lid]) || null, here, shift: (lid: string, moved: LanePoint[], label: string) => setCue(cue.id, Lanes.propsFor(cue, lid, moved), label) }}
+    setChain=${(value: Rack | null, label: string) => setCue(cue.id, withLanes({ chain: value }), label)}
+    setEq=${(value: Bands | null, label: string) => setCue(cue.id, { eq: value }, label)}
+    setBoth=${(c: Rack | null, e: Bands | null, label: string) => setCue(cue.id, withLanes({ chain: c, eq: e }), label)} />`;
+}
+
+/** What the rack edits, and where its changes go: a cue (the inspector), or a mic's voice being designed (Mics). */
+export interface RackProps {
+  /** what it is editing: its own state (a band chosen, a device opened) starts afresh when this changes */
+  id: string;
+  chain: Rack | null; eq: Bands | null; s: State; info: Info;
+  setChain: (value: Rack | null, label: string) => void;
+  setEq: (value: Bands | null, label: string) => void;
+  setBoth: (chain: Rack | null, eq: Bands | null, label: string) => void;
+  /** as last saved, to mark what has changed since (none: nothing is marked) */
+  saved?: { chain: Rack; eq: Bands } | null;
+  /** a sound's lines over its settings (Time & Loops): a knob with one moves the whole line */
+  lines?: { at: (id: string) => LanePoint[] | null; here: number; shift: (id: string, moved: LanePoint[], label: string) => void } | null;
+  /** the preset a bus's kind offers to a sound with none */
+  offer?: { kind: string; preset: string } | null;
+  note?: string | null;
+  /** Bypass and Tail on its top row */
+  flags?: boolean;
+  /** more on its top row, at the right */
+  top?: ComponentChildren;
+}
+/** The rack itself: the chain as a row of devices, left to right in the order they run, the eq among them. */
+export function RackView({ id, chain: chainIn, eq: eqIn, s, info, setChain, setEq: putEq, setBoth, saved = null, lines = null, offer = null, note = null, flags = false, top = null }: RackProps) {
+  const [chainNow, sentChain] = useSent<Rack>(id, chainIn), [eqNow, sentEq] = useSent<Bands>(id, eqIn);
   const S = info.sound, chain: Rack = chainNow || {}, eq: Bands = eqNow || {};
   const [name, setName] = useState('');
   const [eqShown, setEqShown] = useState(false);          // an eq added and not yet moved (an eq of nothing is not kept)
   const [band, setBand] = useState('low');
   const [opened, setOpened] = useState(() => new Set<string>());
   const [pop, setPop] = useState<{ kind: 'add' | 'presets'; anchor: HTMLElement } | null>(null);                   // { kind: 'add' | 'presets', anchor }
-  useEffect(() => { setName(''); setEqShown(false); setPop(null); setOpened(new Set()); }, [cue.id]);
-  // (a device removed takes its lines with it, in the same edit: core/audio/lanes.ts pruneFor)
-  const withLanes = (props: { chain: Rack | null; eq?: Bands | null }) => { const kept = Lanes.pruneFor(cue.automation, props.chain); return kept === cue.automation ? props : { ...props, automation: kept }; };
+  useEffect(() => { setName(''); setEqShown(false); setPop(null); setOpened(new Set()); }, [id]);
   const put = (next: Rack, label: string) => {
     const tools = Object.keys(next).filter((k) => next[k] && typeof next[k] === 'object');
     const value = tools.length ? next : null;
     sentChain(value);
-    setCue(cue.id, withLanes({ chain: value }), label);
+    setChain(value, label);
   };
   const have = (t: { key: string }) => (chain[t.key] || null) as Settings | null;
   const valuesOf = (t: Tool): Settings => ({ ...defaultsOf(t), ...(have(t) || {}) });
@@ -151,12 +195,7 @@ export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
   const flag = (k: 'tail' | 'bypass') => put({ ...chain, [k]: chain[k] ? undefined : true }, k === 'tail' ? 'let the tail ring' : 'bypass');
   const toggleOpen = (k: string) => setOpened((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
-  // what the saved show has, to mark what has changed since (nothing is marked when the field is not pending)
-  const was = (pending && pending.cues.get(cue.id)) || null;
-  // (a cue added since the save has nothing saved: every device on it is new)
-  const added = !!(was && was.kinds.has('added'));
-  const savedChain: Rack = added ? {} : was && was.fields.get('chain') ? (was.fields.get('chain')!.rawFrom || {}) as Rack : chain;
-  const savedEq: Bands = added ? {} : was && was.fields.get('eq') ? (was.fields.get('eq')!.rawFrom || {}) as Bands : eq;
+  const savedChain: Rack = saved ? saved.chain : chain, savedEq: Bands = saved ? saved.eq : eq;
 
   // the eq's bands: a level alone while a band sits at its usual place, { db, hz, q } once it is moved
   const bandOf = (b: EqBandSpec, from: Bands = eq): { db: number; hz: number; q: number | undefined; [k: string]: number | undefined } => { const v = from[b.key]; const o: { db?: number; hz?: number; q?: number } = v && typeof v === 'object' ? v : { db: v }; return { db: Number(o.db) || 0, hz: o.hz ?? b.hz, q: o.q ?? b.q }; };
@@ -168,44 +207,39 @@ export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
     if (!Object.keys(next).length) setEqShown(true);
     const value = Object.keys(next).length ? next : null;
     sentEq(value);
-    setCue(cue.id, { eq: value }, 'eq');
+    putEq(value, 'eq');
   };
 
   // presets: the built-in ones and the show's own (settings.audio.chains)
   const mine: Record<string, Preset> = s.doc.settings.audio.chains || {};
   const apply = (id: string) => {
     const p = id.startsWith('b:') ? S.presets[id.slice(2)] : mine[id.slice(2)];
-    if (p) { sentChain(p.chain || null); sentEq(p.eq || null); setCue(cue.id, withLanes({ chain: p.chain || null, eq: p.eq || null }), `preset ${id.slice(2)}`); }
+    if (p) { sentChain((p.chain || null) as Rack | null); sentEq((p.eq || null) as Bands | null); setBoth((p.chain || null) as Rack | null, (p.eq || null) as Bands | null, `preset ${id.slice(2)}`); }
     setPop(null);
   };
   const save = () => {
     const n = name.trim().slice(0, 40);
-    if (!n || (!cue.chain && !cue.eq)) return;
+    if (!n || (!chainNow && !eqNow)) return;
     const { bypass, ...kept } = chain;
-    edit([{ op: 'show.set', path: 'settings.audio.chains', value: { ...mine, [n]: { ...(Object.keys(kept).length ? { chain: kept } : {}), ...(cue.eq ? { eq: cue.eq } : {}) } } }], `save preset ${n}`);
+    edit([{ op: 'show.set', path: 'settings.audio.chains', value: { ...mine, [n]: { ...(Object.keys(kept).length ? { chain: kept } : {}), ...(eqNow ? { eq: eqNow } : {}) } } }], `save preset ${n}`);
     setName('');
   };
   const forget = (n: string) => { const next = { ...mine }; delete next[n]; edit([{ op: 'show.set', path: 'settings.audio.chains', value: Object.keys(next).length ? next : undefined }], `remove preset ${n}`); };
 
-  const kind = ((s.mixer.kinds || {})[cue.bus || (cue.type === 'mic' ? 'vocals' : 'effects')]) || '';
-  const offer = S.offer[kind] && !cue.chain && !cue.eq ? S.offer[kind] : null;
   const rings = isOn({ key: 'reverb' }) || isOn({ key: 'delay' });
-  const playing = s.engine.active.some((a: { id: string; kind: string }) => a.id === cue.id && a.kind === 'audio');
-  const showEq = !!cue.eq || eqShown;
+  const showEq = !!eqNow || eqShown;
 
   // ── the devices, in the order they run (the eq after the filters) ──
-  // A knob with a line over it (Time & Loops) shows where the line is (where the sound is playing, else at its
-  // Start), and turning it moves the whole line by as much, along the knob's own scale.
-  const here = (s.engine.active.find((a: { id: string; kind: string }) => a.id === cue.id && a.kind === 'audio') || {}).elapsed ?? (Number(cue.from) || 0);
+  const here = lines ? lines.here : 0;
   // (a setting's line, where it is now; none: the knob's own)
-  const lineOr = (t: Tool, key: string, own: number) => { const id = `chain.${t.key}.${key}`, line = (cue.automation || {})[id], sp = line && Lanes.specOf(id, S.tools); return sp ? Lanes.valueAt(line, here, sp)! : own; };
+  const lineOr = (t: Tool, key: string, own: number) => { const lid = `chain.${t.key}.${key}`, line = lines && lines.at(lid), sp = line && Lanes.specOf(lid, S.tools); return sp ? Lanes.valueAt(line, here, sp)! : own; };
   const knobOf = (t: Tool, p: NumberParam, v: Settings) => {
-    const id = `chain.${t.key}.${p.key}`, line = ((cue.automation || {})[id]) || null, spec = line && Lanes.specOf(id, S.tools);
+    const lid = `chain.${t.key}.${p.key}`, line = (lines && lines.at(lid)) || null, spec = line && Lanes.specOf(lid, S.tools);
     const value = spec ? quantize(p, Lanes.valueAt(line, here, spec)!) : v[p.key];
     const shift = (x: number) => {
       const by = Lanes.posOf(p, x) - Lanes.posOf(p, value);
       const moved = line!.map((q) => [q[0], quantize(p, Lanes.valueAtPos(p, Lanes.posOf(p, q[1]) + by), true), ...(q[2] ? [q[2]] : [])] as LanePoint);
-      setCue(cue.id, Lanes.propsFor(cue, id, moved), `${t.label} ${p.label.toLowerCase()} line`);
+      lines!.shift(lid, moved, `${t.label} ${p.label.toLowerCase()} line`);
     };
     return html`<${ParamKnob} key=${p.key} id=${`${t.key}.${p.key}`} p=${p} label=${SHORT[`${t.key}.${p.key}`]} value=${value} automated=${!!spec}
       pending=${!!savedChain[t.key] && !same((savedChain[t.key] as Settings)[p.key], ((chain[t.key] || {}) as Settings)[p.key])} onCommit=${(x: number) => (spec ? shift(x) : setParam(t, p, x))} />`;
@@ -238,7 +272,7 @@ export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
     const k = (p: KnobParam) => html`<${ParamKnob} key=${`${b.key}.${p.key}`} id=${`eq.${b.key}.${p.key}`} p=${p} value=${v[p.key]} pending=${v[p.key] !== sv[p.key]} onCommit=${(x: number) => setEq(b, p.key, x)} />`;
     return html`<${Device} key="eq" id="eq" label="EQ" help="Four bands, after the filters. A band at 0 dB is out of the path." on=${true} power=${false} pending=${!same(savedEq, eq)}
       curve=${curvePath((hz) => eqDb(bands, hz), 120, 34, 18, -18)} zero=${0.5} knobs=${[k(P.gain), k(P.hz), b.q ? k(P.q) : null]}
-      onRemove=${() => { setEqShown(false); sentEq(null); setCue(cue.id, { eq: null }, 'eq removed'); }}>
+      onRemove=${() => { setEqShown(false); sentEq(null); putEq(null, 'eq removed'); }}>
       <div class="seg dev-bands">${S.eq.map((x) => html`<button key=${x.key} class=${cx(band === x.key && 'on', bandOf(x).db && 'set')} data-band=${x.key} title=${x.label} onClick=${() => setBand(x.key)}>${{ low: 'Low', mid: '1', mid2: '2', high: 'High' }[x.key] || x.label}</button>`)}</div>
     <//>`;
   };
@@ -257,11 +291,12 @@ export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
   return html`<div class=${cx('sd', chain.bypass && 'bypassed')} data-sound-design>
     <div class="sd-top">
       <button class="btn small" data-presets title="Presets: apply, save or remove" onClick=${open('presets')}>Presets ▾</button>
-      ${offer ? html`<span class="sd-offer" data-offer><span class="dim">${kind === 'live' ? 'Live' : 'Voice'} bus:</span><button class="btn ghost small" title="An 80 Hz high-pass and a light compressor" onClick=${() => apply(`b:${offer}`)}>Use ${offer}</button></span>` : null}
+      ${offer ? html`<span class="sd-offer" data-offer><span class="dim">${offer.kind === 'live' ? 'Live' : 'Voice'} bus:</span><button class="btn ghost small" title="An 80 Hz high-pass and a light compressor" onClick=${() => apply(`b:${offer.preset}`)}>Use ${offer.preset}</button></span>` : null}
       <span class="grow"></span>
-      ${playing && devices.length ? html`<span class="dim sd-note" title="Switching a device, a slope or a reverb’s size rebuilds the chain under the playing sound">a change may click</span>` : null}
-      <button class=${cx('btn small sd-flag', chain.bypass && 'standby')} data-bypass aria-pressed=${!!chain.bypass} disabled=${!cue.chain} title="A/B: the sound with none of its effects (they are kept). A cue left bypassed plays bypassed." onClick=${() => flag('bypass')}>Bypass</button>
-      <button class=${cx('btn small sd-flag', chain.tail && 'on')} data-tail aria-pressed=${!!chain.tail} disabled=${!rings} title="Let the tail ring: reverb and delay ring out after a stop. Panic twice ends it." onClick=${() => flag('tail')}>Tail</button>
+      ${note && devices.length ? html`<span class="dim sd-note" title="Switching a device, a slope or a reverb’s size rebuilds the chain under the playing sound">${note}</span>` : null}
+      ${flags ? html`<button class=${cx('btn small sd-flag', chain.bypass && 'standby')} data-bypass aria-pressed=${!!chain.bypass} disabled=${!chainNow} title="A/B: the sound with none of its effects (they are kept). A cue left bypassed plays bypassed." onClick=${() => flag('bypass')}>Bypass</button>
+      <button class=${cx('btn small sd-flag', chain.tail && 'on')} data-tail aria-pressed=${!!chain.tail} disabled=${!rings} title="Let the tail ring: reverb and delay ring out after a stop. Panic twice ends it." onClick=${() => flag('tail')}>Tail</button>` : null}
+      ${top}
     </div>
     <div class="rack" data-rack>
       ${devices}
@@ -276,8 +311,8 @@ export function SoundDesign({ cue, s, info, pending }: SoundDesignProps) {
       <div class="sd-menu-group"><h5>Built in</h5><div class="sd-menu-items">${Object.keys(S.presets).map((n) => html`<button key=${n} class="sd-menu-item" data-preset=${`b:${n}`} title="Replaces this cue’s effects" onClick=${() => apply(`b:${n}`)}>${n}</button>`)}</div></div>
       ${Object.keys(mine).length ? html`<div class="sd-menu-group"><h5>This show’s</h5>${Object.keys(mine).map((n) => html`<div class="sd-menu-row" key=${n}><button class="sd-menu-item" data-preset=${`s:${n}`} title="Replaces this cue’s effects" onClick=${() => apply(`s:${n}`)}>${n}</button><button class="btn ghost small icon" data-preset-forget=${n} title="Remove the preset (cues keep their effects)" onClick=${() => forget(n)}>×</button></div>`)}</div>` : null}
       <div class="sd-menu-row"><input type="text" data-preset-name placeholder="Save these as…" value=${name} onInput=${(e: InputEvent & { target: HTMLInputElement }) => setName(e.target.value)} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') save(); }} />
-        <button class="btn small" data-preset-save disabled=${!name.trim() || (!cue.chain && !cue.eq)} onClick=${save}>Save</button></div>
-      <button class="sd-menu-item danger" data-clear disabled=${!cue.chain && !cue.eq} onClick=${() => { setEqShown(false); setPop(null); sentChain(null); sentEq(null); setCue(cue.id, withLanes({ chain: null, eq: null }), 'clear sound design'); }}>Remove every effect</button>
+        <button class="btn small" data-preset-save disabled=${!name.trim() || (!chainNow && !eqNow)} onClick=${save}>Save</button></div>
+      <button class="sd-menu-item danger" data-clear disabled=${!chainNow && !eqNow} onClick=${() => { setEqShown(false); setPop(null); sentChain(null); sentEq(null); setBoth(null, null, 'clear sound design'); }}>Remove every effect</button>
     <//>` : null}
   </div>`;
 }
