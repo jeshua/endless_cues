@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { app } from 'electron';
 import { binaryPath } from './native-audio';
+import * as mics from '../../core/audio/mics';
 import type { Smoke, Snap } from './smoke';
 
 async function run({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 'until' | 'page'>) {
@@ -35,8 +36,35 @@ async function run({ host, check, until, page }: Pick<Smoke, 'host' | 'check' | 
   if (snap().mixer.engine.failed) { check('the native engine starts --silent and says it is ready', false, snap().mixer.engine); return; }
   check('the native engine starts --silent and says it is ready; the status bar says Native', ok && await until(async () => /Native/.test(await used()), 3000), [snap().mixer.engine, await used()]);
   check('…and its events reach the host: its outputs and its meters', await until(() => snap().mixer.outputs >= 2 && Array.isArray(snap().mixer.level) && snap().mixer.level!.length >= 2, 3000), [snap().mixer.outputs, snap().mixer.level]);
+  await nativeMics({ host, check, until });
   host.cmd({ op: 'audio-engine', engine: 'webaudio' });
   check('…and asked for Web Audio again, the window makes the sound at once', await until(() => snap().mixer.engine.using === 'webaudio' && snap().mixer.audioReady, 3000), snap().mixer.engine);
+}
+
+/** The mic rig on the native engine (docs/specs/19-mics.md "Where it runs"): ec-audio --silent feeds each strip a
+ *  stand-in tone, builds its front, voice and ceiling in Rust, and says its meters in its level event. The show is
+ *  left as it was found. */
+async function nativeMics({ host, check, until }: Pick<Smoke, 'host' | 'check' | 'until'>) {
+  type MicsNow = { live: Record<string, mics.MicChange>; input: { ok: boolean; label?: string } | null; meters: Record<string, { in: number; out: number; gr: number }> };
+  const now = () => (host.snapshot() as Snap & { mics: MicsNow }).mics;
+  const meter = (id: string) => (now().meters || {})[id] || { in: -120, out: -120, gr: 0 };
+  const depth = host.document.undoStack.length;
+  const doc = host.document.doc;
+  const a = mics.newStrip(doc.settings.mics, doc.settings.audio.buses);
+  const b = { ...mics.newStrip({ strips: [a] }, doc.settings.audio.buses), voice: 'radio' };
+  host.cmd({ op: 'edit', ops: [{ op: 'show.set', path: 'settings.mics.on', value: true }, { op: 'show.set', path: 'settings.mics.strips', value: [a, b] }], label: 'a mic rig (native)' });
+  check('the mic rig on the native engine: its input said (a stand-in), each strip heard on its bus by its meters', await until(() => !!now().input && now().input!.ok && meter(a.id).in > -40 && meter(a.id).out > -45 && meter(b.id).out > -55, 6000), [now()]);
+  host.cmd({ op: 'mics-set', strip: a.id, mute: true });
+  check('…a mic muted by hand goes quiet there, the other is still heard', await until(() => meter(a.id).out < -55 && meter(b.id).out > -55, 3000), [now().meters, now().live]);
+  host.cmd({ op: 'mics-set', strip: a.id, mute: false });
+  await until(() => meter(a.id).out > -45, 3000);
+  const made = host.cmd({ op: 'edit', ops: [{ op: 'cue.add', cue: { type: 'mics', number: 'NMX1', mics: [{ strip: b.id, voice: 'giant' }] }, list: doc.lists[0].id }], label: 'mics cue (native)' });
+  host.cmd({ op: 'fire', number: 'NMX1' });
+  check('…a Mics cue changes a voice there, and the strip is heard through the change', await until(() => !!now().live[b.id] && now().live[b.id].voice === 'giant', 2000) && await until(() => meter(b.id).out > -55, 3000), [made, now().live, now().meters]);
+  check('…and nothing came back from the engine as a command it does not know', !host.showLog.tail(60).some((l) => /not a command this engine knows/.test(l.text)), host.showLog.tail(10));
+  host.cmd({ op: 'mics-set', strip: b.id, voice: '' });
+  while (host.document.undoStack.length > depth) host.cmd({ op: 'undo' });
+  check('…the rig off again with the show as it was', await until(() => !doc.settings.mics.on || !host.document.doc.settings.mics.on, 2000), host.document.doc.settings.mics.on);
 }
 
 export { run };

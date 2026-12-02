@@ -49,8 +49,10 @@ async function micChecks({ host, check, until, sleep, page, shot, win }: Pick<Sm
   host.cmd({ op: 'mics-mute-all', on: false });
   check('…and back as they were', await until(() => meter('mic1').out > -50 && meter('mic2').out > -50, 3000), snap().mics.meters);
 
-  // the drawer: a card for each mic, its meters moving
-  win.webContents.send('ec-menu', 'mics');
+  // the drawer: from the title bar's Mics button, there while the rig is on; a card for each mic, its meters moving
+  const button = await until(() => page<boolean>(`!!document.querySelector('[data-mics-button]')`), 3000);
+  check('the title bar has a Mics button while the rig is on', button, await page(`(document.querySelector('.titlebar, header') || document.body).textContent.slice(0, 200)`));
+  if (button) await page(`document.querySelector('[data-mics-button]').click()`); else win.webContents.send('ec-menu', 'mics');
   const drawn = await until(() => page<boolean>(`document.querySelectorAll('[data-mics] [data-mic]').length === 2 && !!document.querySelector('[data-mic="mic1"] .mic-meter.live')`), 4000);
   await shot('9-mics');
   check('View ▸ Mics: a card for each mic, its meters moving', drawn, await page(`(() => { const d = document.querySelector('[data-mics]'); return d ? d.textContent.slice(0, 300) : 'no drawer'; })()`));

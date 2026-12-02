@@ -414,7 +414,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   // All and Stop never touch it: a performer's mic is never cut, or opened, by them. `state.micsMuted` (Mute all) is
   // the operator's hand: only they lift it.
   let micsLive: micsModel.Live = {};
-  let micsSent = '', micsNativeSaid = false;
+  let micsSent = '';
   function sendMics(secs = 0) {
     const m = micsModel.cleanMics(document.doc.settings.mics, document.doc.settings.audio.buses).mics;
     micsLive = micsModel.livePruned(micsLive, m.strips.map((x) => x.id));        // (a strip removed takes what was changed on it)
@@ -422,11 +422,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const strips = m.on ? live.map((x) => { const v = micsModel.voiceOf(x.voice, m); return { id: x.id, channel: x.channel, bus: x.bus, level: x.level, pan: x.pan, mute: x.mute || !!state.micsMuted, mix: x.mix, ceiling: x.ceiling, front: micsModel.frontOf(x), voice: v ? x.voice : '', chain: v ? v.chain || null : null, eq: v ? v.eq || null : null }; }) : [];
     const key = JSON.stringify([m.on, m.input, strips]);
     if (key === micsSent) return;
-    // (the native engine has no microphones yet: the rig is Web Audio's, is not sent to it, and says so once a sitting)
-    if (router.status().using === 'native') {
-      if (m.on && !micsNativeSaid) { micsNativeSaid = true; notice('The mic rig plays on the Web Audio engine: with the native engine chosen (Settings ▸ Audio), its mics are not heard yet.', 12000); }
-      return;
-    }
+    // (to whichever engine makes the sound: the audio window's Web Audio rig, or the native engine's, which runs each
+    // strip in the device's own callback, docs/specs/19-mics.md "Where it runs")
     micsSent = key;
     if (!m.on) { state.micsInput = null; state.micMeters = {}; if (micsTake) micsRecord(false); if (state.micsReplay) audioCmd({ op: 'mics-replay', on: false }); }
     audioCmd({ op: 'mics', on: m.on, input: m.input, strips, secs });
@@ -456,6 +453,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       return { ok: true };
     }
     if (micsTake) return { error: 'already recording' };
+    if (router.status().using === 'native') return { error: 'recording a take is on the Web Audio engine only for now: switch to it in Settings ▸ Audio to record one' };
     const m = document.doc.settings.mics;
     if (!m.on || !m.strips.length) return { error: 'the mic rig is off, or has no mics' };
     if (!document.showDir) return { error: 'save the show to a folder first: a take is written into it' };
@@ -488,6 +486,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const m = document.doc.settings.mics;
     if (!m.on || !m.strips.length) return { error: 'the mic rig is off, or has no mics' };
     if (micsTake) return { error: 'recording: stop it first' };
+    if (router.status().using === 'native') return { error: 'replaying a take is on the Web Audio engine only for now: switch to it in Settings ▸ Audio to replay one' };
     const want = dir || (listTakes(document.showDir)[0] || { dir: '' }).dir;
     if (!want) return { error: 'no take yet: record one first' };
     let info: ReturnType<typeof readTake>;

@@ -524,8 +524,10 @@ async function run({ host, win, log, makeDemo }: { app?: App; host: Host; win: B
       const sent = light().packets - sentBefore, secs = (Date.now() - t0) / 1000;
       check('the universes are refreshed steadily, changed or not', sent >= 15 * secs, { sent, secs });
       if (!process.argv.includes('--net')) check('a test run sends none of it (packets are made, no socket is opened)', light().dryRun === true);
-      // the dashboard, in the window
-      win.webContents.send('ec-menu', 'lights');
+      // the dashboard, in the window: from the title bar's Lights button, there while lights are patched
+      const lightsButton = await until(() => page<boolean>(`!!document.querySelector('[data-lights-button]')`), 3000);
+      check('the title bar has a Lights button while lights are patched', lightsButton);
+      if (lightsButton) await page(`document.querySelector('[data-lights-button]').click()`); else win.webContents.send('ec-menu', 'lights');
       check('the Lights dashboard shows every instrument and group at its level', await until(() => page(`(() => { const row = (n) => document.querySelector('.lights .lx-row[data-light="' + n + '"]'); return !!row('front') && !!row('wash') && row('front').querySelector('input[type=text]').value === '100' && !!row('cyc').querySelector('.lx-swatch'); })()`), 3000));
       check('an instrument’s colour swatch is its own colour', await page(`getComputedStyle(document.querySelector('.lights .lx-row[data-light="cyc"] .lx-swatch')).backgroundColor`) === 'rgb(255, 128, 0)');
       await page(`(() => { const i = document.querySelector('[data-light-command]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'front = 30'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);

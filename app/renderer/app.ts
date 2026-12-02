@@ -865,6 +865,10 @@ function App() {
   // the tab on screen: the Rig is a page; the cue list is Edit or Show, as the mode is (the mode is the host's)
   // the Lights button is there once the show has lights of its own (Settings ▸ Integrations ▸ Light); ⇧⌘D opens the dashboard anyway
   const lightsSetUp = !!(s.light && (s.light.on || (s.light.instruments || []).length || s.light.blackout));
+  // (a title-bar button for each of the parts a show uses: the mic rig when it is on, with a dot when its input has gone)
+  const micsOn = !!(s.doc && s.doc.settings.mics && s.doc.settings.mics.on);
+  const micsInput = ((s as State & { mics?: { input?: { ok: boolean } | null } }).mics || {}).input;
+  const micsLost = micsOn && !!micsInput && !micsInput.ok;
   const tab = view === 'rig' ? 'rig' : editMode ? 'edit' : 'show';
   const resident = (info.view || {}).qirx !== false && s.mode !== 'show' ?html`<${Resident} s=${s} info=${info} isOpen=${drawer === 'assistant'} open=${() => setDrawer((d) => (d === 'assistant' ? null : 'assistant'))} refreshInfo=${() => ec.init().then((i) => setInfo(i))} />` : null;
 
@@ -922,6 +926,8 @@ function App() {
         const unsaved = s.show.dirty ? `Not kept until you save:\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => f.label.toLowerCase()).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
         return html`<button class=${cx('btn small save', s.show.dirty && 'standby')} data-save disabled=${!s.show.dirty && !s.show.untitled} onClick=${() => saveVersion()} title=${unsaved + keys('Save the show and record a version (⌘S)')}>${s.show.dirty ? `Save · ${pending.count}` : s.show.untitled ? 'Save' : 'Saved'}</button>`;
       })()}
+      ${micsOn ? html`<button class=${cx('btn ghost small', drawer === 'mics' && 'on')} onClick=${() => setDrawer(drawer === 'mics' ? null : 'mics')} data-mics-button title=${keys(micsLost ? 'Mics (⌥⌘M): the input has gone' : 'Mics (⌥⌘M)')}>Mics${micsLost ? html` <span class="dot danger"></span>` : ''}</button>` : null}
+      ${lightsSetUp ? html`<button class=${cx('btn ghost small', drawer === 'lights' && 'on')} onClick=${() => setDrawer(drawer === 'lights' ? null : 'lights')} data-lights-button title=${keys('Light Dashboard (⇧⌘D)')}>Lights</button>` : null}
       <button class=${cx('btn ghost small icon', ['versions', 'lights', 'mics', 'monitor', 'log'].includes(drawer!) && 'on')} data-more-menu onClick=${moreMenu} title="Versions, lights, network, the show log, report a problem">⋯</button>
       ${s.mode !== 'show' ? html`<button class=${cx('btn ghost small', drawer === 'assistant' && 'on')} onClick=${() => setDrawer(drawer === 'assistant' ? null : 'assistant')} data-assistant-button title=${keys('Assistant (⌘K)')}><${QirxSign} state=${qirxState(s).state} /> Assistant${s.proposal ? html` <span class="dot standby"></span>` : ''}</button>` : null}
       <button class="btn ghost small icon" data-settings-button onClick=${() => setSettings('show')} title=${keys('Settings (⌘,)')}>⚙</button>
