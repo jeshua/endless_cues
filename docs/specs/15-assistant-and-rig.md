@@ -778,8 +778,7 @@ looked at together.
   under one line saying that nothing there is in the show until it is added.
 - "Cannot be told" reads "can't be checked from here".
 
-- The header's summary is drawn from the counts, each behind its mark (`● 6 of 10 ready  ✕ 1 problem  ◐ 2 to look at  ○ 1
-  cannot be told`), so that it reads by shape as well as by colour; `summary.text` is its tooltip.
+- (Before 2026-12-02 the header's summary was the counts, each behind its mark, and the page had *Check again*; the head is now the verdict, above.)
 - The device rows are drawn from the show's devices, each joined to its item `device.<id>` when the host has one (a
   device with no item yet reads "not checked yet", unknown). The checklist is drawn from `settings.rig.checks` and
   `rig.ticks`; items in the group "Before the show" are not drawn a second time.

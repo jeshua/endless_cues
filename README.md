@@ -15,7 +15,7 @@ All of it is free. There are no tiers and nothing to unlock.
 **Running a show**
 
 - A cue list with one GO, a playhead, and Space for GO and Esc for panic. Double-GO protection, pause, Load to Time, jump to a cue by number.
-- Cue types: Group (all together, playlist, start first, start first and enter, random), Audio, Mic, Fade, Stop, Start, Pause, Devamp, Load, GoTo, Arm, Disarm, Reset, Target, Wait, Memo, Network, Device, MIDI, MIDI File, Timecode, Light, Mix, Jump, Video, Text, Camera and Script (a list of show commands, not code), plus Sections: headings that never play.
+- Cue types: Group (all together, playlist, start first, start first and enter, random), Audio, Mic, Mics, Fade, Stop, Start, Pause, Devamp, Load, GoTo, Arm, Disarm, Reset, Target, Wait, Memo, Network, Device, MIDI, MIDI File, Timecode, Light, Mix, Jump, Video, Text, Camera and Script (a list of show commands, not code), plus Sections: headings that never play.
 - Pre-wait, post-wait, auto-continue and auto-follow. Several cue lists, each with its own playhead.
 - Carts: a list drawn as a grid of buttons. A list, a cart or the inspector can have a window of its own.
 - Triggers on any cue: a hotkey, OSC, MIDI, a time of day or timecode, and a second trigger for when it's already playing.
@@ -31,7 +31,8 @@ All of it is free. There are no tiers and nothing to unlock.
 - Tempo and bar lines found in a track when you ask, and GOs that land on the beat or the bar.
 - Rate, with or without the pitch.
 - A rack of effects on a cue: filters, EQ, gate, compressor, drive, pitch, chorus, delay, reverb and more. Sends to a reverb and a delay, ducking (off until you switch it on), outputs per bus and per cue with trims, a monitor feed, and recording the main outputs.
-- An experimental native audio engine, off until you choose it in Settings ▸ Audio.
+- A mic rig (off until you switch it on: View ▸ Mics). Microphones open all show, one input channel each, every one cleaned up for speech (a low cut, an expander, a de-esser, a compressor, and a ceiling so nothing spikes the PA), each with a voice of its own that a Mics cue changes on GO. A voice designer to make the show's own voices by ear on a live mic or a recorded take, and Record and Replay to set them without the performers there.
+- An experimental native audio engine, off until you choose it in Settings ▸ Audio. The mic rig runs in it too, in the audio device's own callback.
 
 **Video and lights**
 
@@ -50,14 +51,14 @@ All of it is free. There are no tiers and nothing to unlock.
 
 **The rig**
 
-- The Rig page says whether everything is ready: the show is saved, every file is found, the sound goes where it should, and each piece of equipment answers or doesn't. You can add your own checklist.
+- The Rig page says first, in words, whether the show is ready, then lists what needs you, problems first: the show is saved, every file is found, the sound goes where it should, and each piece of equipment answers or doesn't. You can add your own checklist.
 - A piece of equipment is a device in the show with its commands by name, and a Device cue sends one.
 - A prop kit: firmware for a small Wi-Fi prop (a light or a switch on an ESP32), and Look for props on the network.
 - A show from another computer opens with its network features off until you turn them on.
 
 **The assistant** (off until you set it up)
 
-- It reads the show, makes a change on a draft, checks it and dry-runs it, then shows you one change to accept or reject. It never edits or plays a show by itself.
+- It reads the show, makes a change on a draft, checks it and dry-runs it, then shows you the change in the cue list, each part where it happens: accept or reject each one, or all of it at once. It never edits or plays a show by itself.
 - Give it a folder of sounds and it proposes the cues. Tell it about a piece of equipment and it makes the device and the cues that use it. Ask where something is in the window and it shows you.
 - It runs on your own Claude Code or Codex, your own key (Anthropic, OpenAI, OpenRouter or any OpenAI-compatible service), a local model through Ollama, or a built-in helper with no model at all. See [The assistant](#the-assistant) below.
 - It hands the show to a coding agent like Claude Code when you need more than the app does.
@@ -72,7 +73,7 @@ All of it is free. There are no tiers and nothing to unlock.
 **Everywhere else**
 
 - macOS and Windows builds (signed), and Linux (an AppImage and a .deb, 64-bit). Shortcuts follow the platform.
-- Written in strict TypeScript, with an optional native audio engine in Rust. It is checked by about 675 automated tests and a full end-to-end run of the app on Mac, Windows and Linux.
+- Written in strict TypeScript, with an optional native audio engine in Rust. It is checked by about 770 automated tests and a full end-to-end run of the app on Mac, Windows and Linux.
 - Lab, Ocean and Graphite themes.
 - Updates from inside the app (never in Show mode or while anything plays), and Help ▸ Report a Problem.
 - No telemetry and no crash reports. The one thing it sends by itself is a daily check for a new version, which Settings ▸ General turns off.
@@ -87,7 +88,7 @@ Tried for real:
 
 - *Endless Forms*, run from one laptop: its sound, a projector on a second display for the video, live microphones, Wi-Fi props (small ESP32 boards) over OSC on the show's own network, and the line to the lighting desk over OSC.
 - macOS (Apple silicon) and Windows 10, each on a real USB audio interface (a MOTU M6, four outputs), with both sound engines. On each, the interface's cable was pulled under a playing sound: the show carried on from the computer's other output and went back when the interface returned.
-- The native audio engine, measured on that interface. On the Mac: GO to sound leaving the device in 9.7 ms on average (12.2 ms at worst, 256-frame buffers), and all four outputs driven. On Windows: ten minutes of 32 sounds and 1,429 GOs without a missed buffer, and every sample it sent heard back exact on the interface's loopback input.
+- The native audio engine, measured on that interface. On the Mac: GO to sound leaving the device in 9.7 ms on average (12.2 ms at worst, 256-frame buffers; 5.3 ms at 128), and all four outputs driven. On Windows: ten minutes of 32 sounds and 1,429 GOs without a missed buffer, and every sample it sent heard back exact on the interface's loopback input.
 - Windows installers: each signed build is installed on a Windows test PC and put through the whole end-to-end run before it is released.
 - QLab import, checked against what QLab itself says about 53 workspaces.
 - The assistant through Claude Code.
@@ -106,6 +107,7 @@ Not yet widely tested:
 - A main and a backup computer.
 - The prop kit's own firmware on a board.
 - The effects, the reverb and ducking, by ear.
+- The mic rig and its voices with a real microphone, and its delay from the mic to the speakers.
 - The assistant with your own key, Codex or a local model.
 
 For anyone working on the code, the "Not verified yet" section of [`CLAUDE.md`](CLAUDE.md#not-verified-yet) has the precise list.
@@ -182,7 +184,7 @@ node bin/ec-mcp.js --show My.ecshow                                          # o
 1. **The engine outlives the screen.** The show runs in the main process; the window is a view. Reload it, crash it: nothing that is sounding changes.
 2. **Nothing is kept until you save.** A change is heard and seen at once, each changed control is marked with its saved value a hover away, and ⌘S writes the show and records a version. Unsaved changes survive a crash.
 3. **A show changes one way.** Every edit, from the inspector, a drag, undo, a restored version or the assistant, is a list of [edit operations](docs/specs/03-show-file.md#edit-operations) applied whole or not at all. That is what makes a change reviewable before it lands.
-4. **The assistant is an agent that proposes; a person decides.** It works on a private draft with tools to search, edit, check and dry-run the show, then hands over one change. You see the diff and accept or reject it. Accepting is one undo step, and like every edit it is not kept until you save.
+4. **The assistant is an agent that proposes; a person decides.** It works on a private draft with tools to search, edit, check and dry-run the show, then hands over one change. You see the diff, in the cue list where each part happens, and accept or reject all of it or each part. Accepting is one undo step, and like every edit it is not kept until you save.
 
 ## The assistant
 
