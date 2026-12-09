@@ -285,6 +285,19 @@ test('USB: the port is the one named, or the first FTDI interface; never a port 
   assert.match(usb.choosePort(null).why, /no USB DMX interface found/);
 });
 
+test('Windows: an interface is found by its serial number, which Windows gives only inside where the device sits', () => {
+  // (as Electron listed an Enttec DMX USB Pro on Windows 10 with FTDI's driver; the number is made up)
+  const pro = { portId: 'p', portName: 'COM5', displayName: 'USB Serial Port', vendorId: '1027', productId: '24577', deviceInstanceId: 'FTDIBUS\\VID_0403+PID_6001+EN123456A\\0000' };
+  const list = [{ portId: 'm', portName: 'COM1', displayName: 'Communications Port' }, pro];
+  assert.equal(usb.choosePort(list).port!.portId, 'p');
+  assert.equal(usb.choosePort(list, 'EN123456').port!.portId, 'p', 'the number on the interface (and a Mac’s), without FTDI’s channel letter');
+  assert.equal(usb.choosePort(list, 'en123456a').port!.portId, 'p', 'or with it, in any case');
+  assert.equal(usb.choosePort(list, 'COM5').port!.portId, 'p');
+  assert.match(usb.choosePort(list, 'EN123457').why, /no serial port named EN123457 \(found: COM5\)/);
+  assert.equal(usb.choosePort([{ portId: 'u', portName: 'COM7', vendorId: '1027', deviceInstanceId: 'USB\\VID_0403&PID_6001\\EN654321' }], 'EN654321').port!.portId, 'u', 'a driver that lists the USB device itself');
+  assert.match(usb.choosePort(list, 'EN12345').why, /no serial port named/, 'a part of the number is not the number');
+});
+
 /** A port that keeps what it is given; `gate` holds each write until it is let through. */
 function fakePort({ gated = false } = {}) {
   const log: (string | Uint8Array)[] = [];

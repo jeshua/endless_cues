@@ -4,8 +4,9 @@ What to do when the owner says **"run the hardware tests"**: the audio interface
 this computer by Claude, through the engine's own measuring and through the app's window. The owner does one thing
 by hand: pulls a cable and plugs it back when asked. Everything else is yours.
 
-Done on a Mac on 2026-12-09 (its results: [native-qa.md](native-qa.md), "On a real interface"; spec 14 section 9b,
-run 1; spec 19, "Its latency"). Next: the same on the Windows 10 PC with the same MOTU M6 and Enttec DMX USB Pro.
+Done on a Mac and on the Windows 10 PC on 2026-12-09, with the same MOTU M6 and Enttec DMX USB Pro (results:
+[native-qa.md](native-qa.md), "On a real interface" and "On Windows"; spec 14 section 9b, runs 1 and 2; spec 19, "Its
+latency"). Next: Linux.
 
 ## Before
 
@@ -16,7 +17,8 @@ run 1; spec 19, "Its latency"). Next: the same on the Windows 10 PC with the sam
    is refused with "there is no input named …". On Windows MOTU's driver splits the M6 into stereo devices ("Out
    1-2", "Out 3-4") and has a digital **Loopback** input (what goes to outputs 1–2, heard digitally). On Windows
    the Enttec is a COM port (FTDI's Virtual COM Port driver; Device Manager ▸ Ports, or
-   `Get-CimInstance Win32_SerialPort`).
+   `Get-CimInstance Win32_SerialPort`). Windows 10 did not install FTDI's driver by itself (the Pro was "DMX USB PRO"
+   with error 28): Windows Update has it, as an optional driver update.
 4. Ask the owner how the M6 is cabled. A cable from an output to an input needs the M6's main volume all the way up (at
    half, no click is found: a click is found above a fifth of its own level). Its digital Loopback input needs no
    cable and no knob.
@@ -32,7 +34,7 @@ the input the cable is in, `--channel` its number on that device).
 |---|---|---|
 | The input quiet first (no feedback) | `ec-audio listen --input <in> --record quiet.wav` (stops when its stdin closes) | its channels near the noise floor |
 | GO to output and the round trip, native | `ec-audio measure --device <out> --loopback <in> --clicks 100 --buffer N`, N = 256, 128, 64 | `loopback_found` 100, `xruns` 0; `loopback_minus_estimate_ms` small and steady (Mac: −0.27) |
-| The same, Web Audio | `npx electron test/native-qa/webaudio.js latency --device <out> --clicks 100 --db -40 --loopback` (the `--device` is matched against Chromium's label: check it opened the M6) | nearly every click found |
+| The same, Web Audio | `npx electron test/native-qa/webaudio.js latency --device <out> --clicks 100 --db -40 --loopback` (the `--device` is matched against Chromium's label: check it opened the M6; on Windows add `--input <in>` and `--wait 200`, the round trip being about 110 ms) | nearly every click found |
 | The mic rig's latency, native | `ec-audio measure --device <out> --mic-loopback <in> --channel K --clicks 100 --buffer N` | `mic_found` 100 (Mac: 28 / 16.5 / 12 ms at 256 / 128 / 64) |
 | What leaves the engine, to the sample (digital loopback only) | `cargo run --release --manifest-path native/Cargo.toml --example qa -- truth --device <out> --input <in> --loop-s 30 --stream-s 60` | the recording equal to the capture |
 | How many inputs Chromium gives | a scratch Electron script: `getUserMedia` on the M6 with `channelCount: { ideal: 6 }`, then the track's `getSettings().channelCount` and each channel's peak | Mac gave 2 of 6 |
@@ -54,9 +56,11 @@ Then [spec 14 section 9b](../specs/14-lighting.md), step by step, by `click`, `c
 (Settings ▸ Integrations ▸ Light ▸ Add a universe ▸ USB; an instrument; Send DMX on; Lights is Shift+Ctrl+D on
 Windows). Without a fixture, what reached the interface is read from outside the app: on the Mac the operating
 system's count of bytes written to the port (`lsof -o`: a Pro message for a universe of one instrument is 518 bytes,
-one per level change, none at rest). Windows has no `lsof`: find another way (the app's log, a serial monitor that
-can share the port) or say the count was not seen. With the app closed, the Pro answering its "get widget
-parameters" request (label 3: `7E 03 02 00 00 00 E7`; the answer starts `7E 03 05 00`) shows it was left well.
+one per level change, none at rest). Windows has no `lsof`, and no other program may open the port while the app
+holds it: start the app as `ec-user … start --hardware` does but with `--remote-debugging-port`, and wrap
+`WritableStreamDefaultWriter.prototype.write` in the audio window to count what is written (again after each restart).
+Do not `look` during a fade you are timing: each `look` holds the main process about half a second. With the app closed, the Pro answering its "get widget
+parameters" request (on Windows, PowerShell's `System.IO.Ports.SerialPort`) (label 3: `7E 03 02 00 00 00 E7`; the answer starts `7E 03 05 00`) shows it was left well.
 
 For step 7, tell the owner exactly when to pull the cable and when to plug it back, and watch the row meanwhile (a
 loop of `look` every second, written to a file).

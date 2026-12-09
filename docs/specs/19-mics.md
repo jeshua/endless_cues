@@ -225,7 +225,10 @@ command:
   to its line input 5, 100 clicks each, every one found, no buffer missed): **28.1 ms at 256 frames, 16.5 ms at 128,
   12.2 ms at 64**, the same on every click. That is about four buffers and 5 ms: the output's buffer and the
   device's output latency, the input's buffer and its latency, and the ring's floor of a buffer and 64 frames. For
-  live voices, 64 or 128 frames. On Web Audio it is not measured: Chromium's input and output path plus the
+  live voices, 64 or 128 frames. **On Windows the same M6 and cable gave 111.7 ms** (2026-12-09, at 256 and at 64
+  frames, every click, the same each time): MOTU's driver gives WASAPI 512-frame buffers whatever is asked, in and
+  out, and shared mode adds its own. That is an echo, not reinforcement: on Windows the rig is for a voice that is
+  meant to sound processed, until the engine has an exclusive-mode or ASIO path. On Web Audio it is not measured: Chromium's input and output path plus the
   device's buffers. On the native engine it is measured by `ec-audio measure --mic-loopback <input> [--channel N] [--buffer FRAMES]` opens
   that input as the rig does (no strip: nothing goes back out) and times each click from the mixer frame it was played
   at to the mixer frame the rig read it back, which is a voice's delay from the mic to the speakers through the rig

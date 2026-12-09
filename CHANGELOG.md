@@ -21,7 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
-- **USB DMX met a real interface.** An Enttec DMX USB Pro on a Mac is found with no port named, sent one message per level change, found again by itself when its cable is pulled and plugged back, and let go by Send DMX off. Changing a universe's interface kind no longer fails once with "The port is already open". No light has been driven by it yet.
+- **USB DMX met a real interface.** An Enttec DMX USB Pro, on a Mac and on Windows, is found with no port named, sent one message per level change, found again by itself when its cable is pulled and plugged back, and let go by Send DMX off. Changing a universe's interface kind no longer fails once with "The port is already open". No light has been driven by it yet.
+- **Windows: a USB DMX interface can be named by its serial number.** Windows gives the port no serial number, so the one typed into Port found nothing; it is now read from where Windows says the device is. On Windows the interface needs FTDI's driver (Windows Update has it).
 
 ## 0.3.0-alpha.17 · 2026-12-02
 - **The Rig page says first whether the show is ready.** At the top, in words: Ready for the show, Nearly ready or Not ready yet, with what makes it so and one **Check everything** button. Under it, **Needs you**: every problem and everything to look at, problems first, each with its fix and its buttons. Each device says what it is and where ("prop · 10.0.0.42:53100"), and props that answered *Look for props* (and anything heard sending to this computer) are under **Found on the network**, apart from the show's own devices.

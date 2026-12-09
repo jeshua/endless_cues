@@ -3,10 +3,10 @@
  * (docs/internal/native-qa/; the native side is native/audio/qa/). Not a test of `npm test`: run by hand, with
  * Electron, on a computer with BlackHole (a virtual device whose output comes back on its input).
  *
- *   npx electron test/native-qa/webaudio.js latency --device "BlackHole 2ch" [--clicks 200] [--db -20] [--loopback]
+ *   npx electron test/native-qa/webaudio.js latency --device "BlackHole 2ch" [--clicks 200] [--db -20] [--loopback [--input NAME] [--wait 40]]
  *       GO-to-output as `ec-audio measure` measures it: from just before the window's `play` to the moment the
  *       click's first sample is output, by the context's own clock (`getOutputTimestamp`, which includes its
- *       `outputLatency`). With --loopback, also as found in BlackHole's input by `ec-audio listen`.
+ *       `outputLatency`). With --loopback, also as found in BlackHole's input by `ec-audio listen` (--input: another input than the device, as on Windows, where an interface's inputs and outputs are separate devices).
  *   npx electron test/native-qa/webaudio.js scene --device "BlackHole 2ch" --scene DIR/scene.json
  *       The scene `qa parity` wrote, played through the window while `ec-audio listen` records BlackHole's input to
  *       DIR/web.wav (`qa parity` then plays it through the native engine and compares the two).
@@ -117,7 +117,7 @@ async function latency() {
   const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'ec-webaudio-'));
   await open(label);
   const url = await decode(clickFile(dir, db));
-  const ear = loop ? listen(label, db) : null;
+  const ear = loop ? listen(arg('--input', label), db) : null;
   if (ear) await ear.listening;
   const th = 10 ** (db / 20) * 0.2;
   // a tap after the limiter, where the window's output is: the frame of the first sample over the threshold
@@ -147,7 +147,7 @@ async function latency() {
     go.push(r.out - r.t0);
     dev.push((r.outputLatency + r.baseLatency) * 1000);
     if (ear) {
-      await sleep(40);
+      await sleep(Number(arg('--wait', '40')));   // (a round trip longer than that, as on Windows: --wait 200)
       const c = ear.clicks.find((x) => x > r.wall0);
       if (c != null) { round.push(c - r.wall0); ear.clicks.splice(0, ear.clicks.indexOf(c) + 1); }
     }
@@ -165,7 +165,7 @@ async function scene() {
   await open(label);
   const urls: Record<string, string> = {};
   for (const f of sc.files) urls[f] = await decode(f);
-  const ear = listen(label, -20, path.join(path.dirname(file), 'web.wav'));
+  const ear = listen(arg('--input', label), -20, path.join(path.dirname(file), 'web.wav'));
   await ear.listening;
   await sleep(500);
   const t0 = Date.now();

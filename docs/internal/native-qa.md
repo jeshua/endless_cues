@@ -214,6 +214,41 @@ way up it comes back about 3 dB down.
 - Not run on it: `qa truth` (it holds a recording to the capture bit for bit, which a digital loopback can do and an
   analogue cable cannot), `qa devices` and a cable pulled (both were run on this M6 on 2026-11-30; see CLAUDE.md).
 
+## On Windows: the same M6 and cable, 2026-12-09
+
+Windows 10, MOTU's M Series driver 4.6, WASAPI (shared), the same cable from output 1 to input 5. MOTU's driver splits
+the M6 into stereo devices: output 1 is on "Out 1-2 (MOTU M Series)", input 5 is channel 1 of "In 5-6 (MOTU M Series)",
+and its digital "Loopback" input hears outputs 1–2. Input 5, quiet first: −114 dBFS RMS.
+
+`ec-audio measure --device "Out 1-2 (MOTU M Series)" --loopback "In 5-6 (MOTU M Series)" --clicks 100 --buffer N`:
+
+| Asked for | Device's buffer | GO to output mean / p95 / max | Device's own part | Round trip mean / min / max | Found | Round trip less the estimate, mean (p50) |
+|---|---|---|---|---|---|---|
+| 256 | 512 | 43.23 / 48.20 / 48.67 | 37.08 | 91.81 / 81.45 / 104.46 | 100 of 100 | +48.6 ms (44.3) |
+| 128 | 512 | 42.76 / 47.79 / 48.18 | 37.08 | 93.13 / 81.23 / 104.06 | 100 of 100 | +50.4 ms (55.5) |
+| 64 | 512 | 42.84 / 48.19 / 48.80 | 37.08 | 92.07 / 81.34 / 104.05 | 100 of 100 | +49.2 ms (44.3) |
+
+- No buffer missed (`xruns` 0). The size asked for changes nothing: the driver gives WASAPI 512 frames (11.6 ms) whatever is asked.
+- **The click comes back about 48 ms later than the engine's estimate** (on the Mac, 0.27 ms sooner), in two steps one
+  buffer apart (about 44 and 55.5 ms). The digital Loopback input, with no converters and no cable, gives the same: a
+  round trip of 89.9 ms, 47.4 ms past the estimate. Web Audio over the same cable (below) is 50 ms past its own,
+  independent estimate. What the two have in common is the input's stamp (`ec-audio listen`, cpal's on WASAPI, with no
+  input latency added as `mac.rs` adds it on a Mac), so the missing time is most likely the input's and GO to output
+  as reported is right. Not proven: nothing here times the output alone.
+- Web Audio (`npx electron test/native-qa/webaudio.js latency --device "Out 1-2 (MOTU M Series)" --input "In 5-6 (MOTU
+  M Series)" --clicks 100 --db -40 --loopback --wait 200`; `--input` and `--wait` added for this, as the round trip is
+  longer than the 40 ms the harness waited): GO to output 60.86 mean, 65.58 p95, 65.82 max; output plus base latency
+  60.61; round trip 110.82 mean (99.64 to 122.35); 100 of 100 found. The native engine is 18 ms sooner on GO and on the
+  round trip.
+- **The mic rig's input through the same cable: 111.72 ms** at 256 and at 64 frames, 100 of 100, the same on every
+  click (`--mic-loopback "In 5-6 (MOTU M Series)" --channel 1`). On the Mac 12 to 28 ms. A voice that late is an echo
+  in the room: on Windows with this interface the mic rig is for effects, not for reinforcing a voice
+  ([19](../specs/19-mics.md)). It is WASAPI's shared mode and the driver's 512-frame buffers, in and out; only exclusive
+  mode or ASIO would be shorter, and the engine has neither.
+- Chromium's inputs: on Windows each stereo pair is its own device, so Web Audio's two channels a device are not the
+  limit they are on a Mac (a mic on input 5 is input 1 of "In 5-6"); not tried through the app.
+- `qa truth` on the digital Loopback was run on 2026-11-30 (equal within one 24-bit step) and not again.
+
 ## Not tested here (needs hardware)
 
 - An audio interface (since: the M6 above, its latency and an analogue round trip): more than two outputs, sample rates other than

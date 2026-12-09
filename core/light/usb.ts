@@ -82,7 +82,7 @@ function openDmxFrame(levels?: ArrayLike<number> | null): Uint8Array {
 // ── which port ──────────────────────────────────────────────────────────
 
 /** A serial port as the system lists it (Electron's `select-serial-port`). */
-export interface SerialPortInfo { portId: string; portName?: string; displayName?: string; vendorId?: string; productId?: string; serialNumber?: string }
+export interface SerialPortInfo { portId: string; portName?: string; displayName?: string; vendorId?: string; productId?: string; serialNumber?: string; deviceInstanceId?: string }
 
 const FTDI = 0x0403;
 /** A USB vendor number as Electron gives it (a decimal string) or as people write it (0403). */
@@ -90,6 +90,21 @@ const isFtdi = (vendorId: unknown) => { const s = String(vendorId ?? '').trim().
 /** A port whose name is the one an FTDI cable gets on a Mac (cu.usbserial-…) or on Linux (ttyUSB0). */
 const namedUsb = (p: SerialPortInfo) => /usbserial|ttyUSB/i.test(String(p.portName || ''));
 const base = (s: unknown) => String(s ?? '').trim().replace(/^.*[\\/]/, '').toLowerCase();
+/**
+ * The serial numbers a port answers to. A Mac and Linux give the interface's own (`serialNumber`, "EN123456").
+ * Windows gives none, only where the device sits: `FTDIBUS\VID_0403+PID_6001+EN123456A\0000` (FTDI's driver adds the
+ * chip's channel, A, to the number), or `USB\VID_…&PID_…\EN123456`. The number is taken from there, with and without
+ * the A, so the number on the interface, or one a show brought from a Mac, finds it.
+ */
+function serialsOf(p: SerialPortInfo): string[] {
+  const out = [base(p.serialNumber)];
+  const id = String(p.deviceInstanceId || '');
+  const ftdi = /^FTDIBUS\\[^\\]*\+([^+\\]+)\\/i.exec(id);
+  if (ftdi) { const s = ftdi[1].toLowerCase(); out.push(s); if (/[a-d]$/.test(s)) out.push(s.slice(0, -1)); }
+  const usb = /^USB\\VID_[^\\]*\\([^\\&]+)$/i.exec(id);
+  if (usb) out.push(usb[1].toLowerCase());
+  return out.filter(Boolean);
+}
 /** What a port is called in the window: its own name where it has one. */
 const portLabel = (p: SerialPortInfo) => String(p.portName || p.displayName || p.portId);
 
@@ -107,7 +122,7 @@ function choosePort(list: readonly SerialPortInfo[] | null | undefined, want = '
   const all = (list || []).filter((p) => p && p.portId);
   const w = base(want);
   if (w) {
-    const p = all.find((x) => base(x.portName) === w || base(x.displayName) === w || base(x.serialNumber) === w);
+    const p = all.find((x) => base(x.portName) === w || base(x.displayName) === w || serialsOf(x).includes(w));
     if (!p) { const seen = candidates(all).map(portLabel); return { port: null, why: `no serial port named ${String(want).trim()}${seen.length ? ` (found: ${seen.join(', ')})` : ''}` }; }
     return taken.has(p.portId) ? { port: null, why: `${portLabel(p)} is another universe’s` } : { port: p, why: '' };
   }
