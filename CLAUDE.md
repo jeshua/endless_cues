@@ -44,6 +44,10 @@ When the owner says **"run the virtual users"** (or "run the usability test"), d
 
 What the system is: five invented people, each with a show of their own, each an agent that uses the app only through its window (`bin/ec-user.ts`, `app/main/drive.ts`) and writes a report ([`test/users/README.md`](test/users/README.md)). Run it after a change to how the app is used, not on every commit.
 
+## "Run the hardware tests"
+
+When the owner says **"run the hardware tests"** (the audio interface and the USB DMX interface on this computer), follow [`docs/internal/hardware-run.md`](docs/internal/hardware-run.md): you drive everything yourself, through `ec-audio measure` and through the window with `ec-user … start --hardware`; the owner only pulls and plugs back a cable when you say. Done on the Mac on 2026-12-09; next, Windows.
+
 The smoke run is safe while the show app is open: its own temp settings folder, no audio device opened at all (`audio.html?silent`), no module started, activation policy `accessory`. Still: never run `npm start` or a packaged build on the show computer during a performance, and remove `dist.noindex/` after a packaging test (a second "Endless Cues.app" on the disk confuses Spotlight).
 
 ## Not verified yet
