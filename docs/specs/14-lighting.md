@@ -96,7 +96,7 @@ Not built: parking, subcontrollers, an audition (blind) tab, undo of dashboard c
 
 ## 8. USB DMX
 
-A universe can go out of a USB DMX interface instead of the network: for a rig with a few lights and no node. Settings ▸ Integrations ▸ Light ▸ a universe ▸ **USB**, then which kind of interface it is. **No interface has ever been plugged in: all of this is written from the published specifications and tested against a pretended port.** Section 9b is the script for the first time.
+A universe can go out of a USB DMX interface instead of the network: for a rig with a few lights and no node. Settings ▸ Integrations ▸ Light ▸ a universe ▸ **USB**, then which kind of interface it is. **One interface has been plugged in, an Enttec DMX USB Pro, on a Mac, with no fixture on it** (2026-12-09; section 9b's results). It was found, opened, written to and let go as written here; whether a light follows it has not been seen. The Open DMX cable's frames have met no cable.
 
 - **The port is Chromium's.** A USB interface is a serial port (an FTDI chip), and Node has none of its own; the native `serialport` module would be a dependency built per platform and signed with the app. Chromium has Web Serial, so the port is opened in the hidden audio window, where Web MIDI already is, and the levels go to it as MIDI does (`dmx`, `dmx-close`; the events `dmx-usb`). Nothing new is installed or packaged.
 - **Two kinds, and a person says which** (`device`), because both are the same FTDI chip with the same USB numbers and cannot be told apart from outside:
@@ -108,10 +108,6 @@ A universe can go out of a USB DMX interface instead of the network: for a rig w
 - **Off, held, a test run.** With Send DMX off no port is open. Held back for a rehearsal (the DMX override, or a show from another computer not yet turned on) the port stays open and no levels are handed to it, so the lights stay where they were. A test run opens no port, ever (`dryRun`; and the audio window, `?silent`, refuses).
 - **What is not there**: DMX in, RDM, more than one universe from an interface that has two (the Pro Mk2's second output), the uDMX and other interfaces that are not a serial port, and choosing the kind by asking the interface.
 - **On Linux** the user must be allowed to open serial ports (the `dialout` group on Debian and Ubuntu, `uucp` on Arch); **on Windows** the FTDI driver must give the interface a COM port (the Virtual COM Port driver, not D2XX alone).
-
-## 8. USB DMX: what it would take
-
-Not supported. A USB interface is a serial port, and Node has none of its own: it needs the native `serialport` module, built per platform and architecture, unpacked from the asar and signed with the app. That is the first native dependency in an app that has none, so it waits for a decision rather than being slipped in. What is ready: `core/light/usb.ts` builds the Enttec DMX USB Pro "send DMX" message (label 6; also spoken by the Pro Mk2 and DMXking's ultraDMX family), tested to the byte. What remains: the dependency and its packaging; listing ports and choosing one (this computer's setting, not the show's); a third `protocol` for a universe (`usb`); writing a frame only when it changes (the widget repeats the last one itself) and reopening the port when the cable comes back. The cheap "Open DMX" cables have no processor and need break timing JavaScript cannot give: they are out of scope.
 
 ## 9. Test script: the first real fixtures
 
@@ -149,6 +145,16 @@ Needs: a USB DMX interface (say which: a Pro kind or an Open DMX cable), one dim
 9. Quit the app with the light on. Note what the light does. Start the app again and open the show: expect the light back at its level once Send DMX is on.
 10. With a second interface, if there is one: add a second USB universe. Expect each row to name a different port.
 11. Wrong kind on purpose: set a Pro to "Open DMX cable", and a cable to "Pro". Note what happens (expected: nothing lights, nothing crashes).
+
+**Run 1: an Enttec DMX USB Pro (firmware 1.44) on a Mac, no fixture, 2026-12-09.** Driven through the window by `bin/ec-user.ts` with `--hardware`; what reached the port read from the operating system's count of bytes written to it (`lsof -o`).
+
+- Step 3: with Port empty the row named `cu.usbserial-…` within 3 s. While the app held it no other program could open the port.
+- Steps 4 and 5: a 5-second fade from 0 to 50 wrote 128 messages of 518 bytes (label 6, 513 slots), one for each DMX step it passed; nothing was written while the level was still. With no fixture, nothing was seen.
+- Step 6 not run (it needs a light to watch).
+- Step 7: pulled, the row said "the USB DMX interface was unplugged" in the same second, then "no USB DMX interface found: is it plugged in?"; plugged back, the port was named again by itself (the retry every 2 s), and one message (the level, 50) was written to it.
+- Step 8: Send DMX off let the port go (another program could open it, and the Pro answered its parameters).
+- Step 9: after quitting with the level at 50 the Pro still answered. Opened again, the show found the port by itself and wrote one message: **the level at 0, not 50**. A Dashboard level is not a cue's and is not kept in the show; a Pro left repeating 50 after a quit is taken to 0 when the show opens again. Step 9's expectation was wrong for a level set by hand; with a cue it is not yet run.
+- Step 11: Pro as "Open DMX cable": frames went out (about 37 a second, 513 bytes each, the break unseen), nothing crashed; back to Pro, it reopened. **Found and fixed**: each change of kind failed once with "The port is already open" and opened on the 2 s retry, because the port was handed back while the old one was still closing; an open now waits for every port still closing (`app/audio/audio.ts`). Four changes in a row afterwards each opened at once.
 
 ## 10. The Lighting desk module: review, and a test script at a desk
 

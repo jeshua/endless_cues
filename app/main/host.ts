@@ -372,6 +372,8 @@ export interface HostOptions {
   log: (line: string) => void;
   smoke?: boolean;
   net?: boolean;
+  /** a test run on this computer's own sound, MIDI and serial ports (a driven session started with --hardware) */
+  devices?: boolean;
   assistant?: Assistant | null;
   trash?: ((file: string) => Promise<void>) | null;
   screen?: Screen | null;
@@ -382,7 +384,7 @@ export interface HostOptions {
   spawnNative?: Spawn;
 }
 
-function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke = false, net = false, assistant = null, trash = null, screen = null, userDir = null, nativeBinary = null, spawnNative = spawnChild }: HostOptions) {
+function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke = false, net = false, devices = false, assistant = null, trash = null, screen = null, userDir = null, nativeBinary = null, spawnNative = spawnChild }: HostOptions) {
   // A show with no folder yet is journalled whole in this computer's settings folder (core/show/document.ts), and
   // offered back the next time the app starts if it never reached a folder: a crash, or a power cut, in the first
   // hour of work on a new or an imported show loses nothing. (The show the app starts on is one such.)
@@ -646,7 +648,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   const state: HostRun = {
     audioReady: false, devices: [], device: 'default', deviceOk: true, deviceDetail: '',
     level: null, busPeaks: {}, limiting: false,
-    mode: 'edit', notice: null, muted: !!smoke,
+    mode: 'edit', notice: null, muted: !!smoke && !devices,
     outputs: 2,                      // how many outputs the device has (a bus can be sent to a pair of them)
     midi: { inputs: [], outputs: [], error: '' },
   };
@@ -750,7 +752,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   // Either way the window stays: MIDI, a waveform's peaks and a sound's samples are its alone.
   const router = createAudioRouter({
     toWindow: (cmd) => { if (audioWin && !audioWin.isDestroyed()) audioWin.webContents.send('audio-cmd', cmd); },
-    makeNative: (handlers) => createNativeAudio({ binary: nativeBinary, spawn: spawnNative, silent: smoke, outs: smoke ? 8 : 0, exists: (f) => fs.existsSync(f), log, ...handlers }),
+    makeNative: (handlers) => createNativeAudio({ binary: nativeBinary, spawn: spawnNative, silent: smoke && !devices, outs: smoke && !devices ? 8 : 0, exists: (f) => fs.existsSync(f), log, ...handlers }),
     resolve: (file) => playPath(file) || null,
     onEvent: (ev) => { try { onAudioEvent(ev); } catch (err) { log(`[audio] event ${ev && ev.type}: ${(err as Error).stack || err}`); } },
     // (as when the audio window dies: what it was playing is gone, and the next GO works once the new one is ready)
@@ -772,7 +774,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   });
   /** The engine this computer has chosen (a test run plays on Web Audio until it asks for the other). */
   // (EC_SMOKE_NATIVE=1: the whole test run on the native engine, `--silent`, to see which of its checks hold there)
-  const engineChosen = (): AudioEngine => (smoke ? (process.env.EC_SMOKE_NATIVE === '1' ? 'native' : 'webaudio') : engineOf(getConfig()));
+  const engineChosen = (): AudioEngine => (smoke && !devices ? (process.env.EC_SMOKE_NATIVE === '1' ? 'native' : 'webaudio') : engineOf(getConfig()));
   /** The output chosen for the engine making the sound (each engine names devices its own way, so each has its own). */
   function chosenOutput() {
     const c = getConfig() || {};
@@ -936,7 +938,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         if (!events.length) return;
       }
       played.push(...events); if (played.length > 4000) played.splice(0, played.length - 4000);
-      if (!smoke) audioCmd({ op: 'midi', port: String((document.doc.settings.midi || {}).output || ''), events: events.map((e) => ({ bytes: e.bytes, at: epochOf(e.at) })) });
+      if (!smoke || devices) audioCmd({ op: 'midi', port: String((document.doc.settings.midi || {}).output || ''), events: events.map((e) => ({ bytes: e.bytes, at: epochOf(e.at) })) });
     },
     // (LTC: what is running is remembered, so that holding timecode back stops it and letting it go starts it where it would be)
     audio: (c) => {
@@ -951,7 +953,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     read: (file) => { const abs = document.resolveFile(file); if (!abs) throw new Error('its file is missing'); return fs.readFileSync(abs); },
     midiWhyNot: () => {
       const port = String((document.doc.settings.midi || {}).output || '');
-      if (smoke) return '';          // a test run records it and touches no port
+      if (smoke && !devices) return '';          // a test run records it and touches no port
       if (!state.midi.outputs.length) return state.midi.error || 'no MIDI output on this computer';
       return port && !state.midi.outputs.includes(port) ? `the MIDI output “${port}” is not connected` : '';
     },
@@ -1009,7 +1011,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const bytes = midi.encode(msg);
       entry.text = `${midi.toText(msg)}   [${midi.hex(bytes)}]`;
       if (overrides.midi) { entry.ok = false; entry.held = true; entry.why = HELD('MIDI out'); hub.record(entry); return entry; }
-      if (!smoke) {                 // a test run records it and touches no port
+      if (!smoke || devices) {                 // a test run records it and touches no port
         if (!state.midi.outputs.length) throw new Error(state.midi.error || 'no MIDI output on this computer');
         if (port && !state.midi.outputs.includes(port)) throw new Error(`the MIDI output “${port}” is not connected`);
         audioCmd({ op: 'midi', bytes, port });
@@ -1256,7 +1258,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // (--expose-gc: the audio window asks for its memory back when it lets go of decoded sound; see `tidy` in audio.html)
       webPreferences: { preload: path.join(__dirname, '../audio/preload.js'), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required', additionalArguments: ['--js-flags=--expose-gc'] },
     });
-    audioWin.loadFile(path.join(__dirname, '../audio/audio.html'), smoke ? { query: { silent: '1', outs: '8' } } : {});      // (a test run plays to no device, one that it pretends has eight outputs)
+    audioWin.loadFile(path.join(__dirname, '../audio/audio.html'), smoke && !devices ? { query: { silent: '1', outs: '8' } } : {});      // (a test run plays to no device, one that it pretends has eight outputs)
     audioWin.webContents.on('render-process-gone', (_e, d) => {
       log(`[audio] the audio window died (${d.reason}); making a new one`);
       router.windowGone();          // (what it was playing is gone with it, if it was the one playing)
@@ -1281,9 +1283,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         // (the engine that makes the sound is ready: the audio window, or the native engine; either starts knowing nothing)
         state.audioReady = true;
         const want = chosenOutput();
-        if (!smoke) outWatch = deviceWatch.step(null, { type: 'chosen', id: want.id || 'default', label: want.label }).state;
+        if (!smoke || devices) outWatch = deviceWatch.step(null, { type: 'chosen', id: want.id || 'default', label: want.label }).state;
         if (router.status().using === 'native' || relist) { relist = false; audioCmd({ op: 'devices' }); }      // (the window lists its own as it opens)
-        if (want.id && want.id !== 'default' && !smoke) audioCmd({ op: 'sink', id: want.id });
+        if (want.id && want.id !== 'default' && (!smoke || devices)) audioCmd({ op: 'sink', id: want.id });
         irSent.clear(); decodeSent.clear();          // (a new engine has no impulse responses and nothing decoded)
         micsSent = ''; sendMixer(); probe(); decodedKey = ''; decodeAhead(); ltcInKey = ''; listenForLtc();
         schedulePush();
@@ -1297,7 +1299,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'where': stage.soundAt(ev); break;
       // (the audio window has dropped it; told again so the two can never disagree about what is sounding)
       case 'error': playlog.ended(ev.key); showLog.add('error', `${nameOf(ev.key)} cannot be played: ${ev.detail || 'its file cannot be read'}`); log(`[audio] ${ev.key}: ${ev.detail || 'cannot play'} (${ev.url})`); audioCmd({ op: 'stop', key: ev.key }); engine.audioEnded(ev.key); break;
-      case 'devices': state.devices = ev.list; state.inputs = ev.inputs || []; if (!smoke) state.device = typeof ev.current === 'string' && ev.current ? ev.current : 'default'; watchOutput({ type: 'devices', list: ev.list || [] }); schedulePush(); break;
+      case 'devices': state.devices = ev.list; state.inputs = ev.inputs || []; if (!smoke || devices) state.device = typeof ev.current === 'string' && ev.current ? ev.current : 'default'; watchOutput({ type: 'devices', list: ev.list || [] }); schedulePush(); break;
       case 'sink':
         // (a move made by the watcher, to the default and back, is not the operator's choice: it is not kept as one)
         if (ev.fallback) { if (ev.ok) { state.device = ev.id; state.deviceOk = true; state.deviceDetail = ''; } else log(`[audio] the output could not be moved to ${ev.id}: ${ev.detail || ''}`); schedulePush(); break; }
@@ -1373,8 +1375,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         if (!ev.error && !ev.late && (ev.state === 'suspended' || ev.state === 'interrupted') && Date.now() - sinkAskedAt < 2000) break;
         if (ev.error || ev.state === 'suspended' || ev.state === 'interrupted') {
           // the chosen device gone: the show moves to the system default (and back when it returns); already on the default: it is opened again
-          const moved = !smoke && watchOutput({ type: 'failed' });
-          if (!smoke && !moved && state.deviceOk !== false) notice('The sound output stopped. Choose one in Settings ▸ Audio, then restart what was playing.', 15000);
+          const moved = (!smoke || devices) && watchOutput({ type: 'failed' });
+          if ((!smoke || devices) && !moved && state.deviceOk !== false) notice('The sound output stopped. Choose one in Settings ▸ Audio, then restart what was playing.', 15000);
           if (ev.error && !moved) { state.deviceOk = false; state.deviceDetail = 'the output failed'; }
           schedulePush();
         }
@@ -1404,7 +1406,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   let outWatch: WatchState = { wanted: null, fallback: null };
   let revivedAt = 0;                   // when an output that had stopped was last opened again (tried again every ten seconds, not at every message that it is still stopped)
   let sinkAskedAt = 0;                 // when the output was last asked to change (by the watcher or the operator)
-  const sinkTo = (id: string) => { sinkAskedAt = Date.now(); if (smoke) onAudioEvent({ type: 'sink', id, ok: true, fallback: true }); else audioCmd({ op: 'sink', id, fallback: true }); };      // (a test run opens no device, ever)
+  const sinkTo = (id: string) => { sinkAskedAt = Date.now(); if (smoke && !devices) onAudioEvent({ type: 'sink', id, ok: true, fallback: true }); else audioCmd({ op: 'sink', id, fallback: true }); };      // (a test run opens no device, ever)
   const FLAKY_MS = 60000;
   let returnedAt = 0;                  // when the show last went back to a chosen output that had returned
   let backTo: { id: string; label: string } | null = null;      // the chosen output, back while sound was playing: gone back to when nothing is
@@ -1445,7 +1447,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         sinkTo(a.id!);
         notice(`${name} is back: playing on it again.`, 8000);
       }
-    } else if (a.do === 'revive') { if (Date.now() - revivedAt < 10000) return false; revivedAt = sinkAskedAt = Date.now(); if (!smoke) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
+    } else if (a.do === 'revive') { if (Date.now() - revivedAt < 10000) return false; revivedAt = sinkAskedAt = Date.now(); if (!smoke || devices) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
     schedulePush();
     return true;
   }
@@ -1620,7 +1622,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       point: state.point || null,
       rig: rig.snapshot(),
       network: { ...hub.status(), triggers: triggers.length, inputPort: document.doc.settings.network.inputPort },
-      midi: { ...state.midi, triggers: midiTriggers.length, learning: !!midiLearner, test: !!smoke },
+      midi: { ...state.midi, triggers: midiTriggers.length, learning: !!midiLearner, test: !!smoke && !devices },
       stage: stage.status(),
       timecode: { ...transport.status(), ltcInError: state.ltcIn || '' },
       // outputs held back for a rehearsal: [{ id, label, on }]
@@ -1901,7 +1903,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // this computer's audio engine (Settings ▸ Audio): at once with nothing playing, else when everything has stopped
       case 'audio-engine': {
         const want: AudioEngine = c.engine === 'native' ? 'native' : 'webaudio';
-        if (!smoke) saveConfig({ audio: { ...(getConfig().audio || {}), engine: want } });
+        if (!smoke || devices) saveConfig({ audio: { ...(getConfig().audio || {}), engine: want } });
         const when = router.choose(want, { playing: engine.running.size > 0 });
         if (when === 'later') notice(`The ${want === 'native' ? 'native engine' : 'Web Audio engine'} takes over when nothing is playing.`, 6000);
         else if (when === 'failed') notice(`The native audio engine failed earlier (${router.status().failed}). Web Audio plays until the app is opened again.`, 9000);
@@ -1911,7 +1913,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'device': {
         backTo = null;                 // (the operator has chosen: nothing is waiting to be gone back to)
         outWatch = deviceWatch.step(outWatch, { type: 'chosen', id: c.id, label: (state.devices.find((d) => d.id === c.id) || {}).label || c.label || '' }).state;
-        if (smoke) { state.device = c.id || 'default'; break; }      // (a test run opens no device: the choice is only noted)
+        if (smoke && !devices) { state.device = c.id || 'default'; break; }      // (a test run opens no device: the choice is only noted)
         sinkAskedAt = Date.now();
         audioCmd({ op: 'sink', id: c.id });
         break;

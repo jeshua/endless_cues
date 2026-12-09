@@ -184,9 +184,39 @@ the Video part threw and left a cue with a problem behind it). The 46, by why:
 | **A real gap: a Video cue's sound (WebM: VP8 and Opus)**. symphonia has no Opus decoder, so the native engine reports the file as missing and the cue as unplayable | 7 (measured like a sound, none a problem, first frames, its sound plays, on its bus, Active Cues, in step) and the throw |
 | A cascade of that: the problem it left | 2 (a MIDI File cue's length, the Triggers tab) |
 
+## On a real interface: a MOTU M6 with a cable, 2026-12-09
+
+The same Mac with a MOTU M6 (USB, 44.1 kHz) and an analogue cable from its line output 1 to its line input 5, both
+on the back. The M6's main volume must be all the way up: at half, a click came back about 31 dB below what was
+sent, past the click finder's margin (a click is found above a fifth of its own level), and none was found. All the
+way up it comes back about 3 dB down.
+
+`ec-audio measure --device M6 --loopback M6 --clicks 100 --buffer N` (the finder reads every channel of the input):
+
+| Buffer | GO to output mean / p95 / max | Device's own part | Round trip mean / max | Found | Round trip less the estimate |
+|---|---|---|---|---|---|
+| 256 | 9.37 / 12.19 / 12.20 | 6.38 | 9.09 / 11.93 | 100 of 100 | −0.27 ms (sd 0.004) |
+| 128 | 5.13 / 6.40 / 6.40 | 3.49 | 4.86 / 6.22 | 100 of 100 | −0.27 ms (sd 0.01) |
+| 64 | 2.91 / 3.50 / 3.55 | 2.04 | 2.66 / 3.30 | 100 of 100 | −0.25 ms (sd 0.004) |
+
+- No buffer missed at any size (`xruns` 0).
+- Through real converters and a cable, the click arrives **0.27 ms sooner** than the engine's estimate, on every
+  click, at every buffer size: the M6 reports about 12 frames more latency, output and input together, than its
+  converters take. The estimate is that close to right and errs late, the safe way.
+- Web Audio, the same cable (`npx electron test/native-qa/webaudio.js latency --device M6 --clicks 100 --db -40
+  --loopback`): GO to output 21.32 mean, 23.88 p95, 24.17 max; output plus base latency 17.81; round trip 21.60 mean,
+  0.28 ms later than its own estimate on average; 95 of 100 found (the harness waits 40 ms for each, and the missed
+  ones are taken to be that, not the engine).
+- The mic rig's input through the same cable (`ec-audio measure --device M6 --mic-loopback M6 --channel 5`): 28.12 ms
+  at 256 frames, 16.46 at 128, 12.15 at 64, 100 of 100 each time, the same on every click ([19](../specs/19-mics.md)).
+- Chromium, asked by `getUserMedia` for six channels of the M6, gave two (its inputs 1 and 2): on Web Audio a mic on
+  input 5 has no input. The native engine opened all six.
+- Not run on it: `qa truth` (it holds a recording to the capture bit for bit, which a digital loopback can do and an
+  analogue cable cannot), `qa devices` and a cable pulled (both were run on this M6 on 2026-11-30; see CLAUDE.md).
+
 ## Not tested here (needs hardware)
 
-- An audio interface: its real latency and an analogue round trip, more than two outputs, sample rates other than
+- An audio interface (since: the M6 above, its latency and an analogue round trip): more than two outputs, sample rates other than
   44.1 and 48 kHz on a device, ASIO-class buffer sizes on an interface.
 - A device unplugged under the sound (the error path, the fallback, the return), and the system default changing:
   the watcher is written and run only on a device list that did not change.
@@ -198,7 +228,8 @@ the Video part threw and left a cue with a problem behind it). The 46, by why:
 1. Decide the 0.171 dB: either the native limiter adds Chromium's make-up so shows sound as they were balanced, or Web
    Audio's is taken out (a gain of −0.171 dB after it) so both are true to the dB. Then hold the two to it in a test.
 2. Look at Web Audio's Pan line rides (finding 3 above) with this harness.
-3. Run `qa truth`, `qa latency` (with `--loopback` on a cable) and `qa devices` on an interface, and unplug it.
+3. Run `qa truth` on an interface's digital loopback (the M6's on Windows); the analogue round trip, a cable pulled and
+   `qa devices` have been run on the M6.
 4. Make 128 frames the native engine's default: no underrun here at 64, and 4.2 ms against 8.3.
 5. Open the AudioContext at the chosen device's rate (Web Audio): it removes a resampler and 3 ms.
 6. An Opus decoder for the native engine (a Video cue's sound is WebM with Opus), or Video cues' sound left to the

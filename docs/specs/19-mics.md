@@ -155,7 +155,9 @@ are in the drawer.
 The audio window (`app/audio/audio.ts`, "The mic rig") opens the device once, when the rig comes on or another input
 is named, with no echo cancelling, noise suppression or automatic gain (those are for calls), asking for as many
 channels as the strips need, and splits it to the channels it gives. How many it gives is read from its track:
-**Chromium may give only two whatever the interface has** (not yet seen on a real interface of more inputs). A strip
+**Chromium gives only two whatever the interface has**: a MOTU M6 (six inputs) on a Mac, asked for six, gave its
+inputs 1 and 2 (2026-12-09). On Web Audio a mic on an interface's input 3 or above has no input; the native engine
+opens every channel. A strip
 on a channel the device does not give has no input, and its card says so; nothing it asks for makes the device be
 opened again (which would drop every mic).
 
@@ -173,7 +175,8 @@ The rig plays on whichever engine makes the show's sound (Settings ▸ Audio ▸
 command:
 
 - **Web Audio** (the default): the audio window, as above. Its latency is Chromium's input path, its output path and
-  the device's buffers; unmeasured, and expected to be more than a live voice should have.
+  the device's buffers; unmeasured, and expected to be more than a live voice should have. It reaches only an
+  interface's first two inputs (above).
 - **The native engine** (`ec-audio`, [18](18-native-audio.md)): each strip runs in the device's own callback, as a
   dedicated vocal rack does. `native/audio/src/input.rs` opens the input with cpal: **every channel the device gives**
   (no limit of two), at the output's rate (a device that cannot run at it is refused, with the reason: the engine
@@ -218,18 +221,22 @@ command:
   voice changed by a Mics cue, left open by Panic, muted and back by Mute all, put back by Reset.
 - **Nobody has listened to it.** No real microphone has been through it; the built-in voices are level-matched by
   arithmetic, not by ear; the clean-up's defaults are a head mic's, not tuned in a room.
-- **Its latency is not measured.** On Web Audio it is Chromium's input and output path plus the device's buffers. On
-  the native engine it is measurable: `ec-audio measure --mic-loopback <input> [--channel N] [--buffer FRAMES]` opens
+- **Its latency on the native engine**, measured on a MOTU M6 on a Mac (2026-12-09; a cable from its line output 1
+  to its line input 5, 100 clicks each, every one found, no buffer missed): **28.1 ms at 256 frames, 16.5 ms at 128,
+  12.2 ms at 64**, the same on every click. That is about four buffers and 5 ms: the output's buffer and the
+  device's output latency, the input's buffer and its latency, and the ring's floor of a buffer and 64 frames. For
+  live voices, 64 or 128 frames. On Web Audio it is not measured: Chromium's input and output path plus the
+  device's buffers. On the native engine it is measured by `ec-audio measure --mic-loopback <input> [--channel N] [--buffer FRAMES]` opens
   that input as the rig does (no strip: nothing goes back out) and times each click from the mixer frame it was played
   at to the mixer frame the rig read it back, which is a voice's delay from the mic to the speakers through the rig
-  (it prints `mic_in_to_out_ms`). It has not been run on a device: this machine's test sessions may not open an input.
-  On the MOTU M6, with its digital Loopback input (outputs 1–2 heard on its own inputs; which input channels carry it
-  is the M6's own setting) or a cable from output 1 to input 1, from `native/`:
+  (it prints `mic_in_to_out_ms`). On the M6 with a cable from output 1 to an input (on Windows its digital Loopback
+  input instead; which input channels carry it is the M6's own setting), input 5 here, the M6's main volume all the way up (at half,
+  the clicks came back too quiet to be found), from `native/`:
 
   ```bash
   cargo build --release
-  target/release/ec-audio measure --device "M6" --mic-loopback "M6" --channel 1 --clicks 100 --buffer 128
-  target/release/ec-audio measure --device "M6" --mic-loopback "M6" --channel 1 --clicks 100 --buffer 256
+  target/release/ec-audio measure --device "M6" --mic-loopback "M6" --channel 5 --clicks 100 --buffer 128
+  target/release/ec-audio measure --device "M6" --mic-loopback "M6" --channel 5 --clicks 100 --buffer 256
   ```
 
   (with BlackHole 2ch as both: `--device "BlackHole 2ch" --mic-loopback "BlackHole 2ch"`, a check of the program's
@@ -253,7 +260,7 @@ with strips the rig no longer has plays into the ones it still has.
 
 ## Next
 
-- Its latency measured on a real interface (above), and a voice listened to on the native engine against Web Audio's
-  (the reverb is not the same).
+- Its latency on Web Audio, and a voice listened to on the native engine against Web Audio's (the reverb is not the
+  same).
 - Record on the native engine (Replay is there).
 - Solo, and a strip's own outputs (a matrix, as a Mic cue has).

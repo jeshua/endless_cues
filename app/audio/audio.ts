@@ -1828,18 +1828,22 @@ function midiSend({ bytes, port, events }: Cmd<'midi'>) {
 type DmxLine = { port: SerialPort; writer: WritableStreamDefaultWriter<Uint8Array>; sender: import('../../core/light/usb').UsbSender };
 const dmxLines = new Map<number, DmxLine>();
 const dmxSay = (id: number, state: 'open' | 'failed' | 'lost', detail = '') => window.cueAudio.report({ type: 'dmx-usb', id, state, detail });
+const dmxClosing = new Set<Promise<void>>();          // ports still closing: an open waits for them (it may be handed the same port)
 async function dmxLetGo(id: number) {
   const l = dmxLines.get(id);
   if (!l) return;
   dmxLines.delete(id);
   l.sender.stop();
   try { l.writer.releaseLock(); } catch { /* a write is still on its way: closing waits for it */ }
-  try { await l.port.close(); } catch { /* gone with its cable */ }
+  const closing = l.port.close().catch(() => { /* gone with its cable */ });
+  dmxClosing.add(closing);
+  try { await closing; } finally { dmxClosing.delete(closing); }
 }
 /** Called by the host with a click's standing (asking for a port needs one): open universe `id`'s interface. */
 async function dmxOpen({ id, kind }: { id: number; kind: import('../../core/light/usb').UsbKind }) {
   if (SILENT) { dmxSay(id, 'failed', 'a test run opens no port'); return; }
   await dmxLetGo(id);
+  await Promise.all([...dmxClosing]);
   if (!navigator.serial) { dmxSay(id, 'failed', 'this build has no serial ports'); return; }
   let port: SerialPort;
   try { port = await navigator.serial.requestPort(); } catch { dmxSay(id, 'failed'); return; }           // (the host knows why: it found no port to give)

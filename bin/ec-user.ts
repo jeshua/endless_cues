@@ -2,7 +2,8 @@
 /*!
  * A virtual user's hands, eyes and ears on the app (test/users/README.md).
  *
- *   ec-user <session> start [--net] [show.ecshow | workspace.qlab5]   open the app for this session
+ *   ec-user <session> start [--net] [--hardware] [show.ecshow | workspace.qlab5]   open the app for this session
+ *       --hardware (implies --net): this computer's sound output, MIDI and USB DMX, as a person's copy has them
  *   ec-user <session> look                       a picture of the window (its path) and what is on it, as text
  *   ec-user <session> click <x> <y> [--double] [--right] [--shift] [--cmd] [--alt]
  *   ec-user <session> click "<what it says>" [--nth N] [--double]
@@ -72,7 +73,8 @@ async function start() {
   fs.mkdirSync(dir, { recursive: true });
   const was = door();
   if (was) { try { process.kill(was.pid, 0); fail('The app is already open for this session.'); } catch { fs.rmSync(path.join(dir, 'door.json'), { force: true }); } }
-  const net = flags.has('--net');
+  const hardware = flags.has('--hardware');
+  const net = hardware || flags.has('--net');
   if (net && process.platform === 'darwin') {
     // a session with real network ports must not sit beside an app that is running a show on the same ports
     let other = '';
@@ -82,13 +84,13 @@ async function start() {
   const file = words[0] ? path.resolve(words[0]) : null;
   if (file && !fs.existsSync(file)) fail(`There is no ${file}`);
   const out = fs.openSync(path.join(dir, 'app.log'), 'a');
-  const child = spawn(require('electron'), [ROOT, `--drive=${dir}`, ...(net ? ['--drive-net'] : []), ...(file ? [file] : [])], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, EC_LOG: '1' } });
+  const child = spawn(require('electron'), [ROOT, `--drive=${dir}`, ...(net ? ['--drive-net'] : []), ...(hardware ? ['--drive-hardware'] : []), ...(file ? [file] : [])], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, EC_LOG: '1' } });
   child.unref();
   for (let i = 0; i < 150 && !door(); i++) await sleep(200);
   if (!door()) fail('The app did not open. See app.log in the session folder.');
   await sleep(1200);
-  mark({ op: 'start', args: { net, file } });
-  console.log(`The app is open${file ? ` on ${path.basename(file)}` : ''}${net ? ', with its network ports' : ''}. Use: look`);
+  mark({ op: 'start', args: { net, hardware, file } });
+  console.log(`The app is open${file ? ` on ${path.basename(file)}` : ''}${hardware ? ', with its network ports and this computer\'s devices' : net ? ', with its network ports' : ''}. Use: look`);
 }
 
 async function osc() {

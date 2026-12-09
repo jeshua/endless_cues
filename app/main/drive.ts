@@ -1,7 +1,7 @@
 /**
  * A virtual user's hands, eyes and ears (test/users/README.md).
  *
- *   electron . --drive=<session folder> [--drive-net] [a show or a QLab workspace]
+ *   electron . --drive=<session folder> [--drive-net [--drive-hardware]] [a show or a QLab workspace]
  *
  * The app runs as it does for the smoke test (silent, its own settings folder, never the front app) and opens
  * a door on this computer only, which `bin/ec-user.ts` talks to. Through it a user can do what a person at

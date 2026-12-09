@@ -142,6 +142,7 @@ const SMOKE = process.argv.some((a) => a.startsWith('--smoke'));
 // A virtual user's session (test/users): the app as the smoke test runs it, driven through app/main/drive.ts.
 const DRIVE = (process.argv.find((a) => a.startsWith('--drive=')) || '').slice(8);
 const DRIVE_NET = !!DRIVE && process.argv.includes('--drive-net');   // this session may open network ports
+const DRIVE_DEVICES = DRIVE_NET && process.argv.includes('--drive-hardware');   // and this computer's sound, MIDI and serial ports
 const TEST = SMOKE || !!DRIVE;
 const RENDERER = path.join(__dirname, '../renderer');
 import VERSION_json from '../../package.json'; const VERSION = VERSION_json.version;
@@ -651,7 +652,7 @@ app.whenReady().then(async () => {
 
   assistant = createAssistant({ config: TEST ? { provider: 'demo' } : assistantConfig(), log: (l) => log(`[assistant] ${l}`), changed: () => host && host.cmd({ op: 'state' }) });
   if (!TEST && (config.assistant || {}).cloudEmail) assistant.setAccount({ email: config.assistant!.cloudEmail });
-  host = createHost({ BrowserWindow, ipcMain, getConfig: () => config, saveConfig: (c) => { if (!SMOKE) { saveConfig(c); if ('recent' in c || 'overrides' in c) buildMenu(); } }, log, smoke: TEST, net: DRIVE_NET, assistant, trash: (p) => shell.trashItem(p), screen, userDir: app.getPath('userData'),
+  host = createHost({ BrowserWindow, ipcMain, getConfig: () => config, saveConfig: (c) => { if (!SMOKE) { saveConfig(c); if ('recent' in c || 'overrides' in c) buildMenu(); } }, log, smoke: TEST, net: DRIVE_NET, devices: DRIVE_DEVICES, assistant, trash: (p) => shell.trashItem(p), screen, userDir: app.getPath('userData'),
     // the native audio engine's program, used only once this computer chooses it (Settings ▸ Audio ▸ Audio engine)
     nativeBinary: binaryPath({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, root: path.join(__dirname, '..', '..') }) });
 
