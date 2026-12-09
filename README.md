@@ -90,6 +90,8 @@ Tried for real:
 - macOS (Apple silicon) and Windows 10, each on a real USB audio interface (a MOTU M6, four outputs), with both sound engines. On each, the interface's cable was pulled under a playing sound: the show carried on from the computer's other output and went back when the interface returned.
 - The native audio engine, measured on that interface. On the Mac: GO to sound leaving the device in 9.7 ms on average (12.2 ms at worst, 256-frame buffers; 5.3 ms at 128), and all four outputs driven. On Windows: ten minutes of 32 sounds and 1,429 GOs without a missed buffer, and every sample it sent heard back exact on the interface's loopback input.
 - Windows installers: each signed build is installed on a Windows test PC and put through the whole end-to-end run before it is released.
+- The same interface with a cable from an output back to an input. On the Mac, 100 clicks of 100 came back at every buffer size, within 0.3 ms of what the engine expected, and a microphone through the mic rig reaches the speakers in 12–28 ms. On Windows the round trip is 92 ms and the mic rig's 112 ms: MOTU's Windows driver gives the system 512-frame buffers whatever is asked.
+- A USB DMX interface (an Enttec DMX USB Pro), on the Mac and on Windows: found by itself, one message per change of level, unplugged and found again, let go when Send DMX is off. No light was on the end of it yet.
 - QLab import, checked against what QLab itself says about 53 workspaces.
 - The assistant through Claude Code.
 - Report a Problem, against the live service.
@@ -101,13 +103,13 @@ Not yet widely tested:
 - Windows 11, and Windows on anyone's computer but the two it was tried on.
 - Linux with a real audio interface.
 - MIDI equipment and timecode.
-- DMX fixtures over Art-Net, sACN or a USB DMX interface (no USB interface has been plugged in yet), and lighting desks other than the show's.
+- DMX fixtures over Art-Net, sACN or a USB DMX interface (one USB interface has been plugged in, with no light on it), and lighting desks other than the show's.
 - Cameras.
 - Remotes made for QLab, and the web remote on a real phone.
 - A main and a backup computer.
 - The prop kit's own firmware on a board.
 - The effects, the reverb and ducking, by ear.
-- The mic rig and its voices with a real microphone, and its delay from the mic to the speakers.
+- The mic rig and its voices with a real microphone (its delay was measured with a cable, above, not a voice).
 - The assistant with your own key, Codex or a local model.
 
 For anyone working on the code, the "Not verified yet" section of [`CLAUDE.md`](CLAUDE.md#not-verified-yet) has the precise list.
