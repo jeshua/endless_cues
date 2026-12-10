@@ -12,7 +12,7 @@
  *   ready     it is
  *   look      it will work, look at it (and anything wrong with a thing the show does not need)
  *   problem   the show is not whole without it
- *   unknown   it cannot be told from here: never counted as ready
+ *   unknown   it can't be checked from here: never counted as ready
  *
  * A row exists only when the show uses the thing, so an empty new show has three. `fix` says what to do with
  * your hands, and is empty when the row is ready. An action may carry `cmd`, the host command that does it.
@@ -113,7 +113,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   // ── the show ──
   const sv = facts.saved;
   const save: Partial<CheckItem> = { actions: [{ id: 'save', label: 'Save', cmd: { op: 'save' } }] };
-  if (!sv) row('show', 'show.saved', 'The show is saved', 'unknown', 'it cannot be told from here');
+  if (!sv) row('show', 'show.saved', 'The show is saved', 'unknown', 'it can’t be checked from here');
   else if (sv.untitled) row('show', 'show.saved', 'The show is saved', 'look', 'not in a folder yet', 'Save it to a folder (⌘S).', save);
   else if (sv.dirty) row('show', 'show.saved', 'The show is saved', 'look', sv.changes! > 0 ? plural(sv.changes!, 'unsaved change') : 'unsaved changes', app ? 'Save (⌘S).' : 'It has unsaved changes from the app: save or revert them there.', app ? save : {});
   else row('show', 'show.saved', 'The show is saved', 'ready');
@@ -149,7 +149,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   const a = facts.audio;
   if (sounding && (a || app)) {
     const name = (a && a.device) || 'this computer’s output';
-    if (!a) row('sound', 'sound.output', 'Sound goes to the chosen output', 'unknown', 'it cannot be told from here');
+    if (!a) row('sound', 'sound.output', 'Sound goes to the chosen output', 'unknown', 'it can’t be checked from here');
     else if (a.fallback) row('sound', 'sound.output', `Sound goes to ${a.fallback}`, 'problem', 'away: on this computer’s default output', `Plug in ${a.fallback}, or choose another in Settings ▸ Audio.`);
     else if (a.ok === false) row('sound', 'sound.output', `Sound goes to ${name}`, 'problem', 'the output has failed', `Plug in ${name}, or choose another in Settings ▸ Audio.`);
     else row('sound', 'sound.output', `Sound goes to ${name}`, 'ready');
@@ -157,7 +157,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   const far = s.audio.buses.filter((b) => Number(b.out) > 1);
   if (far.length && (a || app)) {
     const lost = a && Number(a.outputs) > 0 ? far.filter((b) => Number(b.out) + 1 > a.outputs!) : [];
-    if (!a || !(Number(a.outputs) > 0)) row('sound', 'sound.buses', 'Every bus has its outputs', 'unknown', 'it cannot be told from here');
+    if (!a || !(Number(a.outputs) > 0)) row('sound', 'sound.buses', 'Every bus has its outputs', 'unknown', 'it can’t be checked from here');
     else if (lost.length) row('sound', 'sound.buses', 'Every bus has its outputs', 'problem', `${and(lost.map((b) => `${b.name} (outputs ${b.out}–${Number(b.out) + 1})`))} cannot be heard: this device has ${plural(a.outputs!, 'output')}`, 'Choose a device with enough outputs in Settings ▸ Audio, or send the bus to outputs 1–2.');
     else row('sound', 'sound.buses', 'Every bus has its outputs', 'ready', plural(a.outputs!, 'output'));
   }
@@ -171,7 +171,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     const inputs = a && Array.isArray(a.inputs) ? a.inputs : null;
     const wanted = [...u.inputs].filter(Boolean);
     const away = inputs ? wanted.filter((w) => !inputs.includes(w)) : [];
-    if (!inputs) row('sound', 'sound.mic', 'The microphone input is there', 'unknown', 'it cannot be told from here');
+    if (!inputs) row('sound', 'sound.mic', 'The microphone input is there', 'unknown', 'it can’t be checked from here');
     else if (!inputs.length) row('sound', 'sound.mic', 'The microphone input is there', 'problem', 'this computer has no audio input', 'Plug in the microphone, or the interface it is on.');
     else if (away.length) row('sound', 'sound.mic', 'The microphone input is there', 'problem', `${and(away.map((w) => `“${w}”`))} ${away.length === 1 ? 'is' : 'are'} not connected`, 'Plug it in, or choose another input on the Mic cue.');
     else row('sound', 'sound.mic', 'The microphone input is there', 'ready', wanted.length ? and(wanted) : 'this computer’s default input');
@@ -180,7 +180,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   // ── picture ──
   if (STAGE_TYPES.some((t) => u.types.has(t)) && (facts.stage || app)) {
     const st = facts.stage;
-    if (!st) row('picture', 'picture.stage', 'The stage is on a display', 'unknown', 'it cannot be told from here');
+    if (!st) row('picture', 'picture.stage', 'The stage is on a display', 'unknown', 'it can’t be checked from here');
     else if (st.waiting) row('picture', 'picture.stage', `The stage is on ${st.label || 'its display'}`, 'problem', 'its display is not connected', 'Plug the display in: the stage returns to it.');
     else if (!st.open) row('picture', 'picture.stage', 'The stage is on a display', 'look', 'the stage is not open', 'Open it from View ▸ Stage.', { actions: [{ id: 'stage-open', label: 'Open the stage', cmd: { op: 'stage-open' } }] });
     else row('picture', 'picture.stage', `The stage is on ${st.label || 'a window'}`, 'ready', '', '', { actions: [{ id: 'stage-pattern', label: 'Test pattern', cmd: { op: 'stage-pattern' } }] });
@@ -189,7 +189,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   // ── lights ──
   if (s.light && s.light.on && (s.light.instruments || []).length && (facts.light || app)) {
     const l = facts.light;
-    if (!l) row('lights', 'lights.dmx', 'DMX is going out', 'unknown', 'it cannot be told from here');
+    if (!l) row('lights', 'lights.dmx', 'DMX is going out', 'unknown', 'it can’t be checked from here');
     else if (l.error) row('lights', 'lights.dmx', 'DMX is going out', 'problem', String(l.error), 'Check the lights’ network and Settings ▸ Integrations ▸ Light.');
     else if (l.held) row('lights', 'lights.dmx', 'DMX is going out', 'look', 'held back: nothing reaches the lights', 'Let DMX out go (Tools ▸ Hold Back).', { actions: [{ id: 'let-go-dmx', label: 'Let it go', cmd: { op: 'override', what: 'dmx', on: false } }] });
     else row('lights', 'lights.dmx', 'DMX is going out', 'ready');
@@ -249,7 +249,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   if ((u.types.has('midi') || u.types.has('midifile') || u.mtc || midiDevice) && (facts.midi || app)) {
     const m = facts.midi, port = String((s.midi || {}).output || '');
     const label = `MIDI goes to ${port || 'every MIDI output'}`;
-    if (!m) row('equipment', 'equipment.midi', label, 'unknown', 'it cannot be told from here');
+    if (!m) row('equipment', 'equipment.midi', label, 'unknown', 'it can’t be checked from here');
     else if (!(m.outputs || []).length) row('equipment', 'equipment.midi', label, 'problem', m.error || 'no MIDI output on this computer', 'Connect the MIDI interface or the instrument.');
     else if (port && !m.outputs!.includes(port)) row('equipment', 'equipment.midi', label, 'problem', `“${port}” is not connected`, 'Connect it, or choose another output in Settings ▸ Integrations ▸ Network.');
     else row('equipment', 'equipment.midi', label, 'ready', port ? '' : and(m.outputs!.slice(0, 3)));
@@ -265,7 +265,7 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   }
   if (s.timecode && s.timecode.source !== 'off' && (facts.timecode || app)) {
     const t = facts.timecode;
-    if (!t) row('connections', 'connections.timecode', 'Timecode is arriving', 'unknown', 'it cannot be told from here');
+    if (!t) row('connections', 'connections.timecode', 'Timecode is arriving', 'unknown', 'it can’t be checked from here');
     else if (t.arriving) row('connections', 'connections.timecode', 'Timecode is arriving', 'ready', t.text || '');
     else row('connections', 'connections.timecode', 'Timecode is arriving', 'look', 'none has arrived yet', `Start the timecode at its source (${s.timecode.source === 'ltc' ? 'LTC on an audio input' : 'MTC on a MIDI input'}).`);
   }
@@ -290,7 +290,7 @@ function summary(list: { state: string }[] = [], at = Date.now()) {
   const n = (k: string) => list.filter((i) => i.state === k).length;
   const ready = n('ready'), look = n('look'), problems = n('problem'), unknown = n('unknown'), total = list.length;
   const text = !total ? '' : ready === total ? (total === 1 ? 'The 1 is ready' : `All ${total} are ready`)
-    : [`${ready} of ${total} ready`, look ? `${look} to look at` : '', problems ? plural(problems, 'problem') : '', unknown ? `${unknown} cannot be told` : ''].filter(Boolean).join(' · ');
+    : [`${ready} of ${total} ready`, look ? `${look} to look at` : '', problems ? plural(problems, 'problem') : '', unknown ? `${unknown} can’t be checked from here` : ''].filter(Boolean).join(' · ');
   return { ready, total, look, problems, unknown, at, text };
 }
 

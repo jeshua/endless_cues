@@ -21,6 +21,7 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **Agents from outside the app** (off until Settings ▸ Assistant ▸ *Let coding agents work on the show*). Claude Code, Codex or your own scripts can now: edit `show.json` itself while the show is open (the app sees it, and only what changed outside arrives in the cue list for you to accept, your unsaved changes kept); use a local HTTP API (the show as it plays, a stream of events, proposals, check and dry-run, save); and run the show while you rehearse (GO, stop, pause, the playhead, levels: Edit mode only, never Show mode). Over MCP, an outside agent also gets `live_state`, `control` and `show_log`; the app's own assistant still never plays a show. Everything is in [docs/agents.md](docs/agents.md).
 
 ## 0.3.0-alpha.18 · 2026-12-09
 - **USB DMX met a real interface.** An Enttec DMX USB Pro, on a Mac and on Windows, is found with no port named, sent one message per level change, found again by itself when its cable is pulled and plugged back, and let go by Send DMX off. Changing a universe's interface kind no longer fails once with "The port is already open". No light has been driven by it yet.

@@ -28,7 +28,7 @@ test('the guide names every device with its commands, the script, the props, and
   for (const words of ['# Test: an Endless Cues show', '**Lantern A** (`lantern_a`)', '10.0.0.42:53100', '`effect` Effect: `/ec/effect {name}`', '`/ec/hello` every 2 s', '**Sampler** (`sampler`)', 'MIDI', '`pc {n} ch 10`', '`script.md`', '`lantern_a/`',
     `claude mcp add endless-cues -- node "${path.join(bin, 'ec-mcp.js')}"`, `node "${path.join(bin, 'ec.js')}" apply . ops.json`, '--show .', 'show.unsaved.json', 'versions/', 'secrets.h', '/ec/here <name:s>', 'Not HTTP, MQTT or a serial port', 'does not compile or flash']) assert.ok(g.includes(words), words);
   // the rules an agent must not get wrong
-  for (const rule of [/Change the show only through the Endless Cues tools or `ec apply`/, /If `show\.unsaved\.json` exists, do not use `ec apply`/, /Never play, stop or save/, /Send nothing to the equipment unless they ask/]) assert.match(g, rule);
+  for (const rule of [/Change the show through the Endless Cues tools, `ec apply`, or `show\.json` itself/, /If `show\.unsaved\.json` exists and the app is closed, do not use `ec apply`/, /Unless they ask, never play, stop or save/, /in Show mode only they do/, /Send nothing to the equipment unless they ask/]) assert.match(g, rule);
   assert.ok(g.split('\n').length < 140, 'what an agent needs and nothing more');
   assert.equal(showFiles.check(dir, files).ok, true, 'a proposal may carry them');
 });

@@ -61,6 +61,10 @@ All of it is free. There are no tiers and nothing to unlock.
 - It reads the show, makes a change on a draft, checks it and dry-runs it, then shows you the change in the cue list, each part where it happens: accept or reject each one, or all of it at once. It never edits or plays a show by itself.
 - Give it a folder of sounds and it proposes the cues. Tell it about a piece of equipment and it makes the device and the cues that use it. Ask where something is in the window and it shows you.
 - It runs on your own Claude Code or Codex, your own key (Anthropic, OpenAI, OpenRouter or any OpenAI-compatible service), a local model through Ollama, or a built-in helper with no model at all. See [The assistant](#the-assistant) below.
+
+**Agents from outside** (off until you let them in: Settings ▸ Assistant)
+
+- Use your own agent instead: Claude Code, Codex or a script of yours can read the show, change it, check it and dry-run it, and run it while you rehearse (GO, stop, levels; never in Show mode). Through MCP, a local HTTP API with a live event stream, the `ec` command line, or by editing `show.json` itself: the app watches it, and what changed outside arrives in the cue list for you to accept. Everything an agent needs is in [`docs/agents.md`](docs/agents.md).
 - It hands the show to a coding agent like Claude Code when you need more than the app does.
 
 **The show file**

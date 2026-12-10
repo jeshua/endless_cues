@@ -170,3 +170,11 @@ test('the sound is made by Web Audio until this computer chooses the native engi
   // it is this computer's (config.json), never a show's: nothing in a new show names an engine
   assert.ok(!/engine/i.test(JSON.stringify(show.defaultSettings().audio)));
 });
+
+test('agents from outside are not let in until this computer says so (Settings ▸ Assistant ▸ Let coding agents work on the show)', () => {
+  const { agentsLetIn } = require('../core/assistant/mcp') as typeof import('../core/assistant/mcp');
+  assert.equal(agentsLetIn({}), false, 'a computer that has chosen nothing: no agent API, no hand on the show, no watching show.json');
+  const ownOnly = { assistant: { provider: 'claude-code', agents: undefined } };
+  assert.equal(agentsLetIn(ownOnly), false, 'the app’s own assistant on Claude Code is not a door for others');
+  assert.equal(agentsLetIn({ assistant: { agents: true } }), true);
+});

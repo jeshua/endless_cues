@@ -89,15 +89,34 @@ export function ProposalBar({ s, say, onReview }: { s: State; say: (text: string
   if (!p) return null;
   const n = p.changes.length, files = (p.files || []).length;
   const locked = s.mode === 'show';
+  // the changes a step goes to, in the show's order: each by its cue, or (a cue it adds) the cue it lands beside.
+  // (By the show, not by what is drawn: a long list draws only the rows near the window, CueList's LONG.)
+  const steps = (() => {
+    const pos = new Map<string, number>(); let k = 0;
+    const walk = (cs: Cue[] | undefined) => { for (const c of cs || []) { pos.set(c.id, k++); walk(c.children); } };
+    for (const l of s.doc.lists) walk(l.cues);
+    const anchor = (c: PChange) => (c.kind === 'added' ? (c.place ? c.place.after || c.place.before || c.place.parent || null : null) : (c as { id?: string }).id || null);
+    return p ? p.changes.map((c) => ({ c, id: anchor(c) })).filter((x): x is { c: PChange; id: string } => !!x.id && pos.has(x.id)).sort((a, b) => pos.get(a.id)! - pos.get(b.id)!) : [];
+  })();
   const step = (by: number) => {
-    // the changes the list shows, in the list's order
-    const els = [...document.querySelectorAll<HTMLElement>('.list [data-change]')];
-    if (!els.length) { say('Its changes are not in this list: see the assistant', true); onReview(); return; }
-    const i = ((at + by) % els.length + els.length) % els.length;
+    if (!steps.length) { say('Its changes are not in the cue list: see the assistant', true); onReview(); return; }
+    const i = ((at + by) % steps.length + steps.length) % steps.length;
     setAt(i);
-    const el = els[i];
-    el.scrollIntoView({ block: 'center' });
-    el.classList.remove('pfocus'); void el.offsetWidth; el.classList.add('pfocus');
+    const { c, id } = steps[i];
+    if (listScroll.toRow) listScroll.toRow(id, 'center');
+    const find = () => document.querySelector<HTMLElement>(`.list [data-change="${CSS.escape(c.key || '')}"]`) || document.querySelector<HTMLElement>(`.list tr[data-cue="${CSS.escape(id)}"]`);
+    const focus = (el: HTMLElement | null) => {
+      if (!el) { say('That change is in another list or a folded group: see the assistant', true); return; }
+      el.scrollIntoView({ block: 'center' });
+      el.classList.remove('pfocus'); void el.offsetWidth; el.classList.add('pfocus');
+    };
+    const now = find();
+    if (now) { focus(now); return; }
+    // (drawn a frame later when the list had to move there; a window not on screen may have no frames, so a timer too)
+    let done = false;
+    const later = () => { if (!done) { done = true; focus(find()); } };
+    requestAnimationFrame(() => requestAnimationFrame(later));
+    setTimeout(later, 150);
   };
   const all = async (yes: boolean) => {
     if (yes && files) { onReview(); return; }

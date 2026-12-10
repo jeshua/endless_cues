@@ -126,7 +126,7 @@ test('unknown is never ready: it is counted apart, and the summary says so', () 
   const items = check.items(build([LANTERN, USES, { op: 'cue.add', cue: { type: 'audio', file: 'media/a.wav' } }]).doc, { ...SAVED });
   const s = check.summary(items, 7);
   assert.deepEqual([s.total, s.ready, s.unknown, s.problems, s.look], [6, 3, 3, 0, 0]);
-  assert.equal(s.text, '3 of 6 ready · 3 cannot be told');
+  assert.equal(s.text, '3 of 6 ready · 3 can’t be checked from here');
   assert.ok(items.filter((i) => i.state === 'unknown').every((i) => i.fix === ''));
   assert.equal(check.summary([{ state: 'ready' }, { state: 'look' }, { state: 'look' }, { state: 'problem' }], 1).text, '1 of 4 ready · 2 to look at · 1 problem');
   assert.equal(check.summary([{ state: 'problem' }, { state: 'problem' }]).text, '0 of 2 ready · 2 problems');

@@ -7,6 +7,7 @@
  *   ec-mcp --show My.ecshow       a show folder, with no app; changes are left unsaved for review
  *   ec-mcp --show My.ecshow --save    …or written and versioned at once
  *   --no-instructions             send no server instructions (the caller's system prompt has them: the app's own turns)
+ *   --own                         the app's own assistant: no live tools (it never plays a show)
  *
  * Add it to Claude Code:    claude mcp add endless-cues -- node /path/to/bin/ec-mcp.js
  * Add it to Codex:          in ~/.codex/config.toml:   [mcp_servers.endless-cues]
@@ -24,7 +25,7 @@ async function main(argv: string[]) {
   let backend: mcp.Backend | null;
   if (showDir) backend = mcp.fileBackend(path.resolve(showDir), { save: argv.includes('--save') });
   else {
-    backend = await mcp.appBackend({ session: arg('--session') || undefined, client: arg('--client') || 'an agent' });
+    backend = await mcp.appBackend({ session: arg('--session') || undefined, client: arg('--client') || 'an agent', own: argv.includes('--own') });
     if (!backend) {
       // still a valid server, so the client shows the reason instead of "failed to start"
       const why = 'Endless Cues is not offering its tools on this computer. Open the app and turn on “Let coding agents work on the show” in Settings ▸ Assistant, or start this server with --show <folder> to work on a show folder directly.';

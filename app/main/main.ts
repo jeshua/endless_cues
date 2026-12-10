@@ -306,15 +306,18 @@ let bridge: ReturnType<typeof createBridge> | null = null;
 /** How an agent this app starts reaches our tools: this same program, run as plain Node, running the MCP server. */
 // (a driven session that may use the network has a door of its own, in its own settings folder: a real model can then be tried in it without touching the door of an app a person has open)
 const DRIVE_DOOR = DRIVE_NET ? path.join(path.resolve(DRIVE), 'settings', 'agent-bridge.json') : null;
-function mcpServer(session: string, client: string) { return { command: process.execPath, args: [MCP_SCRIPT, '--session', session, '--client', client, '--no-instructions'], env: { ELECTRON_RUN_AS_NODE: '1', ...(DRIVE_DOOR ? { EC_BRIDGE_FILE: DRIVE_DOOR } : {}) } }; }
+function mcpServer(session: string, client: string) { return { command: process.execPath, args: [MCP_SCRIPT, '--session', session, '--client', client, '--no-instructions', '--own'], env: { ELECTRON_RUN_AS_NODE: '1', ...(DRIVE_DOOR ? { EC_BRIDGE_FILE: DRIVE_DOOR } : {}) } }; }
 /** Open the door while it is wanted (agents allowed, or the assistant is one of them), shut it otherwise. */
 async function syncBridge() {
   const a = config.assistant || {};
-  const want = TEST ? !!(DRIVE_DOOR && assistant && CLI[assistant.config.provider!]) : (!!a.agents || !!CLI[a.provider!]);
+  const want = TEST ? !!(DRIVE_DOOR && ((assistant && CLI[assistant.config.provider!]) || a.agents)) : (!!a.agents || !!CLI[a.provider!]);
   if (want && !(bridge && bridge.running)) {
-    bridge = createBridge({ ...(DRIVE_DOOR ? { file: DRIVE_DOOR } : {}), call: (session, name, input, client) => host.agentCall(session, name, input, client), log: (l) => log(`[bridge] ${l}`) });
+    bridge = createBridge({ ...(DRIVE_DOOR ? { file: DRIVE_DOOR } : {}), call: (session, name, input, client) => host.agentCall(session, name, input, client),
+      api: (method, url, body, client) => host.agentApi(method, url, body, client), events: (send) => host.agentEvents(send), log: (l) => log(`[bridge] ${l}`) });
     try { await bridge.start(); log('[bridge] open for coding agents on this computer'); } catch (err) { log(`[bridge] could not open: ${(err as Error).message}`); }
   } else if (!want && bridge && bridge.running) { bridge.stop(); log('[bridge] closed'); }
+  // (show.json is watched for changes made outside while agents are let in: on, off, or the same as before)
+  if (host) host.watchOutside();
 }
 
 let win: BrowserWindow | null = null;
@@ -758,7 +761,11 @@ app.whenReady().then(async () => {
       case 'cloud-sign-out': return cloudSignOut();
       case 'cloud-usage': return cloudUsage();
       case 'assistant-config': {
-        if (TEST) { assistant.configure({ ...(c.config || {}), ...(DRIVE_DOOR ? { mcpServer } : { noDoor: 'in a test window' }) }); await syncBridge(); return { ok: true }; }
+        if (TEST) {
+          // (agents let in or not: this run's own setting, in memory and never saved, so the agent door can be tried)
+          if (c.config && 'agents' in c.config) config.assistant = { ...(config.assistant || {}), agents: !!c.config.agents };
+          assistant.configure({ ...(c.config || {}), ...(DRIVE_DOOR ? { mcpServer } : { noDoor: 'in a test window' }) }); await syncBridge(); return { ok: true };
+        }
         assistant.configure(setAssistantConfig(c.config || {}));
         await syncBridge();
         return { ok: true };

@@ -63,6 +63,8 @@ import { findLoops } from '../../core/audio/loops';
 import type { FoundLoop } from '../../core/audio/loops';
 import * as clipboard from '../../core/show/clipboard';
 import { views as changeViews } from '../../core/show/take';
+import { outsideChange } from '../../core/show/outside';
+import { describe as describeChanges } from '../../core/show/diff';
 import * as templates from '../../core/show/templates';
 import * as routing from '../../core/audio/routing';
 import * as kinds from '../../core/audio/kinds';
@@ -1197,6 +1199,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (!keep || document.showDir !== showLogFor) { showLogFor = document.showDir; showLog.open(document.showDir ? path.join(document.showDir, 'logs') : userDir ? path.join(userDir, 'logs') : null, document.doc.title); }
     lastBackupAt = Date.now();
     applyDocument('open');
+    watchOutside();
   }
 
   // ── modules ───────────────────────────────────────────────────────────
@@ -2394,17 +2397,182 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (r.point && assistant) assistant.notePoint(r.point);
     if (r.proposal) {
       ctx.draft = null;
-      const summary = document.proposal!.summary;
-      let applied = false;
       // (a turn started from the app's own drawer applies or not when it ends; this is for an agent run from outside)
-      if (assistant && !assistant.busy) {
-        if (assistant.config.autoApply && state.mode !== 'show') { try { document.accept(r.proposal); applied = true; } catch { /* stale */ } }
-        assistant.noteExternal(client, summary, applied);
-        if (!applied) notice(`${client} has a change for you to review (Assistant).`, 6000);
-      }
+      if (assistant && !assistant.busy) landOutside(r.proposal, client);
     }
     schedulePush();
     return { content: r.content, is_error: !!r.is_error };
+  }
+  /** A proposal from outside the app (an agent, the API, show.json changed on disk): applied at once when the person
+   *  has said so (Settings ▸ Assistant ▸ Apply at once; never in Show mode), else waiting in the review, said once. */
+  function landOutside(id: string, client: string) {
+    const summary = document.proposal ? document.proposal.summary : '';
+    let applied = false;
+    if (assistant && assistant.config.autoApply && state.mode !== 'show') { try { document.accept(id); applied = true; } catch { /* stale */ } }
+    if (assistant) assistant.noteExternal(client, summary, applied);
+    if (!applied) notice(`${client} has a change for you to review (Assistant).`, 6000);
+    schedulePush();
+    return applied;
+  }
+
+  // ── the agent door (docs/agents.md): live state, events, control in Edit mode, edits as proposals, and show.json
+  //    watched for changes made outside. All of it only while the person has said "Let coding agents work on the
+  //    show" (Settings ▸ Assistant): the app's own assistant reaches the bridge too, and gets none of this. ──
+  const agentsAllowed = () => (require('../../core/assistant/mcp') as typeof import('../../core/assistant/mcp')).agentsLetIn(getConfig());
+  /** The show as it is playing, in one object: what an agent reads before it acts (`GET /api/state`). */
+  function liveView() {
+    const e = engine.snapshot(), idx = show.index(document.doc).byId;
+    const named = (id: string | null | undefined) => { const c = id ? idx.get(id) : null; return c ? { id: c.id, number: c.number || null, name: c.name || cueTypes.defaultName(c, idx), type: c.type } : null; };
+    return {
+      at: Date.now(),
+      show: { title: document.doc.title, folder: document.showDir, saved: !document.dirty, unsaved: document.dirty ? document.unsaved().length : 0 },
+      mode: state.mode,
+      list: engine.listName,
+      standingBy: named(e.playhead),
+      // (each with its id, number and name, also one the show's index does not have: a cue removed while it plays)
+      playing: (e.active as { id: string; kind: string; elapsed: number; total: number; paused?: boolean; name?: string }[]).map((a) => ({ ...(named(a.id) || { id: a.id, number: null, name: a.name || a.id, type: a.kind }), kind: a.kind, elapsed: Math.round(a.elapsed * 100) / 100, total: Math.round(a.total * 100) / 100, paused: !!a.paused })),
+      proposal: document.proposal ? { id: document.proposal.id, summary: document.proposal.summary, changes: document.proposal.changes.length } : null,
+      rig: (rig.snapshot() as { summary?: unknown }).summary || null,
+      log: showLog.n,
+    };
+  }
+  /** What an agent may do to the show while it plays, each as the app's own command (Edit mode only). */
+  const CONTROL: Record<string, string> = {
+    go: 'GO: the cue standing by', stop: 'stop a cue (`id` or `number`; `fade`: fade it out first), or everything with neither', pause: 'pause a cue, or everything', resume: 'resume a cue, or everything',
+    playhead: 'stand by on a cue (`id` or `number`)', jump: 'stand by on a cue or a section by number or name (`number`)', start: 'start one cue and what continues from it, leaving the playhead (`id` or `number`)',
+    load: 'Load to Time: the cue standing by (or `id`) starts `secs` in', fadeall: 'fade everything out over `secs` and stop it', panic: 'stop everything now', reset: 'stop everything and put the show back as it was saved to play',
+    level: 'one playing cue\'s level, for this playing only (`id`, `db`)', bus: 'a bus fader (`name`, `db`), not kept in the show', master: 'the master fader (`db`), not kept in the show',
+  };
+  function control(c: { op?: string; [k: string]: unknown }, client: string) {
+    const op = String(c.op || '');
+    if (!CONTROL[op]) return { error: `no such control: ${op || '(none)'} (one of ${Object.keys(CONTROL).join(', ')})` };
+    if (state.mode === 'show') return { error: 'Show mode: only a person runs the show. An agent can read it (state, events), and act again in Edit mode.' };
+    // (stop / pause / resume with no cue named: every cue)
+    if ((op === 'stop' || op === 'pause' || op === 'resume') && c.id == null && c.number == null) {
+      for (const id of [...engine.running.keys()]) cmd({ op, id, from: `agent:${client}` } as HostCommand);
+      showLog.add('show', `${client}: ${op} everything`);
+      schedulePush(); return { ok: true };
+    }
+    if (op === 'stop' && (c.id != null || c.number != null) && !idOf(c as CueNamed)) return { error: `no cue ${c.number != null ? `numbered ${c.number}` : c.id}` };
+    const { commit, ...rest } = c;           // (a fader from outside is never written into the show)
+    const r = cmd({ ...rest, op, from: `agent:${client}` } as HostCommand);
+    if (op !== 'level' && op !== 'bus' && op !== 'master') showLog.add('show', `${client}: ${op}${c.number != null ? ` ${c.number}` : ''}`);
+    schedulePush();
+    return r && typeof r === 'object' ? r : { ok: true };
+  }
+  /** The API's routes (`/api/…` on the bridge), each with what it does: `GET /api` answers this list. */
+  const ROUTES = [
+    ['GET', '/api', 'this list'],
+    ['GET', '/api/state', 'the show as it is playing: mode, standing by, what is playing, unsaved changes, the waiting proposal, the Rig'],
+    ['GET', '/api/events', 'a stream (text/event-stream) of `state` as it changes and `log` lines as they happen'],
+    ['GET', '/api/log?since=N', 'the show log after line N'],
+    ['GET', '/api/show', 'the show document (show.json as the app has it, unsaved changes included) and its hash'],
+    ['GET', '/api/outline', 'every cue, as the assistant is shown it'],
+    ['GET', '/api/reference', 'the edit operations and every cue type\'s fields'],
+    ['POST', '/api/propose', '{ ops, summary }: edit operations, checked and staged as a proposal (applied at once if the person has said so)'],
+    ['POST', '/api/check', '{ ops? }: what would not work in a performance, with these operations or as it is'],
+    ['POST', '/api/simulate', '{ from?, gos?, gap?, ops? }: a dry run of pressing GO, second by second (with these operations first, if given)'],
+    ['POST', '/api/control', '{ op, … }: run the show (Edit mode only): ' + Object.keys(CONTROL).join(', ')],
+    ['POST', '/api/accept', '{ keys? }: accept the waiting proposal, or some of its changes (as the person would)'],
+    ['POST', '/api/reject', '{ keys? }: turn it down, or some of its changes'],
+    ['POST', '/api/save', 'save the show (a new version)'],
+    ['POST', '/api/tool', '{ name, input, session? }: any of the assistant\'s tools, by name'],
+  ] as const;
+  /** One API request: `{ code, body }`. Nothing here is reached unless the person allows agents. */
+  async function agentApi(method: string, url: string, body: Record<string, unknown> = {}, client = 'an agent'): Promise<{ code: number; body: unknown }> {
+    const ok = (b: unknown) => ({ code: 200, body: b }), bad = (code: number, error: string) => ({ code, body: { error } });
+    if (!agentsAllowed()) return bad(403, 'Endless Cues is not letting agents work on the show: turn on “Let coding agents work on the show” in Settings ▸ Assistant.');
+    const u = new URL(url, 'http://local'), route = `${method} ${u.pathname.replace(/\/$/, '') || '/'}`;
+    // (a tool on a draft of its own, thrown away after: with `ops`, they are put on the draft first, so a check or a dry
+    // run can be of a change before it is proposed)
+    const tool = async (name: string, input: ToolInput, ops?: unknown) => {
+      const ctx = { document, engine, rig: rig.service, ui: pointer, draft: null } as unknown as ToolContext;
+      if (Array.isArray(ops)) { const e = await agentTools.execute('edit_show', { ops } as ToolInput, ctx); if (e.is_error) return bad(422, e.content); }
+      const r = await agentTools.execute(name, input, ctx);
+      return r.is_error ? bad(422, r.content) : ok({ text: r.content });
+    };
+    switch (route) {
+      case 'GET /api': return ok({ app: 'Endless Cues', version: require('../../package.json').version, docs: 'https://github.com/jeshua/endless_cues/blob/main/docs/agents.md', routes: ROUTES.map(([m, p, says]) => ({ method: m, path: p, says })), control: CONTROL });
+      case 'GET /api/state': return ok(liveView());
+      case 'GET /api/log': return ok({ lines: showLog.since(Number(u.searchParams.get('since')) || 0, 500) });
+      case 'GET /api/show': return ok({ hash: show.hash(document.doc), doc: document.doc });
+      case 'GET /api/outline': return tool('read_show', {});
+      case 'GET /api/reference': return tool('read_reference', {});
+      case 'POST /api/check': return tool('check_show', {}, body.ops);
+      case 'POST /api/simulate': { const { ops, ...input } = body; return tool('simulate', input as ToolInput, ops); }
+      case 'POST /api/tool': { const r = await agentCall(String(body.session || client), String(body.name || ''), (body.input || {}) as ToolInput, client); return r.is_error ? bad(422, r.content) : ok({ text: r.content }); }
+      case 'POST /api/propose': {
+        if (!Array.isArray(body.ops)) return bad(400, '`ops`: a list of edit operations (GET /api/reference lists them)');
+        if (state.mode === 'show') return bad(409, 'Show mode: editing is locked. Ask again in Edit mode.');
+        let p;
+        try { p = document.propose(body.ops as EditOp[], { summary: String(body.summary || ''), author: client }); } catch (err) { return bad(422, (err as Error).message); }
+        const applied = landOutside(p.id, client);
+        return ok({ proposal: applied ? null : p.id, applied, summary: p.summary, changes: p.changes.length });
+      }
+      case 'POST /api/accept': {
+        if (!document.proposal) return bad(404, 'no change is waiting');
+        const r = cmd({ op: 'accept', id: document.proposal.id, ...(Array.isArray(body.keys) ? { keys: body.keys as string[] } : {}) } as HostCommand) as { error?: string };
+        return r && r.error ? bad(409, r.error) : ok(r || { ok: true });
+      }
+      case 'POST /api/reject': {
+        if (!document.proposal) return bad(404, 'no change is waiting');
+        const r = cmd({ op: 'reject', id: document.proposal.id, ...(Array.isArray(body.keys) ? { keys: body.keys as string[] } : {}) } as HostCommand);
+        return ok(r || { ok: true });
+      }
+      case 'POST /api/save': {
+        if (!document.showDir) return bad(409, 'the show has no folder yet: a person saves it the first time (File ▸ Save)');
+        const r = cmd({ op: 'save', note: String(body.note || `saved by ${client}`) } as HostCommand) as { error?: string };
+        return r && r.error ? bad(409, r.error) : ok(r || { ok: true });
+      }
+      case 'POST /api/control': { const r = control(body as { op?: string }, client) as { error?: string }; return r && r.error ? bad(409, r.error) : ok(r); }
+      default: return bad(404, `no route ${route}: GET /api lists them`);
+    }
+  }
+  /** Follow the show as it plays (`GET /api/events`): `send(event, data)` with the state as it changes (at most ten
+   *  times a second) and each new line of the show log. Returns the way to stop. */
+  function agentEvents(send: (event: string, data: unknown) => void) {
+    let lastLog = showLog.n, lastKey = '';
+    const tick = () => {
+      if (!agentsAllowed()) return;
+      const v = liveView(), { at, ...rest } = v, key = JSON.stringify(rest);
+      if (key !== lastKey) { lastKey = key; send('state', v); }
+      for (const l of showLog.since(lastLog, 200)) { send('log', l); lastLog = l.n; }
+    };
+    tick();
+    const t = setInterval(tick, 100);
+    return () => clearInterval(t);
+  }
+
+  // show.json changed outside the app: only what changed outside comes in, as a proposal (core/show/outside.ts)
+  let watcher: fs.FSWatcher | null = null, seenOnDisk: ShowDoc | null = null, watchedDir: string | null = null, outsideDue: NodeJS.Timeout | null = null;
+  function watchOutside() {
+    const dir = agentsAllowed() ? document.showDir : null;
+    if (dir === watchedDir && watcher) return;
+    if (watcher) { try { watcher.close(); } catch { /* closed */ } watcher = null; }
+    watchedDir = dir; seenOnDisk = document.saved ? JSON.parse(show.stringify(document.saved)) : null;
+    if (!dir) return;
+    try {
+      // (the folder, not the file: an editor that saves by writing a new file and renaming it replaces the file watched)
+      watcher = fs.watch(dir, (_ev, name) => { if (name && String(name) !== 'show.json') return; if (outsideDue) clearTimeout(outsideDue); outsideDue = setTimeout(readOutside, 250); });
+      watcher.on('error', () => { watcher = null; });
+    } catch (err) { log(`[outside] cannot watch ${dir}: ${(err as Error).message}`); }
+  }
+  function readOutside() {
+    outsideDue = null;
+    if (!document.showDir || document.showDir !== watchedDir) return;
+    let disk: ShowDoc;
+    try { disk = show.normalise(JSON.parse(fs.readFileSync(ShowDocument.filePath(document.showDir), 'utf8'))).doc; } catch { return; }      // (half-written, or not JSON: the next write will say)
+    // (the app's own save, read back: what it wrote is what it has)
+    if (document.saved && show.stringify(disk) === show.stringify(document.saved)) { seenOnDisk = disk; return; }
+    const seen = seenOnDisk || document.saved;
+    seenOnDisk = disk;
+    if (!seen) return;
+    const r = outsideChange(seen, disk, document.doc);
+    if (!r) return;
+    const what = describeChanges(r.changes);
+    const p = document.proposeDocument(r.doc, { summary: `show.json changed outside the app: ${what}${r.whole ? ' (the file as a whole: unsaved changes in the window are not in it)' : ''}${r.skipped.length ? ` · ${r.skipped.length} could not be brought across alone` : ''}`, author: 'outside' });
+    log(`[outside] show.json changed: ${what}`);
+    landOutside(p.id, 'show.json, changed outside the app');
   }
 
   /** Why a file could not be written, in words a person can act on (the system's own sentence when it is none of these). */
@@ -2533,7 +2701,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     stage.stop();
   }
 
-  return { start, stop, cmd, snapshot, open, openUntitled, openImported, openTemplate, saveAs, adopt, agentCall, engine, lighting, addView: (wc: WebContents) => { views.add(wc); schedulePush(); }, removeView: (wc: WebContents) => views.delete(wc),
+  return { start, stop, cmd, snapshot, open, openUntitled, openImported, openTemplate, saveAs, adopt, agentCall, agentApi, agentEvents, watchOutside, liveView, engine, lighting, addView: (wc: WebContents) => { views.add(wc); schedulePush(); }, removeView: (wc: WebContents) => views.delete(wc),
            get document() { return document; }, isDirty: () => document.dirty, isUnkept: () => document.unkept, recoverUntitled, shelveUntitled, isSounding: () => engine.running.size > 0, notice, midiIn, backupNow, playlogCsv, templateOf, settingsFile, checkClock, transport, played: () => played, moduleDefs: MODULES, stage, audioWindow: () => audioWin, audioEvent: onAudioEvent,
            pretendHeard: (id: string, text: string) => hub.pretendHeard(id, text), pretendInput: (text: string, from: HubFrom, reply?: HubReply) => hub.pretendInput(text, from, reply),
            showLog, reportLog };      // (a test run sends and hears nothing: this stands in for a device's answer)
