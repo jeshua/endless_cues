@@ -124,7 +124,7 @@ interface Answer { paths?: string[]; button?: string }
 type DialogOptions = Partial<Electron.OpenDialogOptions & Electron.SaveDialogOptions & Electron.MessageBoxOptions>;
 interface MenuHit { path: string[]; item: MenuItem }
 
-function open({ dir, win, host, log }: { dir: string; win: BrowserWindow; host: Host; log: (line: string) => void }) {
+function open({ dir, win, host, log, hidden = false }: { dir: string; win: BrowserWindow; host: Host; log: (line: string) => void; hidden?: boolean }) {
   fs.mkdirSync(path.join(dir, 'shots'), { recursive: true });
   const journal = path.join(dir, 'journal.jsonl');
   const write = (line: Record<string, unknown>) => { try { fs.appendFileSync(journal, JSON.stringify({ at: new Date().toISOString(), ...line }) + '\n'); } catch { /* the session folder went away */ } };
@@ -357,7 +357,8 @@ function open({ dir, win, host, log }: { dir: string; win: BrowserWindow; host: 
     fs.writeFileSync(path.join(dir, 'door.json'), JSON.stringify({ port: (server.address() as AddressInfo).port, pid: process.pid }));
     log(`[drive] a virtual user's session: ${dir}`);
   });
-  win.showInactive();               // drawn, so it can be pictured, without taking the keyboard from whoever is working
+  if (hidden) win.webContents.setFrameRate(30);   // offscreen: drawn for pictures only, nothing on the screen
+  else win.showInactive();          // drawn, so it can be pictured, without taking the keyboard from whoever is working
 }
 
 export { open, parseKey, accelKey };

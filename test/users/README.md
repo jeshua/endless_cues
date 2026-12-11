@@ -44,6 +44,8 @@ A virtual user touches the app only through `bin/ec-user.ts`, which talks to a d
 
 There is no command that edits or plays a show except through the window. A session runs like the smoke test: silent, its own settings folder, never the front window, and no network ports unless it was started with `--net` (one such session at a time, and it refuses to start beside a running Endless Cues). A session started with `--hardware` (implied `--net`) also has this computer's sound output, MIDI ports and USB DMX interfaces, as a person's copy does: for testing on real equipment, never for the virtual users.
 
+A session started with `--hidden` is drawn offscreen at twice its size and never appears on the screen; the website's pictures of the app are taken that way, in every language, by `bin/ec-shots.ts` (`node bin/ec-shots.js --site`: the five of them in nine languages in a few minutes).
+
 Everything a user does is written to `journal.jsonl`. `collect.ts` counts actions per task from the journal, not from what the user says.
 
 ## The report

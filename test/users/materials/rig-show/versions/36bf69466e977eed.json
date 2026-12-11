@@ -1,0 +1,472 @@
+{
+  "format": "endless-cues-show",
+  "version": 1,
+  "id": "show_d20f138d",
+  "title": "Sea Show",
+  "notes": "",
+  "modules": {
+    "backup-link": {
+      "patch": "",
+      "enabled": false,
+      "passcode": "",
+      "role": "main"
+    },
+    "lighting-desk": {
+      "enabled": false,
+      "host": "",
+      "kind": "etc-eos",
+      "list": 1,
+      "listenPort": 8001,
+      "port": 8000
+    },
+    "osc-control": {
+      "enabled": false,
+      "replyPort": 53001
+    },
+    "show-feedback": {
+      "patch": "",
+      "enabled": false,
+      "prefix": "/endlesscues"
+    },
+    "web-remote": {
+      "control": true,
+      "enabled": false,
+      "key": "",
+      "port": 8137
+    }
+  },
+  "settings": {
+    "audio": {
+      "buses": [
+        {
+          "id": "music",
+          "name": "Music",
+          "db": 0,
+          "kind": "music"
+        },
+        {
+          "id": "effects",
+          "name": "Effects",
+          "db": 0,
+          "kind": "effects"
+        },
+        {
+          "id": "vocals",
+          "name": "Vocals",
+          "db": 0,
+          "kind": "voice"
+        }
+      ],
+      "levels": {
+        "max": 12,
+        "min": -60
+      },
+      "limiter": true,
+      "masterDb": 0,
+      "monitor": {
+        "db": -12,
+        "on": false,
+        "out": 3
+      },
+      "sortNew": false
+    },
+    "backup": {
+      "keep": 30,
+      "minutes": 5
+    },
+    "editing": {
+      "autoNumber": true,
+      "lockPlayhead": true,
+      "longSoundsToMusic": false,
+      "numberStep": 1
+    },
+    "go": {
+      "doubleGoProtection": 0.3,
+      "panicFade": 1
+    },
+    "light": {
+      "fixtures": [],
+      "groups": [],
+      "instruments": [],
+      "on": false,
+      "panicBlackout": false,
+      "rate": 40,
+      "universes": []
+    },
+    "mics": {
+      "input": "",
+      "on": false,
+      "strips": [],
+      "voices": {}
+    },
+    "midi": {
+      "commands": {
+        "go": "",
+        "next": "",
+        "panic": "",
+        "pause": "",
+        "previous": "",
+        "resume": ""
+      },
+      "deviceId": 1,
+      "mscIn": false,
+      "output": ""
+    },
+    "network": {
+      "commands": {
+        "go": "",
+        "next": "",
+        "panic": "",
+        "pause": "",
+        "previous": "",
+        "resume": ""
+      },
+      "inputPort": 53000,
+      "listen": false,
+      "patches": []
+    },
+    "rig": {
+      "checks": [
+        {
+          "id": "k1",
+          "text": "Fresh batteries in the lantern"
+        },
+        {
+          "id": "k2",
+          "text": "Doorbell taped under the table"
+        }
+      ],
+      "devices": [
+        {
+          "id": "lantern",
+          "name": "Lantern",
+          "alive": {
+            "every": 2,
+            "how": "ask",
+            "reply": "/ec/here",
+            "send": "/ec/hello"
+          },
+          "commands": [
+            {
+              "id": "look",
+              "label": "Look",
+              "params": [
+                {
+                  "default": 1,
+                  "key": "n",
+                  "kind": "number",
+                  "label": "Look (0 is its own)",
+                  "max": 8,
+                  "min": 0,
+                  "whole": true
+                }
+              ],
+              "template": "/ec/look {n}"
+            },
+            {
+              "id": "color",
+              "label": "Colour",
+              "params": [
+                {
+                  "default": 255,
+                  "key": "r",
+                  "kind": "number",
+                  "label": "Red (0–255)",
+                  "max": 255,
+                  "min": 0,
+                  "whole": true
+                },
+                {
+                  "default": 160,
+                  "key": "g",
+                  "kind": "number",
+                  "label": "Green (0–255)",
+                  "max": 255,
+                  "min": 0,
+                  "whole": true
+                },
+                {
+                  "default": 60,
+                  "key": "b",
+                  "kind": "number",
+                  "label": "Blue (0–255)",
+                  "max": 255,
+                  "min": 0,
+                  "whole": true
+                }
+              ],
+              "template": "/ec/color {r} {g} {b}"
+            },
+            {
+              "id": "level",
+              "fade": "level",
+              "label": "Level",
+              "params": [
+                {
+                  "default": 1,
+                  "key": "level",
+                  "kind": "number",
+                  "label": "Level (0–1)",
+                  "max": 1,
+                  "min": 0
+                }
+              ],
+              "template": "/ec/level {level}"
+            },
+            {
+              "id": "effect",
+              "label": "Effect",
+              "params": [
+                {
+                  "default": "breathe",
+                  "key": "name",
+                  "kind": "enum",
+                  "label": "Effect",
+                  "options": [
+                    "steady",
+                    "breathe",
+                    "pulse",
+                    "flicker"
+                  ]
+                }
+              ],
+              "template": "/ec/effect {name}"
+            },
+            {
+              "id": "on",
+              "label": "On (its last look)",
+              "params": [],
+              "template": "/ec/on"
+            },
+            {
+              "id": "off",
+              "label": "Off (dark)",
+              "params": [],
+              "template": "/ec/off"
+            },
+            {
+              "id": "identify",
+              "label": "Identify",
+              "params": [],
+              "template": "/ec/identify"
+            }
+          ],
+          "host": "127.0.0.1",
+          "kind": "prop",
+          "model": "ec-prop-light",
+          "port": 53100,
+          "protocol": "udp",
+          "reports": [
+            {
+              "arg": 2,
+              "from": "/ec/here",
+              "key": "fw",
+              "label": "Firmware"
+            },
+            {
+              "arg": 3,
+              "from": "/ec/here",
+              "key": "state",
+              "label": "Doing"
+            },
+            {
+              "arg": 5,
+              "from": "/ec/here",
+              "key": "signal",
+              "label": "Signal",
+              "unit": "dBm",
+              "warnBelow": -70
+            },
+            {
+              "arg": 6,
+              "from": "/ec/here",
+              "key": "battery",
+              "label": "Battery",
+              "none": -1,
+              "unit": "%",
+              "warnBelow": 25
+            }
+          ],
+          "resend": 3,
+          "test": "identify",
+          "via": "osc"
+        },
+        {
+          "id": "prop_switch",
+          "name": "Doorbell",
+          "alive": {
+            "every": 2,
+            "how": "ask",
+            "reply": "/ec/here",
+            "send": "/ec/hello"
+          },
+          "commands": [
+            {
+              "id": "on",
+              "label": "On",
+              "params": [],
+              "template": "/ec/on"
+            },
+            {
+              "id": "off",
+              "label": "Off",
+              "params": [],
+              "template": "/ec/off"
+            },
+            {
+              "id": "pulse",
+              "label": "Pulse",
+              "params": [
+                {
+                  "default": 500,
+                  "key": "ms",
+                  "kind": "number",
+                  "label": "On for (ms)",
+                  "max": 60000,
+                  "min": 1,
+                  "whole": true
+                }
+              ],
+              "template": "/ec/pulse {ms}"
+            },
+            {
+              "id": "level",
+              "fade": "level",
+              "label": "Position (a servo)",
+              "params": [
+                {
+                  "default": 1,
+                  "key": "level",
+                  "kind": "number",
+                  "label": "Position (0–1)",
+                  "max": 1,
+                  "min": 0
+                }
+              ],
+              "template": "/ec/level {level}"
+            },
+            {
+              "id": "identify",
+              "label": "Identify",
+              "params": [],
+              "template": "/ec/identify"
+            }
+          ],
+          "host": "127.0.0.1",
+          "kind": "prop",
+          "model": "ec-prop-switch",
+          "port": 53101,
+          "protocol": "udp",
+          "reports": [
+            {
+              "arg": 2,
+              "from": "/ec/here",
+              "key": "fw",
+              "label": "Firmware"
+            },
+            {
+              "arg": 3,
+              "from": "/ec/here",
+              "key": "state",
+              "label": "Doing"
+            },
+            {
+              "arg": 5,
+              "from": "/ec/here",
+              "key": "signal",
+              "label": "Signal",
+              "unit": "dBm",
+              "warnBelow": -70
+            },
+            {
+              "arg": 6,
+              "from": "/ec/here",
+              "key": "battery",
+              "label": "Battery",
+              "none": -1,
+              "unit": "%",
+              "warnBelow": 25
+            }
+          ],
+          "resend": 3,
+          "test": "identify",
+          "via": "osc"
+        }
+      ],
+      "script": ""
+    },
+    "templates": {},
+    "timecode": {
+      "catchUp": true,
+      "channel": 1,
+      "follow": true,
+      "input": "",
+      "rate": "30",
+      "source": "off"
+    }
+  },
+  "lists": [
+    {
+      "id": "list_935afba0",
+      "name": "Main",
+      "cues": [
+        {
+          "id": "c_08709d7b",
+          "type": "audio",
+          "number": "1",
+          "name": "Sea wash",
+          "file": "01 sea wash.wav"
+        },
+        {
+          "id": "c_2a2b0b68",
+          "type": "device",
+          "number": "1.1",
+          "command": "effect",
+          "device": "lantern"
+        },
+        {
+          "id": "c_7661a81a",
+          "type": "device",
+          "number": "1.5",
+          "command": "pulse",
+          "device": "prop_switch"
+        },
+        {
+          "id": "c_612afc0e",
+          "type": "audio",
+          "number": "2",
+          "name": "Gulls",
+          "file": "02 gulls FINAL.wav"
+        },
+        {
+          "id": "c_81c03772",
+          "type": "audio",
+          "number": "3",
+          "name": "Foghorn",
+          "file": "03 foghorn.wav"
+        },
+        {
+          "id": "c_857c790c",
+          "type": "audio",
+          "number": "4",
+          "name": "Lamp hum loop",
+          "file": "04 lamp hum loop.wav"
+        },
+        {
+          "id": "c_4839b13b",
+          "type": "audio",
+          "number": "5",
+          "name": "Storm",
+          "file": "05 storm v2.wav"
+        },
+        {
+          "id": "c_f7ee6d90",
+          "type": "audio",
+          "number": "6",
+          "name": "Bows",
+          "file": "06 bows.wav"
+        }
+      ]
+    }
+  ]
+}

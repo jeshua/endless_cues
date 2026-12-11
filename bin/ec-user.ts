@@ -2,7 +2,8 @@
 /*!
  * A virtual user's hands, eyes and ears on the app (test/users/README.md).
  *
- *   ec-user <session> start [--net] [--hardware] [show.ecshow | workspace.qlab5]   open the app for this session
+ *   ec-user <session> start [--net] [--hardware] [--hidden] [show.ecshow | workspace.qlab5]   open the app for this session
+ *       --hidden: drawn offscreen at 2×, never on the screen (for pictures: bin/ec-shots.ts)
  *       --hardware (implies --net): this computer's sound output, MIDI and USB DMX, as a person's copy has them
  *   ec-user <session> look                       a picture of the window (its path) and what is on it, as text
  *   ec-user <session> click <x> <y> [--double] [--right] [--shift] [--cmd] [--alt]
@@ -84,7 +85,7 @@ async function start() {
   const file = words[0] ? path.resolve(words[0]) : null;
   if (file && !fs.existsSync(file)) fail(`There is no ${file}`);
   const out = fs.openSync(path.join(dir, 'app.log'), 'a');
-  const child = spawn(require('electron'), [ROOT, `--drive=${dir}`, ...(net ? ['--drive-net'] : []), ...(hardware ? ['--drive-hardware'] : []), ...(file ? [file] : [])], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, EC_LOG: '1' } });
+  const child = spawn(require('electron'), [ROOT, `--drive=${dir}`, ...(net ? ['--drive-net'] : []), ...(hardware ? ['--drive-hardware'] : []), ...(flags.has('--hidden') ? ['--drive-hidden'] : []), ...(file ? [file] : [])], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, EC_LOG: '1' } });
   child.unref();
   for (let i = 0; i < 150 && !door(); i++) await sleep(200);
   if (!door()) fail('The app did not open. See app.log in the session folder.');

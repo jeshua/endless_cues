@@ -150,6 +150,9 @@ const SMOKE = process.argv.some((a) => a.startsWith('--smoke'));
 const DRIVE = (process.argv.find((a) => a.startsWith('--drive=')) || '').slice(8);
 const DRIVE_NET = !!DRIVE && process.argv.includes('--drive-net');   // this session may open network ports
 const DRIVE_DEVICES = DRIVE_NET && process.argv.includes('--drive-hardware');   // and this computer's sound, MIDI and serial ports
+// --drive-hidden: the window is drawn offscreen, never on the screen, at twice its size as on a Retina display, so
+// pictures of it (bin/ec-shots.ts) come out the same on any computer and nothing appears while they are taken
+const DRIVE_HIDDEN = !!DRIVE && process.argv.includes('--drive-hidden');
 const TEST = SMOKE || !!DRIVE;
 const RENDERER = path.join(__dirname, '../renderer');
 import VERSION_json from '../../package.json'; const VERSION = VERSION_json.version;
@@ -344,7 +347,7 @@ function createWindow() {
     // macOS: the window's own buttons sit in our title bar. Windows and Linux keep their native frame and menu bar.
     ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 } } : { autoHideMenuBar: false }),
     title: APP_NAME,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, offscreen: false },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, offscreen: DRIVE_HIDDEN ? { deviceScaleFactor: 2 } : false },
   });
   win.loadURL('ec://app/index.html');
   host.addView(win.webContents);
@@ -834,7 +837,7 @@ app.whenReady().then(async () => {
   // A show computer does not go to sleep mid-performance.
   powerSaveBlocker.start('prevent-display-sleep');
 
-  if (DRIVE) require('./drive').open({ dir: path.resolve(DRIVE), win, host, log });
+  if (DRIVE) require('./drive').open({ dir: path.resolve(DRIVE), win, host, log, hidden: DRIVE_HIDDEN });
   if (SMOKE) require('./smoke').run({ app, host, win, log, makeDemo }).then((code: number) => { host.stop(); app.exit(code); });
 });
 
