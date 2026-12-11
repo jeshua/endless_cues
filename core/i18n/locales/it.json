@@ -385,7 +385,7 @@
  "a fixture needs at least one parameter": "un proiettore deve avere almeno un parametro",
  "A heading. Never plays.": "Un titolo. Non parte mai.",
  "a hotkey this cannot hold (one with ⌘ or ctrl, or not a letter, digit or F-key)": "un tasto rapido che qui non si può usare (con ⌘ o ctrl, o che non è una lettera, una cifra o un tasto F)",
- "a hotkey with no key set": "un tasto rapido senza tasto impostato",
+ "a hotkey with no key set": "una scorciatoia senza tasto assegnato",
  "A key that fires it: \"7\", \"shift+b\", \"F5\". Not the app’s own keys.": "Un tasto che la avvia: \"7\", \"shift+b\", \"F5\". Non i tasti dell’app.",
  "A label only.": "Solo un’etichetta.",
  "a level pulled from another cue (“= cue …”) is not read here: type the level": "un livello preso da un’altra cue (“= cue …”) qui non si legge: scrivi il livello",
@@ -903,8 +903,8 @@
   "other": "aveva {n} effetti audio: non riportati"
  },
  "had {n} destinations; only the first ({address}) is kept": "aveva {n} destinazioni; si tiene solo la prima ({address})",
- "had {triggers}: not carried over": "aveva {triggers}: non riportati",
- "had {triggers}: not carried over (give it its time again on its Triggers tab)": "aveva {triggers}: non riportati (reimposta l’orario nella scheda Trigger)",
+ "had {triggers}: not carried over": "aveva {triggers}: non riportato",
+ "had {triggers}: not carried over (give it its time again on its Triggers tab)": "aveva {triggers}: non riportato (reimposta l’orario nella scheda Trigger)",
  "had a parametric or custom {curves}: it came across as QLab’s S-curve on a fader (its Curve tab)": "aveva {curves} parametriche o personalizzate: ora sono la curva a S di QLab su un fader (la sua scheda Curva)",
  "had a play count and slices: the slices’ counts are kept, the play count of the whole is not": "aveva ripetizioni e slice: si tengono le ripetizioni delle slice, non quelle dell’insieme",
  "had an integrated fade envelope, which was not in a form this reads: draw it on the waveform (Time & Loops ▸ Draw a level envelope)": "aveva un inviluppo di fade integrato in un formato non supportato: disegnalo sulla forma d’onda (Tempo e loop ▸ Disegna un inviluppo di livello)",
@@ -3655,5 +3655,5 @@
  "a voice message with no kind of message saved": "un messaggio di canale senza genere salvato",
  "an empty SysEx message (QLab sends nothing for it either)": "un messaggio SysEx vuoto (anche QLab non invia nulla)",
  "an MSC message with command {command} in format {format}, which MSC does not have": "un messaggio MSC con il comando {command} nel formato {format}, che in MSC non esiste",
- "no message at all (the cue has no MIDI fields saved)": "nessun messaggio (il cue non ha campi MIDI salvati)"
+ "no message at all (the cue has no MIDI fields saved)": "nessun messaggio (la cue non ha campi MIDI salvati)"
 }

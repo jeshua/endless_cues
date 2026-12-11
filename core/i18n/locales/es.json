@@ -385,7 +385,7 @@
  "a fixture needs at least one parameter": "un aparato necesita al menos un parámetro",
  "A heading. Never plays.": "Un encabezado. Nunca suena.",
  "a hotkey this cannot hold (one with ⌘ or ctrl, or not a letter, digit or F-key)": "una tecla rápida que no se admite (con ⌘ o ctrl, o que no es letra, dígito ni tecla de función)",
- "a hotkey with no key set": "una tecla rápida sin tecla asignada",
+ "a hotkey with no key set": "un atajo de teclado sin tecla asignada",
  "A key that fires it: \"7\", \"shift+b\", \"F5\". Not the app’s own keys.": "Una tecla que la dispara: \"7\", \"shift+b\", \"F5\". No las teclas de la propia app.",
  "A label only.": "Solo una etiqueta.",
  "a level pulled from another cue (“= cue …”) is not read here: type the level": "un nivel tomado de otra cue («= cue …») no se lee aquí: escribe el nivel",
@@ -3655,5 +3655,5 @@
  "a voice message with no kind of message saved": "un mensaje de voz sin tipo guardado",
  "an empty SysEx message (QLab sends nothing for it either)": "un mensaje SysEx vacío (QLab tampoco envía nada)",
  "an MSC message with command {command} in format {format}, which MSC does not have": "un mensaje MSC con el comando {command} en el formato {format}, que MSC no tiene",
- "no message at all (the cue has no MIDI fields saved)": "ningún mensaje (el cue no tiene campos MIDI guardados)"
+ "no message at all (the cue has no MIDI fields saved)": "ningún mensaje (la cue no tiene campos MIDI guardados)"
 }
