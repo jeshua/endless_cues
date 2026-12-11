@@ -5,12 +5,14 @@
  *
  *   node examples/make-demo.js [folder]        default: ./examples/Demo.ecshow
  *
- * Also used by the app (File ▸ Open the Demo Show) and by the smoke test.
+ * Also used by the app (File ▸ Open the Demo Show) and by the smoke test. Its words are in the app's language when
+ * it is made (core/i18n: English from the command line and in a test run); once made, they are the show's own.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import * as show from '../core/show/show';
 import { applyOps } from '../core/show/ops';
+import { t } from '../core/i18n/i18n';
 
 const RATE = 44100;
 
@@ -55,8 +57,8 @@ function underscore() {
   for (let b = 0; b < bars * 4; b++) { beats.push(+(b * beat).toFixed(4)); if (b % 4 === 0) downbeats.push(+(b * beat).toFixed(4)); }
   const sec = 16 * beat;
   return { L, R, secs, beats, downbeats,
-    loops: [0, 1, 2, 3].map((k) => ({ start: k * sec, end: (k + 1) * sec, bars: 4, name: `Section ${'ABCD'[k]}` })),
-    markers: [0, 1, 2, 3].map((k) => ({ at: k * sec, name: `Section ${'ABCD'[k]}` })) };
+    loops: [0, 1, 2, 3].map((k) => ({ start: k * sec, end: (k + 1) * sec, bars: 4, name: t('Section {letter}', { letter: 'ABCD'[k] }) })),
+    markers: [0, 1, 2, 3].map((k) => ({ at: k * sec, name: t('Section {letter}', { letter: 'ABCD'[k] }) })) };
 }
 
 function rain(secs = 12) {
@@ -104,36 +106,42 @@ function makeDemo(dir: string) {
   const th = thunder(); writeWav(path.join(media, 'thunder.wav'), th.L, th.R);
   const be = bell(); writeWav(path.join(media, 'bell.wav'), be.L, be.R);
 
-  let doc = show.newShow('Demo show');
-  doc.notes = 'A small show that uses most of what Endless Cues does. Press Space.';
-  doc.settings.network.patches = [{ id: 'desk', name: 'Lighting desk (example)', host: '127.0.0.1', port: 8000 }];
+  let doc = show.newShow(t('Demo show'));
+  doc.notes = t('A small show that uses most of what Endless Cues does. Press Space.');
+  doc.lists[0].name = t('Main');
+  const BUSES: Record<string, string> = { music: t('Music'), effects: t('Effects'), vocals: t('Vocals') };
+  for (const b of doc.settings.audio.buses) b.name = BUSES[b.id] || b.name;
+  doc.settings.network.patches = [{ id: 'desk', name: t('Lighting desk (example)'), host: '127.0.0.1', port: 8000 }];
   doc = applyOps(doc, [
-    { op: 'cue.add', ref: 'pre', cue: { type: 'audio', number: '1', name: 'Preshow underscore', file: 'media/underscore.wav', bus: 'music', gainDb: -8, loop: true, fadeIn: 3,
-      notes: 'House open. The underscore loops until Scene 1.', color: 'blue', markers: u.markers, loops: u.loops, beats: u.beats, downbeats: u.downbeats } },
-    { op: 'cue.add', cue: { type: 'light', number: 'LQ1', name: 'House to half', lightCue: '1' } },
-    { op: 'cue.add', ref: 's1', cue: { type: 'group', number: '2', name: 'Scene 1 — the storm arrives', fadeOthers: 4, color: 'green',
-      notes: 'One GO: the preshow fades out, rain in, a bell two seconds later, and the desk is told.',
+    { op: 'cue.add', ref: 'pre', cue: { type: 'audio', number: '1', name: t('Preshow underscore'), file: 'media/underscore.wav', bus: 'music', gainDb: -8, loop: true, fadeIn: 3,
+      notes: t('House open. The underscore loops until Scene 1.'), color: 'blue', markers: u.markers, loops: u.loops, beats: u.beats, downbeats: u.downbeats } },
+    // i18n: the auditorium lights going to half, a Light cue's name in the demo show
+    { op: 'cue.add', cue: { type: 'light', number: 'LQ1', name: t('House to half'), lightCue: '1' } },
+    { op: 'cue.add', ref: 's1', cue: { type: 'group', number: '2', name: t('Scene 1 — the storm arrives'), fadeOthers: 4, color: 'green',
+      notes: t('One GO: the preshow fades out, rain in, a bell two seconds later, and the desk is told.'),
       children: [
-        { type: 'audio', ref: 'rain', name: 'Rain', file: 'media/rain.wav', bus: 'effects', gainDb: -6, loop: true, fadeIn: 2 },
-        { type: 'audio', name: 'Bell', file: 'media/bell.wav', bus: 'effects', gainDb: -4, preWait: 2 },
-        { type: 'network', name: 'Desk: storm look', patch: 'desk', message: '/eos/cue/1/2/fire' },
+        { type: 'audio', ref: 'rain', name: t('Rain'), file: 'media/rain.wav', bus: 'effects', gainDb: -6, loop: true, fadeIn: 2 },
+        { type: 'audio', name: t('Bell'), file: 'media/bell.wav', bus: 'effects', gainDb: -4, preWait: 2 },
+        { type: 'network', name: t('Desk: storm look'), patch: 'desk', message: '/eos/cue/1/2/fire' },
       ] } },
-    { op: 'cue.add', cue: { type: 'group', number: '3', name: 'Thunder (rain ducks under it)', color: 'orange',
-      notes: 'On “…and the sky answered.”',
+    { op: 'cue.add', cue: { type: 'group', number: '3', name: t('Thunder (rain ducks under it)'), color: 'orange',
+      notes: t('On “…and the sky answered.”'),
       children: [
-        { type: 'audio', ref: 'th', name: 'Thunder', file: 'media/thunder.wav', bus: 'effects', gainDb: 0 },
-        { type: 'fade', name: 'Rain dips', target: '@rain', db: -10, duration: 0.4, relative: true },
-        { type: 'fade', name: 'Rain returns', target: '@rain', db: 0, duration: 2.5, relative: true, preWait: 4 },
+        { type: 'audio', ref: 'th', name: t('Thunder'), file: 'media/thunder.wav', bus: 'effects', gainDb: 0 },
+        { type: 'fade', name: t('Rain dips'), target: '@rain', db: -10, duration: 0.4, relative: true },
+        { type: 'fade', name: t('Rain returns'), target: '@rain', db: 0, duration: 2.5, relative: true, preWait: 4 },
       ] } },
-    { op: 'cue.add', cue: { type: 'wait', number: '4', name: 'Beat', duration: 1.5, continue: 'auto-follow' } },
-    { op: 'cue.add', cue: { type: 'audio', number: '5', name: 'Bell (follows the beat)', file: 'media/bell.wav', bus: 'effects', gainDb: -8 } },
-    { op: 'cue.add', cue: { type: 'fade', number: '6', name: 'Rain out', target: '@rain', db: -60, duration: 6, stopTarget: true } },
-    { op: 'cue.add', cue: { type: 'memo', number: '7', name: 'Interval', color: 'grey', notes: '15 minutes.' } },
-    { op: 'cue.add', ref: 'under', cue: { type: 'audio', number: '8', name: 'Act 2 underscore', file: 'media/underscore.wav', bus: 'music', gainDb: -6, color: 'blue',
-      notes: 'Hold it in a section from the loop lane if the scene runs long.', markers: u.markers, loops: u.loops, beats: u.beats, downbeats: u.downbeats, fadeOut: 4 } },
-    { op: 'cue.add', cue: { type: 'group', number: '9', name: 'Bell on the next bar', onBeat: 'bar', notes: 'Quantised: waits for the underscore’s next downbeat.',
-      children: [{ type: 'audio', name: 'Bell', file: 'media/bell.wav', bus: 'effects', gainDb: -6 }] } },
-    { op: 'cue.add', cue: { type: 'group', number: '10', name: 'Blackout', fadeOthers: 3, color: 'red', children: [{ type: 'light', name: 'Blackout', lightCue: '99' }] } },
+    // i18n: a pause in the scene (a theatre beat), the name of a Wait cue in the demo show
+    { op: 'cue.add', cue: { type: 'wait', number: '4', name: t('Beat'), duration: 1.5, continue: 'auto-follow' } },
+    { op: 'cue.add', cue: { type: 'audio', number: '5', name: t('Bell (follows the beat)'), file: 'media/bell.wav', bus: 'effects', gainDb: -8 } },
+    { op: 'cue.add', cue: { type: 'fade', number: '6', name: t('Rain out'), target: '@rain', db: -60, duration: 6, stopTarget: true } },
+    // i18n: the break between acts (intermission), a Memo cue's name in the demo show
+    { op: 'cue.add', cue: { type: 'memo', number: '7', name: t('Interval'), color: 'grey', notes: t('15 minutes.') } },
+    { op: 'cue.add', ref: 'under', cue: { type: 'audio', number: '8', name: t('Act 2 underscore'), file: 'media/underscore.wav', bus: 'music', gainDb: -6, color: 'blue',
+      notes: t('Hold it in a section from the loop lane if the scene runs long.'), markers: u.markers, loops: u.loops, beats: u.beats, downbeats: u.downbeats, fadeOut: 4 } },
+    { op: 'cue.add', cue: { type: 'group', number: '9', name: t('Bell on the next bar'), onBeat: 'bar', notes: t('Quantised: waits for the underscore’s next downbeat.'),
+      children: [{ type: 'audio', name: t('Bell'), file: 'media/bell.wav', bus: 'effects', gainDb: -6 }] } },
+    { op: 'cue.add', cue: { type: 'group', number: '10', name: t('Blackout'), fadeOthers: 3, color: 'red', children: [{ type: 'light', name: t('Blackout'), lightCue: '99' }] } },
   ]).doc;
   fs.writeFileSync(path.join(dir, 'show.json'), show.stringify(doc));
   return dir;

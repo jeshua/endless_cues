@@ -1819,6 +1819,12 @@
   ],
   "note": "a placeholder: a time typed as minutes:seconds, or seconds"
  },
+ "15 minutes.": {
+  "where": [
+   "examples/make-demo.ts"
+  ],
+  "note": "the break between acts (intermission), a Memo cue's name in the demo show"
+ },
  "250 Hz shelf": {
   "where": [
    "app/renderer/Routing.ts"
@@ -2380,6 +2386,11 @@
    "core/net/midi.ts"
   ]
  },
+ "A small show that uses most of what Endless Cues does. Press Space.": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "A sound of 30 s or more, added with no bus chosen.": {
   "where": [
    "app/renderer/Settings.ts"
@@ -2612,6 +2623,11 @@
  "across": {
   "where": [
    "app/renderer/Settings.ts"
+  ]
+ },
+ "Act 2 underscore": {
+  "where": [
+   "examples/make-demo.ts"
   ]
  },
  "Actions": {
@@ -3640,6 +3656,12 @@
   ],
   "note": "a choice in a list, shown as is in English (a value: translate it as a short word)"
  },
+ "Beat": {
+  "where": [
+   "examples/make-demo.ts"
+  ],
+  "note": "a pause in the scene (a theatre beat), the name of a Wait cue in the demo show"
+ },
  "Beat grid": {
   "where": [
    "core/show/cue-types.ts"
@@ -3694,6 +3716,16 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Bell": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
+ "Bell (follows the beat)": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "Bell 1": {
   "where": [
    "core/audio/chain.ts"
@@ -3705,6 +3737,11 @@
    "core/audio/chain.ts"
   ],
   "note": "a band of an eq"
+ },
+ "Bell on the next bar": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
  },
  "Below": {
   "where": [
@@ -3739,7 +3776,8 @@
  "Blackout": {
   "where": [
    "app/renderer/Lights.ts",
-   "app/renderer/Settings.ts"
+   "app/renderer/Settings.ts",
+   "examples/make-demo.ts"
   ]
  },
  "BLACKOUT · on": {
@@ -4972,6 +5010,11 @@
    "app/main/main.ts"
   ]
  },
+ "Demo show": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "Depth": {
   "where": [
    "core/audio/chain.ts",
@@ -5043,6 +5086,11 @@
  "Desk OSC port": {
   "where": [
    "app/main/modules/lighting-desk.ts"
+  ]
+ },
+ "Desk: storm look": {
+  "where": [
+   "examples/make-demo.ts"
   ]
  },
  "Devamp": {
@@ -5443,7 +5491,8 @@
  },
  "Effects": {
   "where": [
-   "core/audio/kinds.ts"
+   "core/audio/kinds.ts",
+   "examples/make-demo.ts"
   ]
  },
  "Email, if you’d like a reply": {
@@ -6927,6 +6976,11 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "Hold it in a section from the loop lane if the scene runs long.": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "hold next": {
   "where": [
    "app/renderer/Sidebar.ts"
@@ -7010,6 +7064,17 @@
   "where": [
    "core/show/cue-types.ts"
   ]
+ },
+ "House open. The underscore loops until Scene 1.": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
+ "House to half": {
+  "where": [
+   "examples/make-demo.ts"
+  ],
+  "note": "the auditorium lights going to half, a Light cue's name in the demo show"
  },
  "How early, before the beat, it starts.": {
   "where": [
@@ -7280,6 +7345,12 @@
   "where": [
    "app/renderer/Lights.ts"
   ]
+ },
+ "Interval": {
+  "where": [
+   "examples/make-demo.ts"
+  ],
+  "note": "the break between acts (intermission), a Memo cue's name in the demo show"
  },
  "into {cue}": {
   "where": [
@@ -8347,6 +8418,11 @@
   ],
   "note": "the name of a module, in Settings ▸ Integrations"
  },
+ "Lighting desk (example)": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "Lights": {
   "where": [
    "app/renderer/Lights.ts",
@@ -8837,6 +8913,11 @@
  "main": {
   "where": [
    "app/main/modules/backup-link.ts"
+  ]
+ },
+ "Main": {
+  "where": [
+   "examples/make-demo.ts"
   ]
  },
  "Main and backup": {
@@ -9372,7 +9453,8 @@
  },
  "Music": {
   "where": [
-   "core/audio/kinds.ts"
+   "core/audio/kinds.ts",
+   "examples/make-demo.ts"
   ]
  },
  "mute": {
@@ -10843,6 +10925,11 @@
    "app/renderer/Mics.ts"
   ]
  },
+ "On “…and the sky answered.”": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "On its bus": {
   "where": [
    "app/renderer/Routing.ts"
@@ -10962,6 +11049,11 @@
  "One for each {key} in the message: see PARAM FIELDS.": {
   "where": [
    "core/rig/devices.ts"
+  ]
+ },
+ "One GO: the preshow fades out, rain in, a bell two seconds later, and the desk is told.": {
+  "where": [
+   "examples/make-demo.ts"
   ]
  },
  "one of": {
@@ -11919,6 +12011,11 @@
    "app/renderer/SoundDesign.ts"
   ]
  },
+ "Preshow underscore": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "press a key…": {
   "where": [
    "app/renderer/Settings.ts"
@@ -12085,6 +12182,11 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Quantised: waits for the underscore’s next downbeat.": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "Quiet this long before it comes back": {
   "where": [
    "app/renderer/Kinds.ts"
@@ -12101,6 +12203,26 @@
    "core/audio/mics.ts"
   ],
   "note": "the name of a built-in sound-design preset"
+ },
+ "Rain": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
+ "Rain dips": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
+ "Rain out": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
+ "Rain returns": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
  },
  "Range": {
   "where": [
@@ -13098,6 +13220,11 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Scene 1 — the storm arrives": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "Script": {
   "where": [
    "core/show/cue-types.ts"
@@ -13123,6 +13250,11 @@
    "app/renderer/Sections.ts",
    "core/show/cue-types.ts",
    "core/show/sections.ts"
+  ]
+ },
+ "Section {letter}": {
+  "where": [
+   "examples/make-demo.ts"
   ]
  },
  "Section from Selection": {
@@ -16181,6 +16313,16 @@
    "core/audio/mics.ts"
   ]
  },
+ "Thunder": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
+ "Thunder (rain ducks under it)": {
+  "where": [
+   "examples/make-demo.ts"
+  ]
+ },
  "Tick": {
   "where": [
    "core/rig/check.ts"
@@ -16884,6 +17026,11 @@
  "View: read the show. Control: run it. Edit: change it, which only a passcode can allow. A sender gives a passcode with /connect <passcode>.": {
   "where": [
    "app/main/modules/osc-control.ts"
+  ]
+ },
+ "Vocals": {
+  "where": [
+   "examples/make-demo.ts"
   ]
  },
  "voice": {

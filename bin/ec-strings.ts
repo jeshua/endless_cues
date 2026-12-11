@@ -14,8 +14,8 @@ import { tableStrings } from '../core/i18n/tables';
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'core', 'i18n', 'strings.json');
-/** Where the strings are: the app and core, not the tests, the smoke run, the test-run driver or the command lines. */
-const DIRS = ['app', 'core'];
+/** Where the strings are: the app, core and the demo show, not the tests, the smoke run, the test-run driver or the command lines. */
+const DIRS = ['app', 'core', 'examples'];
 const SKIP = (rel: string) => /(^|\/)(vendor|fixtures|firmware|node_modules)\//.test(rel) || /\/smoke[-.]/.test(rel) || /app\/main\/drive\.ts$/.test(rel) || rel.endsWith('.d.ts');
 
 export interface Found { text: string; one?: string; where: string; note?: string }
