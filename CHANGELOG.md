@@ -21,6 +21,8 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **The demo show in your language.** File ▸ Open the Demo Show makes it in the app's language: its cue names, notes, list and buses.
+- **Translation fixes**: the Versions drawer no longer runs past its edge in longer languages, and its author, times, changed fields and a new version's note are translated; so are a device's reports on the Rig. The Rig no longer says nothing needs you while a checklist line is still to tick. The QLab import report has its missing space back.
 
 ## 0.3.0-beta.1 · 2026-12-10
 - **Public Beta.** The app is now called Endless Cues Public Beta. Your settings and shows carry over. If you had signed in to the assistant or given it a key, you may be asked for it again after this update (the keychain knows the app by its name).
