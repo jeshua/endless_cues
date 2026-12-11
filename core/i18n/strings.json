@@ -2189,6 +2189,11 @@
    "app/renderer/Settings.ts"
   ]
  },
+ "a message of a type this does not know (type {type})": {
+  "where": [
+   "core/import/qlab.ts"
+  ]
+ },
  "a mic": {
   "where": [
    "app/renderer/Mics.ts"
@@ -2490,6 +2495,12 @@
    "core/kit/kit.ts"
   ]
  },
+ "a SysEx message this could not read as bytes (“{bytes}”)": {
+  "where": [
+   "core/import/qlab.ts"
+  ],
+  "note": "these follow “was a MIDI cue with …”"
+ },
  "A take is being replayed: stop it first.": {
   "where": [
    "app/main/host.ts"
@@ -2563,6 +2574,16 @@
  "A voice in a cave: long, dark echoes.": {
   "where": [
    "core/audio/mics.ts"
+  ]
+ },
+ "a voice message of a kind this does not know (status {status})": {
+  "where": [
+   "core/import/qlab.ts"
+  ]
+ },
+ "a voice message with no kind of message saved": {
+  "where": [
+   "core/import/qlab.ts"
   ]
  },
  "a voice needs a name": {
@@ -3162,6 +3183,12 @@
    "app/renderer/Rig.ts"
   ]
  },
+ "an empty SysEx message (QLab sends nothing for it either)": {
+  "where": [
+   "core/import/qlab.ts"
+  ],
+  "note": "these follow “was a MIDI cue with …”"
+ },
  "An enum: the values it may take.": {
   "where": [
    "core/rig/devices.ts"
@@ -3170,6 +3197,11 @@
  "An installed font, by name. Empty: the system’s sans-serif.": {
   "where": [
    "core/show/cue-types.ts"
+  ]
+ },
+ "an MSC message with command {command} in format {format}, which MSC does not have": {
+  "where": [
+   "core/import/qlab.ts"
   ]
  },
  "an odd number of hex digits: each byte is two": {
@@ -10051,6 +10083,11 @@
  "no list called {name}": {
   "where": [
    "app/main/host.ts"
+  ]
+ },
+ "no message at all (the cue has no MIDI fields saved)": {
+  "where": [
+   "core/import/qlab.ts"
   ]
  },
  "No mic rig yet: View ▸ Mics.": {

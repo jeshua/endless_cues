@@ -284,11 +284,12 @@ function mscBytes(q: Archived): string {
 
 /** Why a QLab MIDI cue has no message here: what its fields held, in a few words. */
 function midiWhy(q: Archived): string {
-  if (q.messageType === 3) return text(q.rawString).trim() ? `a SysEx message this could not read as bytes (“${text(q.rawString).trim().slice(0, 40)}”)` : 'an empty SysEx message (QLab sends nothing for it either)';
-  if (q.messageType === 1) return q.status === undefined ? 'a voice message with no kind of message saved' : `a voice message of a kind this does not know (status ${q.status})`;
-  if (q.messageType === 2) return `an MSC message with command ${q.command ?? 'none'} in format ${q.commandFormat ?? 'none'}, which MSC does not have`;
-  if (q.messageType === undefined || q.messageType === null) return 'no message at all (the cue has no MIDI fields saved)';
-  return `a message of a type this does not know (type ${q.messageType})`;
+  // i18n: these follow “was a MIDI cue with …”
+  if (q.messageType === 3) return text(q.rawString).trim() ? t('a SysEx message this could not read as bytes (“{bytes}”)', { bytes: text(q.rawString).trim().slice(0, 40) }) : t('an empty SysEx message (QLab sends nothing for it either)');
+  if (q.messageType === 1) return q.status === undefined ? t('a voice message with no kind of message saved') : t('a voice message of a kind this does not know (status {status})', { status: String(q.status) });
+  if (q.messageType === 2) return t('an MSC message with command {command} in format {format}, which MSC does not have', { command: String(q.command ?? '–'), format: String(q.commandFormat ?? '–') });
+  if (q.messageType === undefined || q.messageType === null) return t('no message at all (the cue has no MIDI fields saved)');
+  return t('a message of a type this does not know (type {type})', { type: String(q.messageType) });
 }
 
 /**

@@ -3648,5 +3648,12 @@
  "no changes": "keine Änderungen",
  "renamed": "umbenannt",
  "Signal": "Signal",
- "you": "Sie"
+ "you": "Sie",
+ "a message of a type this does not know (type {type})": "einer Nachricht unbekannten Typs (Typ {type})",
+ "a SysEx message this could not read as bytes (“{bytes}”)": "einer SysEx-Nachricht, die sich nicht als Bytes lesen ließ („{bytes}“)",
+ "a voice message of a kind this does not know (status {status})": "einer Channel-Nachricht unbekannter Art (Status {status})",
+ "a voice message with no kind of message saved": "einer Channel-Nachricht ohne gespeicherte Art",
+ "an empty SysEx message (QLab sends nothing for it either)": "einer leeren SysEx-Nachricht (QLab sendet dafür auch nichts)",
+ "an MSC message with command {command} in format {format}, which MSC does not have": "einer MSC-Nachricht mit Befehl {command} im Format {format}, die es in MSC nicht gibt",
+ "no message at all (the cue has no MIDI fields saved)": "gar keiner Nachricht (im Cue sind keine MIDI-Felder gespeichert)"
 }

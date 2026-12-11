@@ -53,6 +53,11 @@ export function setLanguage(code: string, catalogue: Catalogue = {}) {
 }
 export const language = () => current;
 
+/** A label as it reads inside a sentence ("no file", "firmware 1.0"): lower-case, except in German, whose nouns keep
+ *  their capital ("keine Datei", "Firmware 1.0"); there only a label's leading little word is lowered ("auf Pegel"). */
+const DE_SMALL = /^(Auf|An|Bis|Für|In|Mit|Nach|Von|Vor|Zu|Zum|Zur|Der|Die|Das|Ein|Eine)(?= )/;
+export const inSentence = (label: string) => (current === 'de' ? label.replace(DE_SMALL, (w) => w.toLowerCase()) : label.toLowerCase());
+
 /**
  * The language to use: the one chosen on this computer, else the first of the system's preferred languages the app
  * has (by its full code, then by its language alone: `pt-PT` takes `pt-BR`, `zh-CN` and `zh` take `zh-Hans`), else English.

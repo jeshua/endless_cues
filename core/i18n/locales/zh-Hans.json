@@ -3555,5 +3555,12 @@
  "no changes": "没有更改",
  "renamed": "已重命名",
  "Signal": "信号",
- "you": "你"
+ "you": "你",
+ "a message of a type this does not know (type {type})": "一条类型未知的消息（类型 {type}）",
+ "a SysEx message this could not read as bytes (“{bytes}”)": "一条无法按字节读取的 SysEx 消息（“{bytes}”）",
+ "a voice message of a kind this does not know (status {status})": "一条种类未知的通道消息（状态 {status}）",
+ "a voice message with no kind of message saved": "一条没有保存种类的通道消息",
+ "an empty SysEx message (QLab sends nothing for it either)": "一条空的 SysEx 消息（QLab 也什么都不发）",
+ "an MSC message with command {command} in format {format}, which MSC does not have": "一条 MSC 消息，命令 {command}、格式 {format}，MSC 里没有这种组合",
+ "no message at all (the cue has no MIDI fields saved)": "没有任何消息（这个提示没有保存 MIDI 字段）"
 }

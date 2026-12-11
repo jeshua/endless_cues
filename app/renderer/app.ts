@@ -1,5 +1,5 @@
 // Endless Cues — the window. A view of the show host (app/main/host.ts): it sends commands and draws the state it is pushed.
-import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber, t, tn } from './lib.js';
+import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber, t, tn, inSentence } from './lib.js';
 import { CueList, ProposalBar, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
 import { SectionStrip, foldAll } from './Sections.js';
 import { Inspector } from './Inspector.js';
@@ -925,7 +925,7 @@ function App() {
         <button class="btn ghost small" disabled=${!s.show.canRedo} onClick=${() => cmd({ op: 'redo' })} title=${keys(t('Redo (⇧⌘Z)'))}>↷</button>`}
       ${(() => {
         // Save carries the count of what is not kept yet ("Save · 28"), and lists it when hovered; clean, it says Saved
-        const unsaved = s.show.dirty ? `${t('Not kept until you save:')}\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => t(f.label).toLowerCase()).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
+        const unsaved = s.show.dirty ? `${t('Not kept until you save:')}\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => inSentence(t(f.label))).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
         return html`<button class=${cx('btn small save', s.show.dirty && 'standby')} data-save disabled=${!s.show.dirty && !s.show.untitled} onClick=${() => saveVersion()} title=${unsaved + keys(t('Save the show and record a version (⌘S)'))}>${s.show.dirty ? t('Save · {n}', { n: pending.count }) : s.show.untitled ? t('Save') : t('Saved')}</button>`;
       })()}
       ${micsOn ? html`<button class=${cx('btn ghost small', drawer === 'mics' && 'on')} onClick=${() => setDrawer(drawer === 'mics' ? null : 'mics')} data-mics-button title=${keys(micsLost ? t('Mics (⌥⌘M): the input has gone') : t('Mics (⌥⌘M)'))}>${t('Mics')}${micsLost ? html` <span class="dot danger"></span>` : ''}</button>` : null}

@@ -1,7 +1,7 @@
 // The kinds of sound, in the window: a bus's kind and what it was offered (Settings ▸ Audio), ducking by kind,
 // and the chooser that shows what newly added sounds were taken for. What a kind means is core/audio/kinds.ts
 // (its table comes in `info.sound`); nothing here holds show state.
-import { html, useState, useEffect, useRef, cmd, edit, setCue, cx, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, cmd, edit, setCue, cx, t, tn, inSentence } from './lib.js';
 import type { State, Info, CueIndex } from './lib.js';
 import type { Bus, Settings } from '../../core/show/types';
 import type { DuckUnder } from '../../core/audio/kinds';
@@ -99,7 +99,7 @@ export function AddedChooser({ s, info, byId }: { s: State; info: Info; byId: Cu
       <span class="grow"></span><button class="btn small primary" data-added-done onClick=${() => cmd({ op: 'added-seen' })}>${t('Done')}</button></div>
     <div class="added-rows">${items.map((it) => { const cue = byId.get(it.id)!.cue, bus = cue.bus || 'effects'; return html`<div class="added-row" key=${it.id} data-added-row=${it.name}>
       <span class="name" title=${it.name}>${it.name}</span>
-      <span class="guess">${it.kind ? html`${t('sounds like')} <b>${t(S.kinds[it.kind].label).toLowerCase()}</b> <span class="dim">(${it.why})</span>` : html`<span class="dim">${t('not listened to ({why})', { why: it.why })}</span>`}${it.template ? html` <span class="dim">· ${t('bus from the template')}</span>` : it.kind && kinds[it.bus] !== it.kind ? html` <span class="dim">· ${t('the show has no {kind} bus', { kind: t(S.kinds[it.kind].label).toLowerCase() })}</span>` : null}</span>
+      <span class="guess">${it.kind ? html`${t('sounds like')} <b>${inSentence(t(S.kinds[it.kind].label))}</b> <span class="dim">(${it.why})</span>` : html`<span class="dim">${t('not listened to ({why})', { why: it.why })}</span>`}${it.template ? html` <span class="dim">· ${t('bus from the template')}</span>` : it.kind && kinds[it.bus] !== it.kind ? html` <span class="dim">· ${t('the show has no {kind} bus', { kind: t(S.kinds[it.kind].label).toLowerCase() })}</span>` : null}</span>
       <select data-added-bus=${it.name} value=${bus} onChange=${(e: Event) => setCue(it.id, { bus: (e.target as HTMLSelectElement).value }, 'bus')}>${buses.map((b) => html`<option key=${b.id} value=${b.id}>${b.name}</option>`)}</select>
       <label class="row-flex" title=${t('Loops until stopped')}><button class=${cx('switch', cue.loop && 'on')} onClick=${() => setCue(it.id, { loop: !cue.loop }, 'loop')}></button><span class="dim">${t('loop')}</span></label></div>`; })}</div>
   </div>`;

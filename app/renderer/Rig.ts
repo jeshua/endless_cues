@@ -4,7 +4,7 @@
 // the inspector draws a cue from core/show/cue-types.ts. This file also has the Device cue's part of the inspector.
 // Nothing here holds show state: a device changes through `device.add` / `device.set` / `device.remove`, a tick and
 // a Try are host commands, and what is kept in this view is only what is selected and what is typed but not yet sent.
-import { html, useState, useEffect, useRef, ec, cmd, edit, setCue, cx, keys, nextNumber, t, tn } from './lib.js';
+import { html, useState, useEffect, useRef, ec, cmd, edit, setCue, cx, keys, nextNumber, t, tn, inSentence } from './lib.js';
 import { TextBox } from './Inspector.js';
 import { Was } from './Sidebar.js';
 import { overrideLabel } from './Settings.js';
@@ -290,7 +290,7 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
   const whatIs = (d: Device) => html`${d.kind ? t(d.kind) : t('device')} · <span class="mono">${d.via === 'midi' ? t('MIDI out') : d.host ? `${d.host}${d.port ? `:${d.port}` : ''}` : t('no address')}</span>`;
   const deviceRow = (d: Device, where?: string) => { const it = deviceItem(d), lv: DeviceNow = live[d.id] || {}; const warns = (lv.reports || []).filter((r) => r.warn);
     return html`<${Row} key=${(where ? 'n:' : '') + d.id} item=${{ ...it, state: lv.state || it.state, text: it.text || lv.text }} where=${where} selected=${!where && picked === d.id} onPick=${() => setPicked(picked === d.id && !where ? null : d.id)} pendingDot=${!where && !!unsaved(d.id)}
-      meta=${where ? null : whatIs(d)} actions=${deviceActions(d, it)} extra=${[...(where ? [] : (lv.reports || []).filter((r) => !r.warn && given(r.value) && (r.key === 'fw' || r.key === 'signal')).map((r) => html`<span class="rt dim" key=${r.key}>${t(r.label).toLowerCase()} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)), ...warns.map((r) => html`<span class="rwarn" key=${r.key}><${Mark} state="look" />${t(r.label)} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)]} />`; };
+      meta=${where ? null : whatIs(d)} actions=${deviceActions(d, it)} extra=${[...(where ? [] : (lv.reports || []).filter((r) => !r.warn && given(r.value) && (r.key === 'fw' || r.key === 'signal')).map((r) => html`<span class="rt dim" key=${r.key}>${inSentence(t(r.label))} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)), ...warns.map((r) => html`<span class="rwarn" key=${r.key}><${Mark} state="look" />${t(r.label)} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)]} />`; };
   const added = (id: string) => { setPicked(id); setNaming(id); };
   const heard = rig.senders || [];
   const offered = (found || []).map(foundNow).filter((f) => !f.known || f.moved);

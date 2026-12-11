@@ -3648,5 +3648,12 @@
  "no changes": "sin cambios",
  "renamed": "renombrada",
  "Signal": "Señal",
- "you": "tú"
+ "you": "tú",
+ "a message of a type this does not know (type {type})": "un mensaje de un tipo que no reconoce (tipo {type})",
+ "a SysEx message this could not read as bytes (“{bytes}”)": "un mensaje SysEx que no pudo leer como bytes («{bytes}»)",
+ "a voice message of a kind this does not know (status {status})": "un mensaje de voz de un tipo que no reconoce (estado {status})",
+ "a voice message with no kind of message saved": "un mensaje de voz sin tipo guardado",
+ "an empty SysEx message (QLab sends nothing for it either)": "un mensaje SysEx vacío (QLab tampoco envía nada)",
+ "an MSC message with command {command} in format {format}, which MSC does not have": "un mensaje MSC con el comando {command} en el formato {format}, que MSC no tiene",
+ "no message at all (the cue has no MIDI fields saved)": "ningún mensaje (el cue no tiene campos MIDI guardados)"
 }

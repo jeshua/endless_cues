@@ -25,7 +25,7 @@ import { cleanLimits } from '../audio/curves';
 import * as rigDevices from '../rig/devices';
 import type { ShowDoc, Settings, Modules, Cue, CueList, CueIndex, Bus, Device } from './types';
 import type { EngineCue, EngineDoc } from '../engine/cue-engine';
-import { t, tn } from '../i18n/i18n';
+import { t, tn, inSentence } from '../i18n/i18n';
 
 const FORMAT = 'endless-cues-show';
 const VERSION = 1;
@@ -321,12 +321,12 @@ function problems(doc: ShowDoc): Problem[] {
       }
     }
     for (const f of fieldsOf(c.type)) {
-      if (f.required && (c[f.key] === undefined || c[f.key] === '')) out.push({ id: c.id, level: 'error', why: t('no {field}', { field: /^[A-Z]{2}/.test(f.label) ? t(f.label) : t(f.label).toLowerCase() }) });      // i18n: {field} is a cue's field, as “no file”, “no target”
+      if (f.required && (c[f.key] === undefined || c[f.key] === '')) out.push({ id: c.id, level: 'error', why: t('no {field}', { field: /^[A-Z]{2}/.test(f.label) ? t(f.label) : inSentence(t(f.label)) }) });      // i18n: {field} is a cue's field, as “no file”, “no target”
       if (f.kind === 'cue' && c[f.key]) {
         const aim = String(c[f.key]);
         const tc = byId.get(aim);
         if (!tc && f.lists && byId.lists.has(aim)) continue;                 // a whole cue list
-        if (!tc) out.push({ id: c.id, level: 'error', why: byId.lists.has(aim) ? t('targets a cue list; needs a cue') : f.key === 'target' ? t('its target is gone') : t('its {field} is gone', { field: t(f.label).toLowerCase() }) });
+        if (!tc) out.push({ id: c.id, level: 'error', why: byId.lists.has(aim) ? t('targets a cue list; needs a cue') : f.key === 'target' ? t('its target is gone') : t('its {field} is gone', { field: inSentence(t(f.label)) }) });
         else if (tc.type === 'section') out.push({ id: c.id, level: 'error', why: t('targets a section heading; needs a cue') });
         else if (f.targets && !f.targets.includes(tc.type)) out.push({ id: c.id, level: 'error', why: t('targets a {type} cue; needs {types}', { type: t(TYPES[tc.type].label), types: orList(f.targets.map((x) => t(TYPES[x].label))) }) });
       }

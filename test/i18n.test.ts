@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
-import { t, tn, setLanguage, pickLanguage, LANGUAGES, PSEUDO, type Catalogue, type Plural } from '../core/i18n/i18n';
+import { t, tn, setLanguage, pickLanguage, inSentence, LANGUAGES, PSEUDO, type Catalogue, type Plural } from '../core/i18n/i18n';
 import { DIR, load } from '../core/i18n/catalogues';
 import { scan, collect, render, type Entry } from '../bin/ec-strings';
 
@@ -18,6 +18,18 @@ test('English is its own key; a string with no translation is shown in English',
   assert.equal(t('Save'), 'Sichern');
   assert.equal(t('{name} is missing', { name: 'a.wav' }), 'a.wav fehlt');
   assert.equal(t('Open…'), 'Open…');
+  setLanguage('en');
+});
+
+test('a label inside a sentence: lower-case, but German keeps its nouns’ capitals', () => {
+  setLanguage('en');
+  assert.equal(inSentence('Firmware'), 'firmware');
+  setLanguage('de');
+  assert.equal(inSentence('Firmware'), 'Firmware');
+  assert.equal(inSentence('Auf Pegel'), 'auf Pegel');
+  assert.equal(inSentence('Dauer'), 'Dauer');
+  setLanguage('fr');
+  assert.equal(inSentence('Durée'), 'durée');
   setLanguage('en');
 });
 

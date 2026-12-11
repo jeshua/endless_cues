@@ -12,7 +12,7 @@ import * as show from './show';
 import * as rigDevices from '../rig/devices';
 import type { Field } from './cue-types';
 import type { ShowDoc, Cue, CueIndex, Device, DeviceAlive, DeviceCommand, DeviceReport, Destination } from './types';
-import { t, tn } from '../i18n/i18n';
+import { t, tn, inSentence } from '../i18n/i18n';
 
 /** One field that changed, as it reads (`from`, `to`) and as it was (`rawFrom`, `rawTo`). */
 export interface FieldChange { field: string; label: string; from: string; to: string; rawFrom: unknown; rawTo: unknown }
@@ -177,7 +177,7 @@ function leafDiff(a: any, b: any, path: string, out: Change[]) {
 function describe(changes: Change[], max = 4) {
   if (!changes.length) return t('no changes');
   const parts: string[] = [];
-  const set = (f: FieldChange) => t('{field} {value}', { field: t(f.label).toLowerCase(), value: f.to });
+  const set = (f: FieldChange) => t('{field} {value}', { field: inSentence(t(f.label)), value: f.to });
   for (const c of changes) {
     if (c.kind === 'changed') {
       const f = c.fields[0];

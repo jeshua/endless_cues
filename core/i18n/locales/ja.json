@@ -3555,5 +3555,12 @@
  "no changes": "変更なし",
  "renamed": "名前を変更",
  "Signal": "信号",
- "you": "あなた"
+ "you": "あなた",
+ "a message of a type this does not know (type {type})": "不明な種類のメッセージ（タイプ {type}）",
+ "a SysEx message this could not read as bytes (“{bytes}”)": "バイト列として読めない SysEx メッセージ（「{bytes}」）",
+ "a voice message of a kind this does not know (status {status})": "不明な種類のボイスメッセージ（ステータス {status}）",
+ "a voice message with no kind of message saved": "種類が保存されていないボイスメッセージ",
+ "an empty SysEx message (QLab sends nothing for it either)": "空の SysEx メッセージ（QLab も何も送りません）",
+ "an MSC message with command {command} in format {format}, which MSC does not have": "MSC にないコマンド {command}・フォーマット {format} の MSC メッセージ",
+ "no message at all (the cue has no MIDI fields saved)": "メッセージなし（このキューには MIDI の項目が保存されていません）"
 }

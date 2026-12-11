@@ -10,7 +10,7 @@ export const ec = window.ec;
 // The language (core/i18n): its strings handed over by the preload before any module draws a word. `t` and `tn` are
 // called while drawing, never at a module's top level (a string made there would miss a language changed later).
 import { setLanguage, t } from '../../core/i18n/i18n';
-export { t, tn, language } from '../../core/i18n/i18n';
+export { t, tn, language, inSentence } from '../../core/i18n/i18n';
 if (ec && ec.ui && ec.ui.language) { setLanguage(ec.ui.language.code, ec.ui.language.strings); document.documentElement.lang = ec.ui.language.code === 'en-XA' ? 'en' : ec.ui.language.code; }
 
 /** What the host pushes (host.ts `snapshot`): the document and what comes with it only in a full one. */
