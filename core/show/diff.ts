@@ -173,25 +173,32 @@ function leafDiff(a: any, b: any, path: string, out: Change[]) {
 }
 
 /** One line for a version's note: "3 level −8 dB · 2 cues added · 12 renamed". */
+/** A version's note when none is given, made in the app's language at the time (then it is the show's own words). */
 function describe(changes: Change[], max = 4) {
-  if (!changes.length) return 'no changes';
+  if (!changes.length) return t('no changes');
   const parts: string[] = [];
+  const set = (f: FieldChange) => t('{field} {value}', { field: t(f.label).toLowerCase(), value: f.to });
   for (const c of changes) {
     if (c.kind === 'changed') {
       const f = c.fields[0];
-      const what = c.fields.length === 1 ? (f.field === 'name' ? 'renamed' : `${f.label.toLowerCase()} ${f.to}`) : `${c.fields.length} changes`;
+      const what = c.fields.length === 1 ? (f.field === 'name' ? t('renamed') : set(f)) : tn(c.fields.length, '{n} change', '{n} changes');
       // a numbered cue is called by its number; one without, by its name (not by the name's first word)
       const first = c.label.split(' ')[0];
       parts.push(`${/^[\d.]+[A-Za-z]?$/.test(first) ? first : c.label.length > 28 ? c.label.slice(0, 27).trimEnd() + '…' : c.label}: ${what}`);
     } else if (c.kind === 'setting') parts.push(`${c.path.replace(/^settings\./, '')} ${c.to}`);
-    else if (c.kind === 'moved') parts.push(`${c.label} moved`);
-    else if (c.kind === 'added' || c.kind === 'removed') parts.push(`${c.label} ${c.kind}`);
-    else if (c.kind === 'list-cart') parts.push(`${c.label} is ${c.to}`);
-    else if (c.kind === 'device-added' || c.kind === 'device-removed') parts.push(`device ${c.label} ${c.kind.slice(7)}`);
-    else if (c.kind === 'device-changed') parts.push(`device ${c.label}: ${c.fields.length === 1 ? `${c.fields[0].label.toLowerCase()} ${c.fields[0].to}` : `${c.fields.length} changes`}`);
-    else parts.push(`${c.label} (${c.kind.replace('list-', 'list ')})`);
+    else if (c.kind === 'moved') parts.push(t('{name} moved', { name: c.label }));
+    else if (c.kind === 'added') parts.push(t('{name} added', { name: c.label }));
+    else if (c.kind === 'removed') parts.push(t('{name} removed', { name: c.label }));
+    else if (c.kind === 'list-cart') parts.push(t('{name} is {what}', { name: c.label, what: c.to }));
+    else if (c.kind === 'device-added') parts.push(t('device {name} added', { name: c.label }));
+    else if (c.kind === 'device-removed') parts.push(t('device {name} removed', { name: c.label }));
+    else if (c.kind === 'device-changed') parts.push(t('device {name}: {what}', { name: c.label, what: c.fields.length === 1 ? set(c.fields[0]) : tn(c.fields.length, '{n} change', '{n} changes') }));
+    else if (c.kind === 'list-added') parts.push(t('{name} (list added)', { name: c.label }));
+    else if (c.kind === 'list-removed') parts.push(t('{name} (list removed)', { name: c.label }));
+    else if (c.kind === 'list-renamed') parts.push(t('{name} (list renamed)', { name: c.label }));
+    else parts.push(`${c.label} (${c.kind})`);
   }
-  return parts.length > max ? `${parts.slice(0, max).join(' · ')} · +${parts.length - max} more` : parts.join(' · ');
+  return parts.length > max ? t('{list} · +{n} more', { list: parts.slice(0, max).join(' · '), n: parts.length - max }) : parts.join(' · ');
 }
 
 function summary(changes: Change[]) {

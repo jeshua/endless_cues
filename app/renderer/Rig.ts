@@ -271,6 +271,8 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
   const rank = (st: RigState) => (st === 'problem' ? 0 : st === 'look' ? 1 : 2);
   const devState = (d: Device) => stateOf((live[d.id] || {}).state || deviceItem(d).state);
   const needy = (st: RigState) => st === 'problem' || st === 'look';
+  // (the checklist's own lines are counted in the summary but listed in their group, not here: with one still to tick,
+  // the page does not also say that nothing needs you)
   const needs: ({ it: RigItem; d: Device | null })[] = [
     ...items.filter((it) => !/^device\./.test(String(it.id)) && groupKey(it.group) !== 'before' && needy(stateOf(it.state))).map((it) => ({ it, d: null })),
     ...devices.filter((d) => needy(devState(d))).map((d) => ({ it: deviceItem(d), d })),
@@ -288,7 +290,7 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
   const whatIs = (d: Device) => html`${d.kind ? t(d.kind) : t('device')} · <span class="mono">${d.via === 'midi' ? t('MIDI out') : d.host ? `${d.host}${d.port ? `:${d.port}` : ''}` : t('no address')}</span>`;
   const deviceRow = (d: Device, where?: string) => { const it = deviceItem(d), lv: DeviceNow = live[d.id] || {}; const warns = (lv.reports || []).filter((r) => r.warn);
     return html`<${Row} key=${(where ? 'n:' : '') + d.id} item=${{ ...it, state: lv.state || it.state, text: it.text || lv.text }} where=${where} selected=${!where && picked === d.id} onPick=${() => setPicked(picked === d.id && !where ? null : d.id)} pendingDot=${!where && !!unsaved(d.id)}
-      meta=${where ? null : whatIs(d)} actions=${deviceActions(d, it)} extra=${[...(where ? [] : (lv.reports || []).filter((r) => !r.warn && given(r.value) && (r.key === 'fw' || r.key === 'signal')).map((r) => html`<span class="rt dim" key=${r.key}>${r.label.toLowerCase()} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)), ...warns.map((r) => html`<span class="rwarn" key=${r.key}><${Mark} state="look" />${r.label} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)]} />`; };
+      meta=${where ? null : whatIs(d)} actions=${deviceActions(d, it)} extra=${[...(where ? [] : (lv.reports || []).filter((r) => !r.warn && given(r.value) && (r.key === 'fw' || r.key === 'signal')).map((r) => html`<span class="rt dim" key=${r.key}>${t(r.label).toLowerCase()} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)), ...warns.map((r) => html`<span class="rwarn" key=${r.key}><${Mark} state="look" />${t(r.label)} ${r.value}${r.unit ? ` ${r.unit}` : ''}</span>`)]} />`; };
   const added = (id: string) => { setPicked(id); setNaming(id); };
   const heard = rig.senders || [];
   const offered = (found || []).map(foundNow).filter((f) => !f.known || f.moved);
@@ -304,7 +306,7 @@ export function Rig({ s, info, byId, sel, list, editMode, say, reveal, saveVersi
       ${needs.length ? html`<div class="rig-group needs" data-rig-group="needs">
         <div class="rig-gl"><span>${t('Needs you')}</span><span class="dim num">${needs.length}</span></div>
         ${needs.map((n) => (n.d ? deviceRow(n.d, groupLabel('equipment')) : itemRow(n.it, groupLabel(groupKey(n.it.group)))))}
-      </div>` : total ? html`<div class="rig-allgood" data-rig-allgood><${Mark} state="ready" /> ${t('Nothing needs you.')}</div>` : null}
+      </div>` : total && !nProblems && !nLook ? html`<div class="rig-allgood" data-rig-allgood><${Mark} state="ready" /> ${t('Nothing needs you.')}</div>` : null}
       ${groups.map((g) => { const rest = items.filter((it) => groupKey(it.group) === g && !/^device\./.test(String(it.id)) && !needy(stateOf(it.state)));
         const moved = items.filter((it) => groupKey(it.group) === g && !/^device\./.test(String(it.id)) && needy(stateOf(it.state))).length;
         if (g !== 'equipment' && !rest.length) return null;
@@ -476,7 +478,7 @@ function DeviceEditor({ d, live, s, info, byId, editMode, say, naming, named, un
       </div></div>
       <div class="re-state" data-rig-state=${st}><${Mark} state=${st} /><span class="grow">${live.text || (st === 'unknown' ? (how === 'none' ? t('Cannot be told from here') : t('Not checked yet')) : word(st))}${held ? html` <span class="dim">· ${t('held back')}</span>` : null}</span>
         ${how === 'ask' && alive.how === 'ask' ? html`<button class="btn small" onClick=${() => askDevice(d)}>${t('Ask again')}</button>` : null}</div>
-      ${reports.length ? html`<div class="re-reports">${reports.map((r) => html`<span key=${r.key} class=${cx(r.warn && 'warn')}>${r.warn ? html`<${Mark} state="look" />` : null}${r.label} <b class="mono">${r.value}${r.unit ? ` ${r.unit}` : ''}</b></span>`)}</div>` : null}
+      ${reports.length ? html`<div class="re-reports">${reports.map((r) => html`<span key=${r.key} class=${cx(r.warn && 'warn')}>${r.warn ? html`<${Mark} state="look" />` : null}${t(r.label)} <b class="mono">${r.value}${r.unit ? ` ${r.unit}` : ''}</b></span>`)}</div>` : null}
 
       <div class="rig-gl"><span>${t('Commands')}</span><span class="dim num">${commands.length || ''}</span><span class="grow"></span></div>
       ${held ? html`<div class="re-note" data-rig-held>${t('Held back: {what} is off. Try sends nothing.', { what: overrideLabel(held) })}</div>` : null}

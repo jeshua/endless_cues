@@ -9,7 +9,7 @@ export const ec = window.ec;
 
 // The language (core/i18n): its strings handed over by the preload before any module draws a word. `t` and `tn` are
 // called while drawing, never at a module's top level (a string made there would miss a language changed later).
-import { setLanguage } from '../../core/i18n/i18n';
+import { setLanguage, t } from '../../core/i18n/i18n';
 export { t, tn, language } from '../../core/i18n/i18n';
 if (ec && ec.ui && ec.ui.language) { setLanguage(ec.ui.language.code, ec.ui.language.strings); document.documentElement.lang = ec.ui.language.code === 'en-XA' ? 'en' : ec.ui.language.code; }
 
@@ -118,9 +118,9 @@ export function indexCues(doc: ShowDoc | null | undefined): CueIndex {
 }
 export function relTime(iso: string | number) {
   const d = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (d < 60) return 'just now';
-  if (d < 3600) return `${Math.floor(d / 60)} min ago`;
-  if (d < 86400) return `${Math.floor(d / 3600)} h ago`;
+  if (d < 60) return t('just now');
+  if (d < 3600) return t('{n} min ago', { n: Math.floor(d / 60) });
+  if (d < 86400) return t('{n} h ago', { n: Math.floor(d / 3600) });
   return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 

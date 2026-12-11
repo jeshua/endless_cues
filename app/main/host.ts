@@ -2373,7 +2373,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const said = collectedText(got);
     if (said) notice(said, got.missing.length ? 15000 : 9000);
     for (const f of got.missing) showLog.add('warning', `save as: ${f} could not be found and did not come along`);
-    if (!doc.listVersions().length) doc.save({ note: 'first version' });      // a show saved to a folder has a version to go back to from then on
+    if (!doc.listVersions().length) doc.save({ note: t('first version') });      // a show saved to a folder has a version to go back to from then on
     return doc;
   }
 

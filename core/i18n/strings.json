@@ -417,6 +417,11 @@
    "app/main/main.ts"
   ]
  },
+ "{field} {value}": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
  "{file} cannot be read": {
   "where": [
    "core/rig/check.ts"
@@ -576,6 +581,11 @@
    "core/timecode/transport.ts"
   ]
  },
+ "{list} · +{n} more": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
  "{list} and {last}": {
   "where": [
    "core/engine/run-from.ts",
@@ -649,7 +659,8 @@
  "{n} changes": {
   "where": [
    "app/renderer/CueList.ts",
-   "app/renderer/Inspector.ts"
+   "app/renderer/Inspector.ts",
+   "core/show/diff.ts"
   ],
   "one": "{n} change"
  },
@@ -801,6 +812,7 @@
  },
  "{n} h ago": {
   "where": [
+   "app/renderer/lib.ts",
    "core/rig/liveness.ts"
   ]
  },
@@ -887,6 +899,7 @@
  },
  "{n} min ago": {
   "where": [
+   "app/renderer/lib.ts",
    "core/rig/liveness.ts"
   ]
  },
@@ -1095,6 +1108,21 @@
    "app/renderer/Rig.ts"
   ]
  },
+ "{name} (list added)": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
+ "{name} (list removed)": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
+ "{name} (list renamed)": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
  "{name} (not connected)": {
   "where": [
    "app/renderer/Inspector.ts",
@@ -1116,6 +1144,11 @@
  "{name} (the only patch)": {
   "where": [
    "app/renderer/Inspector.ts"
+  ]
+ },
+ "{name} added": {
+  "where": [
+   "core/show/diff.ts"
   ]
  },
  "{name} answered": {
@@ -1198,6 +1231,11 @@
    "app/renderer/app.ts"
   ]
  },
+ "{name} is {what}": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
  "{name} is a device now": {
   "where": [
    "app/renderer/Rig.ts"
@@ -1248,9 +1286,19 @@
    "app/renderer/Sidebar.ts"
   ]
  },
+ "{name} moved": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
  "{name} on": {
   "where": [
    "app/renderer/SoundDesign.ts"
+  ]
+ },
+ "{name} removed": {
+  "where": [
+   "core/show/diff.ts"
   ]
  },
  "{name} updated.": {
@@ -3650,6 +3698,12 @@
   ],
   "note": "the inspector's tabs"
  },
+ "Battery": {
+  "where": [
+   "core/net/devices.ts"
+  ],
+  "note": "what a device reports about itself, shown on the Rig page (a short label)"
+ },
  "beat": {
   "where": [
    "core/show/cue-types.ts"
@@ -5108,6 +5162,21 @@
    "core/show/cue-types.ts"
   ]
  },
+ "device {name} added": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
+ "device {name} removed": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
+ "device {name}: {what}": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
  "device added": {
   "where": [
    "app/renderer/Drawers.ts"
@@ -5241,6 +5310,12 @@
   "where": [
    "core/import/qlab.ts"
   ]
+ },
+ "Doing": {
+  "where": [
+   "core/net/devices.ts"
+  ],
+  "note": "what a device reports about itself, shown on the Rig page (a short label)"
  },
  "Don’t Save": {
   "where": [
@@ -6127,6 +6202,12 @@
    "core/show/cue-types.ts"
   ]
  },
+ "Firmware": {
+  "where": [
+   "core/net/devices.ts"
+  ],
+  "note": "what a device reports about itself, shown on the Rig page (a short label)"
+ },
  "firmware {version}": {
   "where": [
    "app/renderer/Rig.ts"
@@ -6145,6 +6226,12 @@
  "firmware is written for a device of the show: it has none with that id": {
   "where": [
    "core/kit/kit.ts"
+  ]
+ },
+ "first version": {
+  "where": [
+   "app/main/host.ts",
+   "core/show/document.ts"
   ]
  },
  "fit": {
@@ -8041,6 +8128,11 @@
    "app/main/main.ts"
   ]
  },
+ "just now": {
+  "where": [
+   "app/renderer/lib.ts"
+  ]
+ },
  "Keep": {
   "where": [
    "app/renderer/Mics.ts",
@@ -9807,6 +9899,11 @@
  "no bytes to send": {
   "where": [
    "core/net/raw.ts"
+  ]
+ },
+ "no changes": {
+  "where": [
+   "core/show/diff.ts"
   ]
  },
  "No clean loops found in this sound. Draw one on its waveform instead.": {
@@ -12632,6 +12729,11 @@
   ],
   "note": "what a key does, in Settings ▸ Keys"
  },
+ "renamed": {
+  "where": [
+   "core/show/diff.ts"
+  ]
+ },
  "Renumber": {
   "where": [
    "app/renderer/app.ts"
@@ -14016,6 +14118,12 @@
   "where": [
    "app/renderer/Settings.ts"
   ]
+ },
+ "Signal": {
+  "where": [
+   "core/net/devices.ts"
+  ],
+  "note": "what a device reports about itself, shown on the Rig page (a short label)"
  },
  "Signed in": {
   "where": [
@@ -17670,6 +17778,11 @@
  "yes": {
   "where": [
    "core/show/diff.ts"
+  ]
+ },
+ "you": {
+  "where": [
+   "app/renderer/Drawers.ts"
   ]
  },
  "You have the latest version.": {

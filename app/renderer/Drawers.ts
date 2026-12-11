@@ -56,7 +56,7 @@ export function Changes({ changes, act, locked }: { changes: Change[]; act?: (c:
       ${c.kind === 'device-added' ? html` <span class="dim">· ${c.text || t('device added')}</span>` : null}
       ${c.kind === 'device-removed' ? html` <span class="dim">· ${c.text ? t('device removed ({what})', { what: c.text }) : t('device removed')}</span>` : null}
       ${c.kind === 'setting' ? html`<div class="f"><del>${c.from}</del> → <ins>${c.to}</ins></div>` : null}
-      ${(c.fields || []).map((f) => html`<div class="f">${f.label}: <del>${f.from}</del> → <ins>${f.to}</ins></div>`)}
+      ${(c.fields || []).map((f) => html`<div class="f">${t(f.label)}: <del>${f.from}</del> → <ins>${f.to}</ins></div>`)}
     </div>
     ${act && c.key && c.alone ? html`<span class="acts">
       <button class="btn small ghost" data-change-reject title=${t('Turn this change down; the rest still waits')} onClick=${() => act(c, false)}>${t('Reject')}</button>
@@ -241,7 +241,7 @@ export function VersionsDrawer({ s, close, saveVersion, say }: { s: State; close
         <div class="va"><input type="text" placeholder=${t('Note (optional)')} value=${note} onInput=${(e: Event) => setNote((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') { saveVersion(note); setNote(''); } }} />
           <button class="btn standby" onClick=${() => { saveVersion(note); setNote(''); }}>${t('Save')}</button></div></div>` : null}
       ${versions.map((v, i) => html`<div class=${cx('version', i === 0 && !s.show.dirty && 'cur')} key=${v.id}>
-        <div class="vt"><span class="id">${v.id}</span><span class=${cx('badge', v.author === 'assistant' && 'ai')}>${v.author === 'assistant' ? `✦ ${t('assistant')}` : v.author}</span>
+        <div class="vt"><span class="id">${v.id}</span><span class=${cx('badge', v.author === 'assistant' && 'ai')}>${v.author === 'assistant' ? `✦ ${t('assistant')}` : v.author === 'you' ? t('you') : v.author}</span>
           ${i === 0 && !s.show.dirty ? html`<span class="badge">${t('current')}</span>` : null}<span class="when">${relTime(v.at)}</span></div>
         <div class="note">${v.note || t('(no note)')}</div>
         <div class="va"><span class="dim meta">${tn(v.cues, '{n} cue', '{n} cues')}</span><span class="grow"></span>

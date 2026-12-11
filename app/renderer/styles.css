@@ -574,7 +574,9 @@ input.bad { border-color: var(--danger); }
 .version .vt .id { font: 600 var(--fs-s) var(--mono); color: var(--text-1); }
 .version .vt .when { color: var(--text-2); font-size: var(--fs-s); margin-left: auto; }
 .version .note { user-select: text; }
-.version .va { display: flex; gap: 6px; align-items: center; }
+.version .va { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.version .va .meta { white-space: nowrap; }
+.version .va .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .badge { font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: 8px; background: var(--bg-3); color: var(--text-1); }
 .badge.ai { background: color-mix(in srgb, var(--accent) 22%, var(--bg-2)); color: var(--accent); }
 

@@ -74,8 +74,7 @@ function Imported({ r, close }: { r: ImportSummary; close: () => void }) {
   const n = r.counts;
   return html`<div class="welcome imported"><div class="box">
     <h1>${r.title} <small>${t('from QLab {version}', { version: r.qlabVersion || '5' })}</small></h1>
-    <p>${n.patches ? t('{cues} in {lists}, {patches}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists'), patches: tn(n.patches, '{n} network patch', '{n} network patches') }) : t('{cues} in {lists}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists') })}
-      ${t('Not saved yet. The QLab file is unchanged.')}</p>
+    <p>${n.patches ? t('{cues} in {lists}, {patches}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists'), patches: tn(n.patches, '{n} network patch', '{n} network patches') }) : t('{cues} in {lists}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists') })}${' '}${t('Not saved yet. The QLab file is unchanged.')}</p>
     <div class="lines">${r.summary.map((line) => html`<div>${line}</div>`)}</div>
     <p class="dim">${t('Kept in the show’s notes.')}</p>
     <div class="acts"><button class="btn primary" onClick=${close}>${t('OK')}</button></div>

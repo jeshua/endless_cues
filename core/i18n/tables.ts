@@ -108,7 +108,8 @@ const TABLES: { where: string; read: () => TableString[] }[] = [
   { where: 'core/net/devices.ts', read: () => {
     const N = require('../net/devices') as typeof import('../net/devices');
     const w = 'core/net/devices.ts';
-    return N.list().flatMap((m) => [{ text: m.label, where: w, note: 'a kind of equipment (often its maker and model)' }, ...(m.notes ? [{ text: m.notes, where: w, note: 'how to set the equipment up' }] : [])]);
+    return N.list().flatMap((m) => [{ text: m.label, where: w, note: 'a kind of equipment (often its maker and model)' }, ...(m.notes ? [{ text: m.notes, where: w, note: 'how to set the equipment up' }] : []),
+      ...(m.reports || []).map((r) => ({ text: r.label, where: w, note: 'what a device reports about itself, shown on the Rig page (a short label)' }))]);
   } },
   // the modules (Settings ▸ Integrations): each one's name, summary, details and settings, and the lighting desk's kinds
   // of desk with their steps (app/main/host.ts `moduleStates` puts them in the app's language)

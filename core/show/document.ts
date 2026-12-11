@@ -242,11 +242,11 @@ class ShowDocument extends EventEmitter {
     if (!this.showDir) throw new Error(t('save the show to a folder first'));
     const first = !versions.list(this.showDir).length;
     if (!this.dirty && !first) return null;
-    const text = note || (first && !this.dirty ? 'first version' : describe(this.unsaved()));
+    const text = note || (first && !this.dirty ? t('first version') : describe(this.unsaved()));
     const author = this.assisted ? 'assistant' : 'you';
     this.write();
     this.assisted = false; this.recovered = false;
-    const entry = versions.save(this.showDir, this.doc, { note: text || 'first version', author });
+    const entry = versions.save(this.showDir, this.doc, { note: text || t('first version'), author });
     this.emit('change', { doc: this.doc, reason: 'save' });
     return entry;
   }
