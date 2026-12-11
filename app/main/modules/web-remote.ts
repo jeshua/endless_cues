@@ -25,14 +25,39 @@ import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import type { HostCommand, ModuleContext, ModuleField } from '../host';
+import { t, tn, language } from '../../../core/i18n/i18n';
 
 interface Config { port?: number | string; control?: boolean; levels?: boolean; key?: string }
 /** What a remote posts, as JSON: nothing in it is trusted until it is checked. */
 type Posted = { op?: unknown; secs?: unknown; db?: unknown; name?: unknown; commit?: unknown } | null;
 
-/** The page, its script written into it (remote.ts, from remote.ts), so a phone loads one file. */
-const page = () => fs.readFileSync(path.join(__dirname, 'remote.html'), 'utf8')
-  .replace('<script src="remote.js"></script>', () => `<script>${fs.readFileSync(path.join(__dirname, 'remote.js'), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
+/** The page's words in the app's language, as it is served: those in remote.html ({{…}}) and those its script writes. */
+function words(): Record<string, string> {
+  return {
+    'Endless Cues remote': t('Endless Cues remote'),
+    remote: t('remote'),                                    // i18n: short, beside the show's title at the top of the web remote
+    Levels: t('Levels'),                                    // i18n: the web remote's button that opens the faders
+    'Load to time (the cue standing by)': t('Load to time (the cue standing by)'),
+    '1:30 or 90': t('1:30 or 90'),                          // i18n: a placeholder: a time typed as minutes:seconds, or seconds
+    Load: t('Load'),                                        // i18n: verb, a button: start the cue this far in
+    Clear: t('Clear'),                                      // i18n: verb, a button
+    GO: t('GO'),                                            // i18n: the big button that runs the next cue; usually kept as GO
+    PANIC: t('PANIC'),                                      // i18n: a button that stops everything at once; capitals
+    'End of list': t('End of list'),
+    Master: t('Master'),                                    // i18n: the master fader
+    'loaded to {time}': t('loaded to {time}'),
+    'loaded to {time} from the end': t('loaded to {time} from the end'),
+  };
+}
+const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
+/** The page, its script written into it (remote.ts, from remote.ts), so a phone loads one file; its words in the app's language. */
+const page = () => {
+  const said = words();
+  const json = JSON.stringify(said).replace(/</g, '\\u003c');
+  return fs.readFileSync(path.join(__dirname, 'remote.html'), 'utf8')
+    .replace(/\{\{([^{}]+)\}\}/g, (m, key: string) => (key === 'lang' ? escHtml(language()) : escHtml(said[key] || key)))
+    .replace('<script src="remote.js"></script>', () => `<script>window.ecWords = ${json};</script><script>${fs.readFileSync(path.join(__dirname, 'remote.js'), 'utf8').replace(/<\/script/gi, '<\\/script')}</script>`);
+};
 
 const ALLOWED = new Set(['go', 'panic', 'move', 'jump', 'pause', 'resume', 'playhead']);
 /** The commands a remote may send (besides a level and Load to Time). */
@@ -100,7 +125,7 @@ export function create({ log, changed, host }: ModuleContext) {
         key = String(cfg.key || '').trim() || (host.remoteKey ? host.remoteKey() : crypto.randomBytes(8).toString('hex'));
         server = http.createServer((req, res) => {
           const url = new URL(req.url!, 'http://x');
-          if (url.searchParams.get('k') !== key) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end('This remote needs the address shown in Endless Cues ▸ Settings ▸ Modules.'); return; }
+          if (url.searchParams.get('k') !== key) { res.writeHead(403, { 'content-type': 'text/plain' }); res.end(t('This remote needs the address shown in Endless Cues ▸ Settings ▸ Modules.')); return; }
           if (req.method === 'GET' && url.pathname === '/') {
             res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
             res.end(page());
@@ -129,8 +154,8 @@ export function create({ log, changed, host }: ModuleContext) {
         let tries = 0;
         made.on('error', (e: NodeJS.ErrnoException) => {
           if (server !== made) return;
-          if (e.code === 'EADDRINUSE' && tries++ < 5) { const t = setTimeout(() => { if (server === made) { try { made.listen(port, '0.0.0.0'); } catch { /* closed meanwhile */ } } }, 200); t.unref(); return; }
-          error = `cannot serve on port ${cfg!.port}: ${e.message}`; log(error); changed();
+          if (e.code === 'EADDRINUSE' && tries++ < 5) { const tm = setTimeout(() => { if (server === made) { try { made.listen(port, '0.0.0.0'); } catch { /* closed meanwhile */ } } }, 200); tm.unref(); return; }
+          error = t('cannot serve on port {port}: {error}', { port: String(cfg!.port), error: e.message }); log(error); changed();
         });
         made.listen(port, '0.0.0.0');
       },
@@ -140,7 +165,7 @@ export function create({ log, changed, host }: ModuleContext) {
       onState: broadcast,
       status() {
         const urls = lanAddresses().map((a) => `http://${a}:${cfg!.port}/?k=${key}`);
-        return { ok: !error, text: error || `${clients.size} connected`, urls: urls.length ? urls : [`http://localhost:${cfg!.port}/?k=${key}`] };
+        return { ok: !error, text: error || tn(clients.size, '{n} connected', '{n} connected'), urls: urls.length ? urls : [`http://localhost:${cfg!.port}/?k=${key}`] };
       },
     };
   }

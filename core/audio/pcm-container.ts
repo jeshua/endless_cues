@@ -16,6 +16,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { t } from '../i18n/i18n';
 
 const NEEDS_COPY = /\.(aiff?|aifc|caf)$/i;
 const tag = (b: Buffer, at: number) => b.toString('latin1', at, at + 4);
@@ -56,9 +57,9 @@ function aiffToWav(b: Buffer) {
     else if (id === 'SSND') { const off = b.readUInt32BE(body); data = b.subarray(body + 8 + off, Math.min(b.length, body + len)); }
     at = body + len + (len % 2);
   }
-  if (!comm || !data) throw new Error('an AIFF file with no sound in it');
+  if (!comm || !data) throw new Error(t('an AIFF file with no sound in it'));
   const kind = comm.kind.toLowerCase();
-  if (!['none', 'sowt', 'twos', 'fl32', 'fl64', 'in24', 'in32'].includes(kind)) throw new Error(`an AIFF-C file whose sound is compressed (${comm.kind.trim()}): convert it to WAV or plain AIFF`);
+  if (!['none', 'sowt', 'twos', 'fl32', 'fl64', 'in24', 'in32'].includes(kind)) throw new Error(t('an AIFF-C file whose sound is compressed ({kind}): convert it to WAV or plain AIFF', { kind: comm.kind.trim() }));
   const float = kind === 'fl32' || kind === 'fl64';
   const bits = float ? (kind === 'fl64' ? 64 : 32) : Math.ceil(comm.bits / 8) * 8;
   const pcm = samples(data.subarray(0, Math.min(data.length, comm.frames * comm.channels * (bits / 8)) || data.length), bits / 8, kind !== 'sowt', true);
@@ -75,8 +76,9 @@ function cafToWav(b: Buffer) {
     if (len < 0) break;
     at = end;
   }
-  if (!desc || !data) throw new Error('a CAF file with no sound in it');
-  if (desc.format !== 'lpcm') throw new Error(`a CAF file whose sound is compressed (${desc.format.trim()}): convert it to WAV`);
+  if (!desc || !data) throw new Error(t('a CAF file with no sound in it'));
+  if (desc.format !== 'lpcm') throw new Error(t('a CAF file whose sound is compressed ({kind}): convert it to WAV', { kind: desc.format.trim() }));
+
   const float = !!(desc.flags & 1), little = !!(desc.flags & 2);
   return wavOf({ rate: desc.rate, channels: desc.channels, bits: desc.bits, float, data: samples(data, desc.bits / 8, !little, true) });
 }

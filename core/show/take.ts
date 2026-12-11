@@ -21,6 +21,7 @@ import * as rigDevices from '../rig/devices';
 import type { Op, Place, CueSpec } from './ops';
 import type { Change } from './diff';
 import type { ShowDoc, Cue, CueIndex } from './types';
+import { t } from '../i18n/i18n';
 
 /** What names a change across both directions: a cue added one way is removed the other, under one key. */
 function keyOf(c: Change): string {
@@ -89,7 +90,7 @@ function opsFor(from: ShowDoc, to: ShowDoc, c: Change): Op[] {
     case 'device-added': return [{ op: 'device.add', device: JSON.parse(JSON.stringify(rigDevices.list(to).find((d) => d.id === c.id))) }];
     case 'device-removed': return [{ op: 'device.remove', id: c.id }];
     case 'device-changed': return [{ op: 'device.set', id: c.id, props: Object.fromEntries(c.fields.map((f) => [f.field, f.rawTo === undefined ? null : f.rawTo])) }];
-    default: throw new Error(`${c.label}: a list is changed only with the whole proposal`);
+    default: throw new Error(t('{change}: a list is changed only with the whole proposal', { change: c.label }));
   }
 }
 
@@ -141,9 +142,9 @@ function take(from: ShowDoc, to: ShowDoc, keys: readonly string[]): Taken {
     const k = queue.shift()!;
     if (wanted.has(k)) continue;
     const cs = byKey(k);
-    if (!cs.length) throw new Error('that change is no longer in the proposal');
+    if (!cs.length) throw new Error(t('that change is no longer in the proposal'));
     for (const c of cs) {
-      if (!alone(c)) throw new Error(`${labelOf(c)}: a list is changed only with the whole proposal`);
+      if (!alone(c)) throw new Error(t('{change}: a list is changed only with the whole proposal', { change: labelOf(c) }));
       wanted.add(k);
       for (const n of needs(from, to, c, all)) if (!wanted.has(n)) queue.push(n);
     }
@@ -154,17 +155,17 @@ function take(from: ShowDoc, to: ShowDoc, keys: readonly string[]): Taken {
   for (const c of chosen) {
     // each against the show as the ones before it left it, so cues added side by side keep their order
     const o = opsFor(cur, to, c);
-    try { cur = applyOps(cur, o, { keepIds: true }).doc; } catch (e) { throw new Error(`${labelOf(c)} cannot be taken on its own (${(e as Error).message}); answer the whole proposal`); }
+    try { cur = applyOps(cur, o, { keepIds: true }).doc; } catch (e) { throw new Error(t('{change} cannot be taken on its own ({why}); answer the whole proposal', { change: labelOf(c), why: (e as Error).message })); }
     ops.push(...o);
   }
   const rest = diffShows(cur, to);
   const was = new Set(before.map(keyOf));
   const stuck = rest.find((c) => wanted.has(keyOf(c)) || !was.has(keyOf(c)));
-  if (stuck) throw new Error(`${labelOf(chosen.find((c) => keyOf(c) === keyOf(stuck)) || stuck)} cannot be taken on its own; answer the whole proposal`);
+  if (stuck) throw new Error(t('{change} cannot be taken on its own; answer the whole proposal', { change: labelOf(chosen.find((c) => keyOf(c) === keyOf(stuck)) || stuck) }));
   return { ops, keys: [...wanted], doc: cur, changes: chosen, rest };
 }
 
-const labelOf = (c: Change): string => (c.kind === 'setting' ? c.path : c.label || 'This change');
+const labelOf = (c: Change): string => (c.kind === 'setting' ? c.path : c.label || t('This change'));
 
 /** A change as the window shows it: its key, whether it can be answered alone, and the keys that come with it. An
  *  added cue also says where it lands in the show as it is now, and reads as a row (`row`). */
@@ -183,8 +184,8 @@ function views(from: ShowDoc, to: ShowDoc, changes: readonly Change[]): ChangeVi
     if (c.kind === 'added') {
       const x = cueIn(to, c.id)!;
       let depth = 0; for (let p = show.locate(to, c.id); p && p.parent; p = show.locate(to, p.parent.id)) depth++;
-      const t = typeof x.target === 'string' && x.target ? byId.get(x.target) : null;
-      v.row = { number: x.number ? String(x.number) : '', name: x.name || defaultName(x, byId), type: x.type, target: t ? `${t.number ? t.number + ' · ' : ''}${t.name || defaultName(t, byId)}` : '', depth };
+      const tg = typeof x.target === 'string' && x.target ? byId.get(x.target) : null;
+      v.row = { number: x.number ? String(x.number) : '', name: x.name || defaultName(x, byId), type: x.type, target: tg ? `${tg.number ? tg.number + ' · ' : ''}${tg.name || defaultName(tg, byId)}` : '', depth };
     }
     return v;
   });

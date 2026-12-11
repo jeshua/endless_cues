@@ -3,13 +3,13 @@
 // list, a cue selected, an inspector tab, More), rings it with a calm pulse and a few words beside it, and tells the
 // host whether it could. The ring takes no clicks and no keyboard, and goes after a few seconds or at the first
 // click or key. Nothing here edits or plays anything; in Show mode nothing is pointed at.
-import { useEffect, useRef, cmd } from './lib.js';
+import { useEffect, useRef, cmd, t } from './lib.js';
 import type { State } from './lib.js';
 
 /** A step that brings a place on screen (core/ui/places.ts). */
 export interface PlaceStep { do: 'settings' | 'cues' | 'reveal' | 'select' | 'tab' | 'more'; section?: string; cue?: string; types?: string[]; tab?: string }
 /** A place as the host sends it (core/ui/places.ts `resolve`), `say` the assistant's words beside the ring. */
-export interface Place { label: string; sel: string; steps?: PlaceStep[]; settings?: boolean; fallback?: Place; absent?: string; menu?: string; say?: string }
+export interface Place { label: string; sel: string; steps?: PlaceStep[]; settings?: boolean; fallback?: Place; absent?: string; menu?: string; say?: string; shown?: string }
 /** The window's part in pointing: what it shows, and how to change that. `choose` answers why it could not, or ''. */
 export interface PointUI {
   mode: () => string | undefined;
@@ -109,8 +109,10 @@ export async function pointAt(place: Place | null | undefined, ui: PointUI): Pro
   el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   await wait(30);
   // a menu item cannot be ringed: the button that opens its menu is, with the item named
-  const words = place.say || (place.menu ? `${place.label} is in here` : place.label);
-  ringOf(el, place.menu && place.say ? `${place.say} (⋯ ▸ ${place.label})` : words);
+  // (the reasons returned go to the assistant's model and stay English; the words by the ring are the person's)
+  const named = place.shown || t(place.label);
+  const words = place.say || (place.menu ? t('{place} is in here', { place: named }) : named);
+  ringOf(el, place.menu && place.say ? `${place.say} (⋯ ▸ ${named})` : words);
   return { ok: true };
 }
 

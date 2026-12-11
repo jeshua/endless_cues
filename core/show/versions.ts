@@ -20,6 +20,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as show from './show';
 import type { ShowDoc } from './types';
+import { t } from '../i18n/i18n';
 
 /** A saved version, as the index lists it. */
 export interface VersionEntry { id: string; at: string; note: string; author: string; hash: string; cues: number }
@@ -71,7 +72,7 @@ function save(showDir: string, doc: ShowDoc, { note = '', author = 'you', now = 
 
 function read(showDir: string, id: string): { entry: VersionEntry; doc: ShowDoc } {
   const entry = list(showDir).find((v) => v.id === id || v.hash === id);
-  if (!entry) throw new Error(`no version ${id}`);
+  if (!entry) throw new Error(t('no version {id}', { id: String(id) }));
   const raw = JSON.parse(fs.readFileSync(path.join(dirOf(showDir), `${entry.hash}.json`), 'utf8'));
   return { entry, doc: show.normalise(raw).doc };
 }

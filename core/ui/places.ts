@@ -19,6 +19,7 @@
 import { TYPES, TYPE_ORDER, COMMON } from '../show/cue-types';
 import * as show from '../show/show';
 import type { Cue, ShowDoc } from '../show/types';
+import { t } from '../i18n/i18n';
 
 /** One thing the window does before a place is on screen (`do`: cues | select | tab | more | settings | reveal). */
 export interface PlaceStep { do: string; cue?: string; types?: string[]; tab?: string; section?: string }
@@ -32,6 +33,8 @@ export interface PlaceDef {
   menu?: string;
   words?: string;
   settings?: boolean;
+  /** The label in the language in use, for the words beside the ring (`label` stays English: the model reads it). */
+  shown?: string;
 }
 /** A place as the window is sent it: its name, its steps, and its fallback resolved. */
 export type Place = Omit<PlaceDef, 'steps' | 'fallback'> & { target: string; steps: PlaceStep[]; fallback?: Place | null };
@@ -96,6 +99,10 @@ const ALIASES: Record<string, string | undefined> = { rig: 'tab:rig', edit: 'tab
 
 const TABS: Record<string, string | undefined> = { edit: 'Edit', rig: 'Rig', show: 'Show' };
 const INSPECTOR_TABS: Record<string, string | undefined> = { basics: 'Basics', type: 'the cue type’s own tab', time: 'Time & Loops', design: 'Sound design', triggers: 'Triggers' };
+/** The same names as the person reads them (functions: the language is set after this module loads). */
+const tabShown = (a: string) => ({ edit: t('Edit'), rig: t('Rig'), show: t('Show') } as Record<string, string>)[a] || TABS[a] || a;      // i18n: the window's three tabs
+const inspectorTabShown = (a: string) => ({ basics: t('Basics'), type: t('the cue type’s own tab'), time: t('Time & Loops'), design: t('Sound design'), triggers: t('Triggers') } as Record<string, string>)[a] || INSPECTOR_TABS[a] || a;      // i18n: the inspector's tabs
+const paneShown = (pane: string) => ({ general: t('General'), show: t('Show'), audio: t('Audio'), integrations: t('Integrations'), network: t('Network'), video: t('Video'), light: t('Light'), triggers: t('Triggers'), modules: t('Modules'), assistant: t('Assistant'), keys: t('Keys'), about: t('About') } as Record<string, string>)[pane] || pane;      // i18n: the panes of Settings
 // Settings: [pane, label, what it is in] — a pane under Integrations is a tab along its top
 const PANES: [pane: string, label: string, within?: string][] = [['general', 'General'], ['show', 'Show'], ['audio', 'Audio'], ['integrations', 'Integrations'], ['network', 'Network', 'integrations'], ['video', 'Video', 'integrations'],
   ['light', 'Light', 'integrations'], ['triggers', 'Triggers', 'integrations'], ['modules', 'Modules', 'integrations'], ['assistant', 'Assistant'], ['keys', 'Keys'], ['about', 'About']];
@@ -131,7 +138,7 @@ function cueIn(doc: ShowDoc | null, want: unknown): Cue | null {
 const settingsPlace = (pane: string): PlaceDef | null => {
   const p = PANES.find((x) => x[0] === pane);
   if (!p) return null;
-  return { label: `Settings ▸ ${p[2] ? 'Integrations ▸ ' : ''}${p[1]}`, sel: p[2] ? `.modal .settings-subtabs [data-section="${p[0]}"]` : `.modal nav [data-section="${p[0]}"]`, steps: [{ do: 'settings', section: p[0] }], settings: true };
+  return { label: `Settings ▸ ${p[2] ? 'Integrations ▸ ' : ''}${p[1]}`, shown: [t('Settings'), ...(p[2] ? [paneShown('integrations')] : []), paneShown(p[0])].join(' ▸ '), sel: p[2] ? `.modal .settings-subtabs [data-section="${p[0]}"]` : `.modal nav [data-section="${p[0]}"]`, steps: [{ do: 'settings', section: p[0] }], settings: true };
 };
 
 function listOfNames() {
@@ -151,7 +158,7 @@ function resolve(target: unknown, { doc = null, cue = null }: { doc?: ShowDoc | 
   const fam = colon > 0 ? name.slice(0, colon) : null, arg = colon > 0 ? raw.slice(raw.indexOf(':') + 1).trim() : '';
   const named = cue ? cueIn(doc, cue) : null;
   if (cue && doc && !named) return { ok: false, why: `No cue ${cue} in the show.` };
-  const place = (p: PlaceDef): Resolved => ({ ok: true, place: { target: fam ? `${fam}:${arg}` : name, ...p, steps: p.steps || [], ...(p.fallback ? { fallback: resolve(p.fallback, { doc }).place || null } : {}) } as Place });
+  const place = (p: PlaceDef): Resolved => ({ ok: true, place: { target: fam ? `${fam}:${arg}` : name, ...p, shown: p.shown || t(p.label), steps: p.steps || [], ...(p.fallback ? { fallback: resolve(p.fallback, { doc }).place || null } : {}) } as Place });
   if (!fam) {
     const p = FIXED[name];
     if (!p) return { ok: false, why: `There is no place called “${target}”. The places: ${listOfNames()}.` };
@@ -163,16 +170,16 @@ function resolve(target: unknown, { doc = null, cue = null }: { doc?: ShowDoc | 
   switch (fam) {
     case 'tab':
       if (!TABS[a]) break;
-      return place({ label: `The ${TABS[a]} tab`, sel: `.tabs-main [data-tab="${a}"]` });
+      return place({ label: `The ${TABS[a]} tab`, shown: t('The {tab} tab', { tab: tabShown(a) }), sel: `.tabs-main [data-tab="${a}"]` });
     case 'add-type': {
-      const t = TYPES[a] ? a : TYPE_ORDER.find((x) => TYPES[x].label.toLowerCase() === a);
-      if (!t || TYPES[t].heading) break;
-      return place({ label: `Add a ${TYPES[t].label} cue`, sel: `[data-add-type="${t}"]`, steps: [{ do: 'cues' }], fallback: 'add-cue-more' });
+      const ty = TYPES[a] ? a : TYPE_ORDER.find((x) => TYPES[x].label.toLowerCase() === a);
+      if (!ty || TYPES[ty].heading) break;
+      return place({ label: `Add a ${TYPES[ty].label} cue`, shown: t('Add a {type} cue', { type: t(TYPES[ty].label) }), sel: `[data-add-type="${ty}"]`, steps: [{ do: 'cues' }], fallback: 'add-cue-more' });
     }
     case 'inspector-tab':
       if (!INSPECTOR_TABS[a]) break;
       // (the tab a cue has: Time & Loops and Sound design are a sound's; the type's own tab is any cue's but a Memo's)
-      return place({ label: `The inspector’s ${INSPECTOR_TABS[a]}`, sel: `[data-insp-tab="${a}"]`,
+      return place({ label: `The inspector’s ${INSPECTOR_TABS[a]}`, shown: t('The inspector’s {tab}', { tab: inspectorTabShown(a) }), sel: `[data-insp-tab="${a}"]`,
         steps: [{ do: 'cues' }, { do: 'select', ...(named ? { cue: named.id } : {}), ...(a === 'time' ? { types: ['audio'] } : a === 'design' ? { types: TYPE_ORDER.filter((t) => TYPES[t].fields.some((f) => f.kind === 'chain')) } : {}) }, { do: 'tab', tab: a }] });
     case 'inspector-field': {
       const key = arg.trim();
@@ -182,13 +189,14 @@ function resolve(target: unknown, { doc = null, cue = null }: { doc?: ShowDoc | 
       const steps = [{ do: 'cues' }, { do: 'select', types: fp.fits, ...(named ? { cue: named.id } : {}) }, { do: 'tab', tab: fp.tab }, ...(fp.more ? [{ do: 'more' }] : [])];
       // (a field drawn on Time & Loops or Sound design is that whole tab: its tab is what is pointed at)
       const sel = fp.tab === 'time' || fp.tab === 'design' ? `[data-insp-tab="${fp.tab}"]` : `[data-field="${fp.f.key}"]`;
-      return place({ label: fp.f.label || fp.f.key, sel, steps });
+      return place({ label: fp.f.label || fp.f.key, shown: fp.f.label ? t(fp.f.label) : fp.f.key, sel, steps });
     }
     case 'cue': {
       const c = cueIn(doc, arg);
       if (!c) return { ok: false, why: `No cue ${arg} in the show.` };
       const label = `${c.number ? `Cue ${c.number}` : TYPES[c.type].label}${c.name ? `, ${c.name}` : ''}`;
-      return place({ label, sel: `.centre .list tr[data-${c.type === 'section' ? 'section' : 'cue'}="${c.id}"]`, steps: [{ do: 'cues' }, { do: 'reveal', cue: c.id }] });
+      const shown = `${c.number ? t('Cue {number}', { number: c.number }) : t(TYPES[c.type].label)}${c.name ? `, ${c.name}` : ''}`;
+      return place({ label, shown, sel: `.centre .list tr[data-${c.type === 'section' ? 'section' : 'cue'}="${c.id}"]`, steps: [{ do: 'cues' }, { do: 'reveal', cue: c.id }] });
     }
     case 'settings': {
       const p = settingsPlace(a === 'go' || a === 'appearance' || a === 'updates' ? 'general' : a);

@@ -32,6 +32,8 @@
  *           is as steady as this program's timers and no steadier. A light will follow it; it is not a
  *           signal to trust for a moving head's fast chase.
  */
+import { t } from '../i18n/i18n';
+
 const START = 0x7e, END = 0xe7;
 const LABEL_SEND_DMX = 6;
 
@@ -123,13 +125,14 @@ function choosePort(list: readonly SerialPortInfo[] | null | undefined, want = '
   const w = base(want);
   if (w) {
     const p = all.find((x) => base(x.portName) === w || base(x.displayName) === w || serialsOf(x).includes(w));
-    if (!p) { const seen = candidates(all).map(portLabel); return { port: null, why: `no serial port named ${String(want).trim()}${seen.length ? ` (found: ${seen.join(', ')})` : ''}` }; }
-    return taken.has(p.portId) ? { port: null, why: `${portLabel(p)} is another universe’s` } : { port: p, why: '' };
+    if (!p) { const seen = candidates(all).map(portLabel); return { port: null, why: seen.length ? t('no serial port named {port} (found: {found})', { port: String(want).trim(), found: seen.join(', ') }) : t('no serial port named {port}', { port: String(want).trim() }) }; }
+    return taken.has(p.portId) ? { port: null, why: t('{port} is another universe’s', { port: portLabel(p) }) } : { port: p, why: '' };
   }
   const found = candidates(all);
   const free = found.find((p) => !taken.has(p.portId));
   if (free) return { port: free, why: '' };
-  return { port: null, why: found.length ? 'every USB DMX interface found is another universe’s' : 'no USB DMX interface found: is it plugged in?' };
+  return { port: null, why: found.length ? t('every USB DMX interface found is another universe’s') : t('no USB DMX interface found: is it plugged in?') };
+
 }
 
 // ── the sender ──────────────────────────────────────────────────────────

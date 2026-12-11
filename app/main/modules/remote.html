@@ -1,10 +1,11 @@
 <!doctype html>
-<!-- The web remote's page (modules/web-remote.js serves it). One file, no dependencies, works on a phone. -->
-<html lang="en">
+<!-- The web remote's page (modules/web-remote.js serves it). One file, no dependencies, works on a phone.
+     {{…}}: words put in the app's language as it is served (web-remote.ts `words`); {{lang}}: that language. -->
+<html lang="{{lang}}">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0d0907">
-<title>Endless Cues remote</title>
+<title>{{Endless Cues remote}}</title>
 <style>
   :root { --bg-0:#0d0907; --bg-1:#15100c; --bg-2:#281f18; --line:#33271d; --text-0:#efe4d2; --text-1:#c2b099; --text-2:#8a7862;
           --go:#a3c98f; --standby:#ecd25e; --danger:#e4604b; --accent:#d39a6a; }   /* the app's Lab theme */
@@ -55,22 +56,22 @@
 </style>
 <body>
 <header>
-  <div class="title"><span id="title">Endless Cues</span><span>remote<i class="dot" id="dot"></i><button id="more">Levels</button></span></div>
+  <div class="title"><span id="title">Endless Cues</span><span>{{remote}}<i class="dot" id="dot"></i><button id="more">{{Levels}}</button></span></div>
   <div class="standby"><span class="n" id="sn"></span><span id="sname">—</span></div>
   <div class="notes" id="notes"></div>
 </header>
 <div id="panel">
-  <h2>Load to time (the cue standing by)</h2>
-  <div class="load"><input id="loadat" inputmode="decimal" placeholder="1:30 or 90"><button id="load">Load</button><button id="unload">Clear</button><span class="at" id="loaded"></span></div>
-  <h2>Levels</h2>
+  <h2>{{Load to time (the cue standing by)}}</h2>
+  <div class="load"><input id="loadat" inputmode="decimal" placeholder="{{1:30 or 90}}"><button id="load">{{Load}}</button><button id="unload">{{Clear}}</button><span class="at" id="loaded"></span></div>
+  <h2>{{Levels}}</h2>
   <div id="faders"></div>
 </div>
 <div class="active" id="active"></div>
 <main id="list"></main>
 <footer>
-  <button id="go">GO</button>
+  <button id="go">{{GO}}</button>
   <div class="side"><button id="up">▲</button><button id="down">▼</button></div>
-  <div class="side"><button id="panic">PANIC</button></div>
+  <div class="side"><button id="panic">{{PANIC}}</button></div>
 </footer>
 <script src="remote.js"></script>
 </body>

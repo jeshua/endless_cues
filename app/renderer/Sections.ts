@@ -1,6 +1,6 @@
 // Sections: the headings of a cue list (core/show/sections.ts), their row in the list and the strip of their names
 // above it. Folding is the view's: what is folded is kept per show on this computer (app.ts), never in the show.
-import { html, cx } from './lib.js';
+import { html, cx, t } from './lib.js';
 import * as Tidy from './tidy.js';
 import type { State, Cue, CueList, CueIndex, Row, Labels, sectionsIn } from './lib.js';
 
@@ -53,13 +53,13 @@ export function SectionRow({ span = 9, row, sec, byId, shut, sel, s, labels, pro
   return html`<tr key=${id} data-section=${id} class=${cx('section', folded && 'folded', sel.includes(id) && 'sel', head && folded && 'holds-head', dropClass)}
       onClick=${onClick} onContextMenu=${(ev: MouseEvent) => { ev.preventDefault(); onMenu(id); }} ...${drag}>
     <td colspan=${span} style=${`--sec:${col}`}>${chain}
-      <span class="sec-caret" title=${folded ? 'Unfold (→) · ⌥: all' : 'Fold (←) · ⌥: all'} onClick=${onCaret}>${folded ? '▶' : '▼'}</span>
+      <span class="sec-caret" title=${folded ? t('Unfold (→) · ⌥: all') : t('Fold (←) · ⌥: all')} onClick=${onCaret}>${folded ? '▶' : '▼'}</span>
       ${editing ? nameCell : html`<span class=${cx('sec-name', !c.name && 'auto')}>${labels[id]}</span>`}
       ${folded ? html`<span class="sec-count num">${n}</span>` : null}
-      ${live ? html`<span class="sec-live" title="Running">▶</span>` : null}
-      ${broken ? html`<span class="x" title="A cue inside is broken">✕</span>` : flagged ? html`<span class="flag hollow" title="A cue inside is flagged">⚐</span>` : null}
-      ${head && folded ? html`<span class="sec-head" title="Standing by"><span class="ph">➤</span><b>${headCue && headCue.number ? headCue.number : ''}</b> ${labels[head]}</span>`
-        : head ? html`<span class="sec-mark" title="The cue standing by is here">➤</span>` : null}
+      ${live ? html`<span class="sec-live" title=${t('Running')}>▶</span>` : null}
+      ${broken ? html`<span class="x" title=${t('A cue inside is broken')}>✕</span>` : flagged ? html`<span class="flag hollow" title=${t('A cue inside is flagged')}>⚐</span>` : null}
+      ${head && folded ? html`<span class="sec-head" title=${t('Standing by')}><span class="ph">➤</span><b>${headCue && headCue.number ? headCue.number : ''}</b> ${labels[head]}</span>`
+        : head ? html`<span class="sec-mark" title=${t('The cue standing by is here')}>➤</span>` : null}
     </td>
   </tr>`;
 }
@@ -71,6 +71,6 @@ export function SectionStrip({ secs, s, shut, go }: { secs: Section[]; s: State;
   return html`<div class="sec-strip" data-section-strip>
     ${secs.map((x) => html`<button key=${x.cue.id} class=${cx('sec-chip', x.ids.has(e.playhead!) && 'here', shut.has(x.cue.id) && 'folded')}
       style=${Tidy.colorCss(x.cue.color) ? `--sec:${Tidy.colorCss(x.cue.color)}` : ''} onClick=${() => go(x.cue.id)}
-      title=${`${x.cue.name || 'Section'}${shut.has(x.cue.id) ? ' (folded)' : ''}`}>${x.cue.name || 'Section'}</button>`)}
+      title=${shut.has(x.cue.id) ? t('{name} (folded)', { name: x.cue.name || t('Section') }) : x.cue.name || t('Section')}>${x.cue.name || t('Section')}</button>`)}
   </div>`;
 }

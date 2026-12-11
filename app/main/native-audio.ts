@@ -18,6 +18,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { StringDecoder } from 'string_decoder';
 import type { AudioCommand, AudioEvent } from './host';
+import { t } from '../../core/i18n/i18n';
 
 /** Which engine makes the sound: the hidden audio window (Web Audio), or `ec-audio`. */
 export type AudioEngine = 'webaudio' | 'native';
@@ -188,10 +189,10 @@ export function createNativeAudio({ binary, spawn, silent = false, outs = 0, exi
   function start() {
     if (gaveUp || child) return;
     stopped = false;
-    if (!binary || (exists && !exists(binary))) { log(`[native] not found: ${binary || '(no path for this computer)'}`); giveUp('there is no native engine on this computer'); return; }
+    if (!binary || (exists && !exists(binary))) { log(`[native] not found: ${binary || '(no path for this computer)'}`); giveUp(t('there is no native engine on this computer')); return; }
     let c: NativeChild;
     try { c = spawn(binary, silent ? ['--silent', ...(outs > 0 ? ['--outs', String(outs)] : [])] : [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); }
-    catch (err) { giveUp(`it could not be started: ${(err as Error).message}`); return; }
+    catch (err) { giveUp(t('it could not be started: {error}', { error: (err as Error).message })); return; }
     child = c;
     let done = false;
     const ended = (why: string, restart: boolean) => {
@@ -200,20 +201,20 @@ export function createNativeAudio({ binary, spawn, silent = false, outs = 0, exi
       if (child === c) child = null;
       if (stopped || gaveUp) return;
       if (!restart) { giveUp(why); return; }
-      const t = now();
-      exits.push(t);
-      while (exits.length && t - exits[0] > GIVE_UP.withinMs) exits.shift();
-      if (exits.length >= GIVE_UP.exits) { giveUp(`it stopped ${exits.length} times in a minute (last: ${why})`); return; }
+      const at = now();
+      exits.push(at);
+      while (exits.length && at - exits[0] > GIVE_UP.withinMs) exits.shift();
+      if (exits.length >= GIVE_UP.exits) { giveUp(t('it stopped {n} times in a minute (last: {why})', { n: exits.length, why })); return; }
       log(`[native] ${why}; starting it again`);
       onExit(why);
       later(() => { if (!stopped && !child) start(); }, restartMs);
     };
     c.on('error', (err: Error & { code?: string }) => {
       // (the program not there, or not allowed to run: no sense in trying again)
-      if (err.code === 'ENOENT' || err.code === 'EACCES') ended(`it could not be started: ${err.message}`, false);
+      if (err.code === 'ENOENT' || err.code === 'EACCES') ended(t('it could not be started: {error}', { error: err.message }), false);
       else log(`[native] ${err.message}`);
     });
-    c.on('exit', (code, signal) => ended(`it exited (${signal ? `signal ${signal}` : `code ${code}`})`, true));
+    c.on('exit', (code, signal) => ended(signal ? t('it exited (signal {signal})', { signal }) : t('it exited (code {code})', { code: String(code) }), true));
     if (c.stdin) c.stdin.on('error', (err) => log(`[native] writing to it: ${err.message}`));
     if (c.stdout) c.stdout.on('data', lineSplitter((line) => {
       const r = parseLine(line);

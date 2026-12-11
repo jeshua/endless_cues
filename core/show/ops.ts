@@ -54,6 +54,7 @@ import * as rigDevices from '../rig/devices';
 import * as micsModel from '../audio/mics';
 import * as sections from './sections';
 import type { ShowDoc, Cue, CueFields, Device } from './types';
+import { t } from '../i18n/i18n';
 
 /** Where an added or moved cue lands: before or after a cue, at the end of a group, or at the end of a list. */
 export interface Place { after?: string | null; before?: string | null; parent?: string | null; list?: string | null }
@@ -190,7 +191,7 @@ function shaped(o: any, doc: ShowDoc, fail: (msg: string) => never): Op {
       if (o.path === 'settings.rig.script' && typeof o.value !== 'string') fail('settings.rig.script is text: the name of a text file in the show folder ("" for none)');
       if (o.path === 'settings.mics.strips' && !Array.isArray(o.value)) fail('settings.mics.strips is a list of strips; to change one, name it in the path (settings.mics.strips.<id>.<setting>)');
       if ((o.path === 'settings.audio.buses' || o.path === 'settings.network.patches') && !Array.isArray(o.value)) fail(`${o.path} is a list ([ { "id": …, "name": …, … } ]); to change one of them, name it in the path (${o.path}.<id>.<setting>)`);
-      if (o.path === 'settings.audio.buses' && !o.value.length) fail('a show keeps at least one bus');
+      if (o.path === 'settings.audio.buses' && !o.value.length) fail(t('a show keeps at least one bus'));
       return { ...o, path: settingPath(o.path, doc, fail) };
     default:
   }
@@ -280,7 +281,7 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
     let siblings: Cue[];
     if (o.before != null || o.after != null) {
       const anchor = resolve(o.before != null ? o.before : o.after);
-      if (moving.includes(anchor)) fail('cannot place a cue relative to itself');
+      if (moving.includes(anchor)) fail(t('cannot place a cue relative to itself'));
       const loc = found(anchor);
       return { siblings: loc.siblings, at: loc.at + (o.before != null ? 0 : 1) };
     }
@@ -288,7 +289,7 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
       const pid = resolve(o.parent, 'group');
       const p = found(pid);
       const g = p.siblings[p.at];
-      if (!TYPES[g.type].container) fail(`${g.number || g.id} is not a group`);
+      if (!TYPES[g.type].container) fail(t('{cue} is not a group', { cue: g.number || g.id }));
       siblings = g.children || (g.children = []);
     } else siblings = (o.list != null ? listById(o.list) : doc.lists[0]).cues;
     return { siblings, at: siblings.length };
@@ -319,7 +320,7 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
     made.push(cue.id);
     if (TYPES[type].container) cue.children = [];
     // children first, so the group's own fields (and theirs) can name each other by @ref
-    if (children && !TYPES[type].container) fail(`a ${TYPES[type].label} cue cannot have children`);
+    if (children && !TYPES[type].container) fail(t('a {type} cue cannot have children', { type: t(TYPES[type].label) }));
     const pending = [() => setProps(cue, props)];
     for (const k of children || []) { const b = build(k); cue.children!.push(b.cue); pending.push(...b.pending); }
     return { cue, pending };
@@ -355,9 +356,9 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
       }
       case 'cue.move': {
         const ids = ([] as string[]).concat(o.ids || o.id || []).map((x) => resolve(x));
-        if (!ids.length) fail('no cues to move');
-        if (o.parent != null) { const pid = resolve(o.parent, 'group'); for (const id of ids) if (id === pid || isInside(pid, id)) fail('cannot move a group into itself'); }
-        if (o.before != null || o.after != null) { const anchor = resolve(o.before != null ? o.before : o.after); for (const id of ids) if (id !== anchor && found(id).siblings[found(id).at].children && isInside(anchor, id)) fail('cannot move a group into itself'); }
+        if (!ids.length) fail(t('no cues to move'));
+        if (o.parent != null) { const pid = resolve(o.parent, 'group'); for (const id of ids) if (id === pid || isInside(pid, id)) fail(t('cannot move a group into itself')); }
+        if (o.before != null || o.after != null) { const anchor = resolve(o.before != null ? o.before : o.after); for (const id of ids) if (id !== anchor && found(id).siblings[found(id).at].children && isInside(anchor, id)) fail(t('cannot move a group into itself')); }
         // take them out (in document order), then put them in at the anchor
         const taken: Cue[] = [];
         for (const id of ids) { const loc = show.locate(doc, id); if (!loc) continue; taken.push(loc.siblings.splice(loc.at, 1)[0]); }
@@ -405,7 +406,7 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
       }
       case 'list.add': {
         const name = String(o.name || '').trim() || `List ${doc.lists.length + 1}`;
-        if (doc.lists.some((l) => l.name === name)) fail(`there is already a list called ${name}`);
+        if (doc.lists.some((l) => l.name === name)) fail(t('there is already a list called {name}', { name: String(name) }));
         if (o.cart != null && !cart.cleanCart(o.cart)) fail('"cart" is the size of the grid: { "rows": 4, "columns": 4 }');
         doc.lists.push({ id: show.newId('list'), name, ...(o.cart != null ? { cart: cart.cleanCart(o.cart)! } : {}), cues: [] });
         break;
@@ -420,14 +421,14 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
       case 'list.rename': {
         const l = listById(o.id);
         const name = String(o.name || '').trim();
-        if (!name) fail('a list needs a name');
-        if (doc.lists.some((x) => x !== l && x.name === name)) fail(`there is already a list called ${name}`);
+        if (!name) fail(t('a list needs a name'));
+        if (doc.lists.some((x) => x !== l && x.name === name)) fail(t('there is already a list called {name}', { name: String(name) }));
         l.name = name;
         break;
       }
       case 'list.remove': {
         const l = listById(o.id);
-        if (doc.lists.length === 1) fail('a show keeps at least one list');
+        if (doc.lists.length === 1) fail(t('a show keeps at least one list'));
         doc.lists.splice(doc.lists.indexOf(l), 1);
         break;
       }
@@ -452,7 +453,7 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
           if (!all.includes(d.model)) fail(`no model “${d.model}” (the models are: ${all.join(', ')})`);
           if (!Array.isArray(d.commands) || !d.commands.length) d = rigDevices.fromModel(d.model, d)!;
         }
-        if (typeof d.name !== 'string' || !d.name.trim()) fail('a device needs a name');
+        if (typeof d.name !== 'string' || !d.name.trim()) fail(t('a device needs a name'));
         if (d.id === undefined || d.id === null || d.id === '') d.id = rigDevices.idFrom(d.name, taken);
         if (rig.devices.some((x) => x.id === d.id)) fail(`there is already a device with the id ${d.id} (${rig.devices.find((x) => x.id === d.id)!.name}): change it with device.set, or give this one another id`);
         const bad = rigDevices.trouble(d);
@@ -489,7 +490,7 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
       case 'voice.add': {
         const m = doc.settings.mics;
         const v = micsModel.cleanVoice(o.voice);
-        if (!v || typeof o.voice.name !== 'string' || !o.voice.name.trim()) fail('a voice needs a name');
+        if (!v || typeof o.voice.name !== 'string' || !o.voice.name.trim()) fail(t('a voice needs a name'));
         const id = o.id ? String(o.id) : micsModel.voiceIdFor(v!.name, m.voices);
         if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) fail(`a voice's id “${id}” is lower-case letters, digits and -, starting with a letter`);
         if (micsModel.VOICES[id]) fail(`“${id}” is a built-in voice's id (built-in voices are read-only: give the copy another id)`);
@@ -506,8 +507,8 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
         const next: Record<string, unknown> = { ...clone(m.voices[id]) };
         for (const [key, value] of Object.entries(props)) {
           if (!['name', 'chain', 'eq', 'gain'].includes(key)) fail(`a voice has no “${key}” (it has: name, chain, eq, gain)`);
-          if (key === 'name' && (typeof value !== 'string' || !value.trim())) fail('a voice needs a name');
-          if (key === 'gain' && value != null && !Number.isFinite(Number(value))) fail('a voice’s gain is a number of dB');
+          if (key === 'name' && (typeof value !== 'string' || !value.trim())) fail(t('a voice needs a name'));
+          if (key === 'gain' && value != null && !Number.isFinite(Number(value))) fail(t('a voice’s gain is a number of dB'));
           if (value === null || value === undefined) delete next[key]; else next[key] = clone(value);
         }
         m.voices[id] = micsModel.cleanVoice(next)!;
@@ -516,11 +517,11 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
       case 'voice.remove': {
         const m = doc.settings.mics;
         const id = String(o.id || '');
-        if (!m.voices[id]) fail(micsModel.VOICES[id] ? `“${id}” is a built-in voice: it cannot be removed` : `the show has no voice “${id}”`);
+        if (!m.voices[id]) fail(micsModel.VOICES[id] ? t('“{voice}” is a built-in voice: it cannot be removed', { voice: id }) : t('the show has no voice “{voice}”', { voice: id }));
         const all: Cue[] = [];
         show.walk(doc, (c) => { all.push(c); });
         const said = micsModel.voiceUsers(id, m, doc.lists as Parameters<typeof micsModel.voiceUsers>[2]);
-        if (said.length && !o.force) fail(`the voice ${m.voices[id].name} is in use (${said.join(', ')}): change those first, or remove it with "force": true (they are then heard as they are)`);
+        if (said.length && !o.force) fail(t('the voice {voice} is in use ({where}): change those first, or remove it with "force": true (they are then heard as they are)', { voice: m.voices[id].name, where: said.join(', ') }));
         for (const s of m.strips) if (s.voice === id) s.voice = '';
         for (const c of all) {
           if (c.type !== 'mics' || !Array.isArray(c.mics)) continue;
@@ -536,19 +537,19 @@ function applyOps(input: ShowDoc, ops: readonly Op[], { keepIds = false }: { kee
   // the mic rig as the batch left it (normalise below would quietly drop a strip it cannot keep: an edit is refused instead)
   {
     const hadMics = new Set(micsModel.trouble(input.settings && input.settings.mics));
-    const badMics = micsModel.trouble(doc.settings.mics).find((t) => !hadMics.has(t));
+    const badMics = micsModel.trouble(doc.settings.mics).find((x) => !hadMics.has(x));
     if (badMics) throw new OpError(badMics, -1);
   }
   // the result must still be a show this app can open
   let clean: ShowDoc;
-  try { clean = show.normalise(doc).doc; } catch (err) { throw new OpError(`that would leave the show unreadable (${(err as Error).message})`, -1); }
+  try { clean = show.normalise(doc).doc; } catch (err) { throw new OpError(t('that would leave the show unreadable ({why})', { why: (err as Error).message }), -1); }
   // and no setting may be left as something it cannot be (what was already wrong before the batch is not this batch's to answer for)
   const had = new Set(settingsTrouble(input));
-  const bad = settingsTrouble(clean).find((t) => !had.has(t));
+  const bad = settingsTrouble(clean).find((x) => !had.has(x));
   if (bad) throw new OpError(bad, -1);
   // a section stays a heading of a list: never inside a group, never in a cart
   const hadSections = new Set(sections.trouble(input));
-  const badSection = sections.trouble(clean).find((t) => !hadSections.has(t));
+  const badSection = sections.trouble(clean).find((x) => !hadSections.has(x));
   if (badSection) throw new OpError(badSection, -1);
   return { doc: clean, made, refs: Object.fromEntries(refs), devices };
 }

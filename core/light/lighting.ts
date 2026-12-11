@@ -26,6 +26,7 @@
  * app's test runs) makes every packet and sends none (core/light/output.ts).
  */
 import * as patchLib from './patch';
+import { t } from '../i18n/i18n';
 import * as fixtures from './fixtures';
 import * as commands from './commands';
 import { createRig } from './rig';
@@ -163,14 +164,14 @@ function createLighting({ log = () => {}, changed = () => {}, dryRun = false, cl
         case 'light-revert': { const n = rig.revert({ secs, now }); step(); return { ok: true, count: n }; }
         // what is live becomes a cue: a new one (only what hands changed, or everything as a full state), or the cue named is updated
         case 'light-record': {
-          if (ctx.locked) return { error: 'Show mode: editing is locked (switch to Edit to record a cue)' };
+          if (ctx.locked) return { error: t('Show mode: editing is locked (switch to Edit to record a cue)') };
           const all = c.mode === 'all';
           const levels = rig.capture({ changes: !all });
-          if (!levels.size) return { error: all ? 'there are no instruments to record (Settings ▸ Integrations ▸ Light)' : 'nothing has been changed by hand: move a level first, or record everything' };
+          if (!levels.size) return { error: all ? t('there are no instruments to record (Settings ▸ Integrations ▸ Light)') : t('nothing has been changed by hand: move a level first, or record everything') };
           let id: string | null | undefined = c.id || null;
           if (id) {
             const cue = ctx.cueOf && ctx.cueOf(id);
-            if (!cue || cue.type !== 'light') return { error: 'select a Light cue to update' };
+            if (!cue || cue.type !== 'light') return { error: t('select a Light cue to update') };
             const text = all ? commands.format(levels, patch) : commands.merge(cue.levels || '', levels, patch);
             ctx.edit!([{ op: 'cue.set', id, props: { levels: text, ...(all ? { block: true } : {}) } }], 'update light cue');
           } else {
@@ -182,9 +183,10 @@ function createLighting({ log = () => {}, changed = () => {}, dryRun = false, cl
         }
         // a fixture of the show's own, written as text (Settings ▸ Integrations ▸ Light): checked here, kept in the show file
         case 'light-fixture': {
-          if (ctx.locked) return { error: 'Show mode: editing is locked' };
+          if (ctx.locked) return { error: t('Show mode: editing is locked') };
           const name = String(c.name || '').trim();
-          if (!name) return { error: 'a fixture needs a name' };
+          if (!name) return { error: t('a fixture needs a name') };
+
           const r = fixtures.parseText(c.text);
           if (!r.ok) return { error: r.why };
           const own = Array.isArray(light.fixtures) ? light.fixtures : [];

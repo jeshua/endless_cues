@@ -1,5 +1,5 @@
 // What is happening now: the waveform of what is playing (with its markers and loop lane), Active Cues, and the mixer.
-import { html, useState, useEffect, useRef, cmd, edit, setCue, clock, db, cx } from './lib.js';
+import { html, useState, useEffect, useRef, cmd, edit, setCue, clock, db, cx, t, tn } from './lib.js';
 import * as Lanes from '../../core/audio/lanes.js';
 import { bpmText, sectionAt, barsOf, barBeatAt, nearestBar, loopFromHere } from './Tempo.js';
 import { DialFace } from './Knob.js';
@@ -91,8 +91,8 @@ export function Waveform({ file, duration, position, markers = [], loops = [], a
     ${loops.length > 0 && html`<div class="lane">${loops.map((g, i) => {
       const holding = active && active.holding && near(active.region, g);
       return html`<button class=${cx('loop', armed.some((x) => near(x, g)) && 'armed', holding && 'holding')} style=${`left:${pct(g.start)};width:calc(${pct(g.end - g.start)} - 2px)`}
-        title=${onLoop ? (holding ? 'Holding: click to let go' : 'Click to hold here') : `${clock(g.start)}–${clock(g.end)}`}
-        onClick=${() => onLoop && onLoop({ start: g.start, end: g.end })}>${holding ? '⟳ ' : ''}${g.name || `Loop ${i + 1}`}</button>`;
+        title=${onLoop ? (holding ? t('Holding: click to let go') : t('Click to hold here')) : `${clock(g.start)}–${clock(g.end)}`}
+        onClick=${() => onLoop && onLoop({ start: g.start, end: g.end })}>${holding ? '⟳ ' : ''}${g.name || t('Loop {n}', { n: i + 1 })}</button>`;
     })}</div>`}
     <div ref=${box} class=${cx('wave', small && 'small', tall && 'tall')} onClick=${(e: MouseEvent) => { if (swept.current) { swept.current = false; return; } if (!onSeek || !(duration > 0)) return; const r = box.current!.getBoundingClientRect(); onSeek(((e.clientX - r.left) / r.width) * duration); }}
       onPointerDown=${(e: PointerEvent) => { if (!onRegion || !(duration > 0) || e.button !== 0) return; const r = box.current!.getBoundingClientRect(); try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* a pointer the page did not see go down */ } drag.current = { x0: e.clientX - r.left, x1: e.clientX - r.left }; setSweep(drag.current); }}
@@ -107,7 +107,7 @@ export function Waveform({ file, duration, position, markers = [], loops = [], a
       ${position != null && duration > 0 ? html`<div class="cursor" style=${`left:${pct(position)}`}></div>` : null}
       ${sweep && Math.abs(sweep.x1 - sweep.x0) >= 6 ? html`<div class="sweep" style=${`left:${Math.min(sweep.x0, sweep.x1)}px;width:${Math.abs(sweep.x1 - sweep.x0)}px`}></div>` : null}
       ${pin != null && duration > 0 ? html`<div class="pin" style=${`left:${pct(pin)}`}><span>${clock(pin)}</span></div>` : null}
-      ${!data && file ? html`<div class="nothing" style="padding:0;position:absolute;inset:0;display:grid;place-items:center">${data === null ? 'No waveform for this file' : 'Reading the waveform…'}</div>` : null}
+      ${!data && file ? html`<div class="nothing" style="padding:0;position:absolute;inset:0;display:grid;place-items:center">${data === null ? t('No waveform for this file') : t('Reading the waveform…')}</div>` : null}
     </div>
   </div>`;
 }
@@ -126,10 +126,11 @@ export function PinControls({ a, pin, on = null, went = null }: { a: Sounding; p
   if (pin.t == null) return null;
   // (`on` 'bar': the Playing strip's "on the bar" is ticked, so both leave on the track's next bar line)
   const go = (c: Extract<Command, { op: 'seek' | 'fadeto' }>) => cmd({ ...c, ...(on ? { on } : {}) }).then((r) => went && went(r, clock(pin.t!)));
+  const skip = t('Skip'), fadeTo = t('Fade to'), clear = t('Clear');   // i18n: verbs, buttons: jump, or crossfade, to the place marked on a playing track; forget the mark
   return html`<span class="row-flex" style="gap:5px"><span class="chip mark">◆ ${clock(pin.t)}</span>
-    <button class="btn small" data-pin-skip onClick=${() => go({ op: 'seek', id: a.id, t: pin.t! })} title=${on ? 'Jump there on the next bar' : 'Jump there now'}>Skip</button>
-    <button class="btn small" onClick=${() => go({ op: 'fadeto', id: a.id, t: pin.t!, secs: 1.5 })} title=${on ? 'Crossfade there over 1.5 s, on the next bar' : a.exact ? 'Crossfade there over 1.5 s' : 'Still reading the track: a jump for now'}>Fade to</button>
-    <button class="btn ghost small" onClick=${pin.clear}>Clear</button></span>`;
+    <button class="btn small" data-pin-skip onClick=${() => go({ op: 'seek', id: a.id, t: pin.t! })} title=${on ? t('Jump there on the next bar') : t('Jump there now')}>${skip}</button>
+    <button class="btn small" onClick=${() => go({ op: 'fadeto', id: a.id, t: pin.t!, secs: 1.5 })} title=${on ? t('Crossfade there over 1.5 s, on the next bar') : a.exact ? t('Crossfade there over 1.5 s') : t('Still reading the track: a jump for now')}>${fadeTo}</button>
+    <button class="btn ghost small" onClick=${pin.clear}>${clear}</button></span>`;
 }
 
 // What the strip remembers while the window is open: whether its extra tools are folded out, and "on the bar".
@@ -177,44 +178,49 @@ export function Playing({ s, byId, selected }: { s: State; byId: CueIndex; selec
   const keepIt = () => { if (keep && x) setCue(a.id, { loops: [...(cue.loops || []), { start: keep.start, end: keep.end, name: nameOf(keep) }].sort((p, q) => p.start - q.start) }, 'keep loop region'); };
   const loop = (len: number, inBeats: boolean) => { const g = loopFromHere(cue.tempo, a, len, inBeats); if (g) cmd({ op: 'loop', id: a.id, region: g, free: true }); };
   // a move that waits for the bar says so until it lands (nothing is heard to change for up to a bar)
-  const went = (r: Reply, name: string) => { if (!r || !(r.wait > 0.2)) return; clearTimeout(timer.current); setGoing({ id: a.id, text: `→ ${name} on the bar` }); timer.current = setTimeout(() => setGoing(null), r.wait * 1000); };
+  const went = (r: Reply, name: string) => { if (!r || !(r.wait > 0.2)) return; clearTimeout(timer.current); setGoing({ id: a.id, text: t('→ {name} on the bar', { name }) }); timer.current = setTimeout(() => setGoing(null), r.wait * 1000); };
   const toMarker = (mk: Marker, fade: boolean) => { const t = on ? nearestBar(cue.tempo, mk.at) : mk.at; cmd({ op: fade ? 'fadeto' : 'seek', id: a.id, t, ...(fade ? { secs: 1.5 } : {}), ...(on ? { on } : {}) }).then((r) => went(r, mk.name)); };
   const markHere = () => cmd({ op: 'mark-here', id: a.id });      // (the host knows where the track is to the moment; this page, to its last redraw)
   const findTempo = async () => { setFinding(true); await cmd({ op: 'tempo-find', ids: [a.id], again: false }); setFinding(false); };
   const markers = (a.markers || []).slice(0, 8);
-  const noLoop = a.stretched ? 'Keeping its pitch, it cannot loop' : '';
+  const noLoop = a.stretched ? t('Keeping its pitch, it cannot loop') : '';
+  const HOLDING = t('HOLDING');                                      // i18n: a status chip, in capitals: a loop is going round until let go
+  const [resume, pause, stop] = [t('Resume'), t('Pause'), t('Stop')];  // i18n: verbs, buttons for the sound playing
+  const keepWord = t('Keep');                                         // i18n: verb, a button: keep this loop as one of the sound's regions
+  const loopWord = t('Loop'), barsWord = t('bars');                   // i18n: "Loop [1] [2] [4] [8] bars": a label, buttons, a label; loop that many bars from here
+  const hereWord = t('here');                                         // i18n: a button "+ here": a marker where the track is now
   return html`<div class="playing">
     <div class="head">
       <span class=${cx('dot', a.paused ? 'standby' : 'go')}></span>
       <span class="name">${a.topNumber ? a.topNumber + ' · ' : ''}${a.name}</span>
-      ${a.holding ? html`<span class="chip warn">⟳ HOLDING</span>` : null}
+      ${a.holding ? html`<span class="chip warn">⟳ ${HOLDING}</span>` : null}
       ${going && going.id === a.id ? html`<span class="chip" data-going>${going.text}</span>` : null}
       <span class="grow"></span>
-      ${bb ? html`<span class="t bb" data-barbeat title=${`Bar ${bb.bar}, beat ${bb.beat} · ${bpmText(sec!.bpm)} bpm`}>${bb.bar}.${bb.beat}</span>` : null}
+      ${bb ? html`<span class="t bb" data-barbeat title=${t('Bar {bar}, beat {beat} · {bpm} bpm', { bar: bb.bar, beat: bb.beat, bpm: bpmText(sec!.bpm) })}>${bb.bar}.${bb.beat}</span>` : null}
       <span class="t">${clock(a.elapsed)} <span class="dim">/ ${a.total ? clock(a.total) : '—'}</span></span>
-      <button class="btn small" onClick=${() => cmd({ op: 'toggle', id: a.id })}>${a.paused ? 'Resume' : 'Pause'}</button>
-      <button class="btn small" onClick=${() => cmd({ op: 'stop', id: a.id })}>Stop</button>
+      <button class="btn small" onClick=${() => cmd({ op: 'toggle', id: a.id })}>${a.paused ? resume : pause}</button>
+      <button class="btn small" onClick=${() => cmd({ op: 'stop', id: a.id })}>${stop}</button>
     </div>
     <${Waveform} small file=${a.file} duration=${a.total} position=${a.elapsed} markers=${a.markers || []} loops=${lane} active=${a} from=${0} cutAt=${cue.cutAt} pin=${pin.t} envelope=${cue.envelope}
       bars=${barsOf(cue.tempo, a.total)} onSeek=${(t: number) => pin.place(on ? nearestBar(cue.tempo, t) : t)} onLoop=${(g: Span) => cmd({ op: 'loop', id: a.id, region: g, free: true })} onRegion=${a.stretched ? undefined : sweepLoop} />
     <div class="ptools" data-ptools>
-      ${looping ? html`<button class="btn small standby" data-letgo onClick=${() => cmd({ op: 'hold', id: a.id })} title="Plays this pass out (L)">${a.holding ? 'Let go' : 'Will hold · let go'}</button>${keep && editMode && x ? html`<button class="btn ghost small" data-keep-loop onClick=${keepIt} title="Keep this stretch as one of the sound’s loop regions">Keep</button>` : null}`
-        : sec ? html`<span class="lbl">Loop</span>${LOOP_BARS.map((n) => html`<button class="btn small" data-loop-bars=${n} disabled=${!!a.stretched} onClick=${() => loop(n * sec.bar, true)} title=${noLoop || `Loop ${n === 1 ? '1 bar' : `${n} bars`} from here (L lets go)`}>${n}</button>`)}<span class="lbl">bars</span>` : null}
-      ${markers.length ? html`${looping || sec ? html`<span class="sep"></span>` : null}${markers.map((mk: Marker) => html`<button class="btn small" data-marker onClick=${(e: MouseEvent) => toMarker(mk, e.shiftKey)} title=${`Skip to ${clock(mk.at)}${on ? ' on the bar' : ''} (⇧: crossfade)`}>${mk.name}</button>`)}` : null}
+      ${looping ? html`<button class="btn small standby" data-letgo onClick=${() => cmd({ op: 'hold', id: a.id })} title=${t('Plays this pass out (L)')}>${a.holding ? t('Let go') : t('Will hold · let go')}</button>${keep && editMode && x ? html`<button class="btn ghost small" data-keep-loop onClick=${keepIt} title=${t('Keep this stretch as one of the sound’s loop regions')}>${keepWord}</button>` : null}`
+        : sec ? html`<span class="lbl">${loopWord}</span>${LOOP_BARS.map((n) => html`<button class="btn small" data-loop-bars=${n} disabled=${!!a.stretched} onClick=${() => loop(n * sec.bar, true)} title=${noLoop || tn(n, 'Loop {n} bar from here (L lets go)', 'Loop {n} bars from here (L lets go)')}>${n}</button>`)}<span class="lbl">${barsWord}</span>` : null}
+      ${markers.length ? html`${looping || sec ? html`<span class="sep"></span>` : null}${markers.map((mk: Marker) => html`<button class="btn small" data-marker onClick=${(e: MouseEvent) => toMarker(mk, e.shiftKey)} title=${on ? t('Skip to {time} on the bar (⇧: crossfade)', { time: clock(mk.at) }) : t('Skip to {time} (⇧: crossfade)', { time: clock(mk.at) })}>${mk.name}</button>`)}` : null}
       ${looping || sec || markers.length ? html`<span class="sep"></span>` : null}
       <${PinControls} a=${a} pin=${pin} on=${on} went=${went} />
       <span class="grow"></span>
-      ${!cue.tempo && cue.id && cue.file ? html`<button class="btn ghost small" data-find-tempo-here disabled=${finding || !editMode} onClick=${findTempo} title=${editMode ? 'Listen for this sound’s beat' : 'Show mode: switch to Edit to find it'}>${finding ? 'Listening…' : 'Find the tempo'}</button>` : null}
-      <button class=${cx('btn ghost small', more && 'on')} data-more onClick=${() => setMore(!more)}>More ${more ? '▴' : '▾'}</button>
+      ${!cue.tempo && cue.id && cue.file ? html`<button class="btn ghost small" data-find-tempo-here disabled=${finding || !editMode} onClick=${findTempo} title=${editMode ? t('Listen for this sound’s beat') : t('Show mode: switch to Edit to find it')}>${finding ? t('Listening…') : t('Find the tempo')}</button>` : null}
+      <button class=${cx('btn ghost small', more && 'on')} data-more onClick=${() => setMore(!more)}>${t('More')} ${more ? '▴' : '▾'}</button>
     </div>
     ${more ? html`<div class="ptools more" data-ptools-more>
-      <span class="lbl">Loop</span>
-      ${sec ? ([[1, '1 beat'], ...(sec.bar > 2 ? [[2, '2 beats']] : [])] as [number, string][]).map(([n, name]) => html`<button class="btn small" data-loop-beats=${n} disabled=${!!a.stretched || looping} onClick=${() => loop(n, true)} title=${noLoop || `Loop ${name} from here (L lets go)`}>${name}</button>`)
-        : LOOP_SECS.map((n) => html`<button class="btn small" data-loop-secs=${n} disabled=${!!a.stretched || looping} onClick=${() => loop(n, false)} title=${noLoop || `Loop ${n} s from here (L lets go)`}>${n} s</button>`)}
+      <span class="lbl">${loopWord}</span>
+      ${sec ? [1, ...(sec.bar > 2 ? [2] : [])].map((n) => html`<button class="btn small" data-loop-beats=${n} disabled=${!!a.stretched || looping} onClick=${() => loop(n, true)} title=${noLoop || tn(n, 'Loop {n} beat from here (L lets go)', 'Loop {n} beats from here (L lets go)')}>${tn(n, '{n} beat', '{n} beats')}</button>`)
+        : LOOP_SECS.map((n) => html`<button class="btn small" data-loop-secs=${n} disabled=${!!a.stretched || looping} onClick=${() => loop(n, false)} title=${noLoop || t('Loop {n} s from here (L lets go)', { n })}>${n} s</button>`)}
       <span class="sep"></span>
-      <button class="btn small" data-mark-here disabled=${!editMode || !cue.id} onClick=${markHere} title=${editMode ? 'Keep a marker where it is now' : 'Show mode: markers are made in Edit'}>+ here</button>
-      ${sec ? html`<label class="check" title="Skips and crossfades leave and land on the bar"><input type="checkbox" data-on-bar checked=${onBar} onChange=${(e: Event) => setOnBar((e.target as HTMLInputElement).checked)} /> on the bar</label>
-        <span class="grow"></span><span class="dim" style="font-size:11.5px">${bpmText(sec.bpm)} bpm · ${sec.bar} in a bar</span>` : null}
+      <button class="btn small" data-mark-here disabled=${!editMode || !cue.id} onClick=${markHere} title=${editMode ? t('Keep a marker where it is now') : t('Show mode: markers are made in Edit')}>+ ${hereWord}</button>
+      ${sec ? html`<label class="check" title=${t('Skips and crossfades leave and land on the bar')}><input type="checkbox" data-on-bar checked=${onBar} onChange=${(e: Event) => setOnBar((e.target as HTMLInputElement).checked)} /> ${t('on the bar')}</label>
+        <span class="grow"></span><span class="dim" style="font-size:11.5px">${t('{bpm} bpm · {n} in a bar', { bpm: bpmText(sec.bpm), n: sec.bar })}</span>` : null}
     </div>` : null}
   </div>`;
 }
@@ -227,7 +233,7 @@ function Fader({ value, peaks, onLive, onCommit }: { value: number; peaks: numbe
   const [drag, setDrag] = useState<number | null>(null);
   const shown = drag !== null ? drag : value;
   const two = Array.isArray(peaks);
-  return html`<div class="fader" onDblClick=${() => { onLive(0); onCommit(0); }} title="Double-click: 0 dB">
+  return html`<div class="fader" onDblClick=${() => { onLive(0); onCommit(0); }} title=${t('Double-click: 0 dB')}>
     ${(two ? peaks : [peaks]).map((p: number | undefined, i: number) => html`<div class=${cx('meter', two && 'two', i === 1 && 'b')}><i style=${`width:${toPos(p ?? -60) * 100}%`}></i></div>`)}
     <div class="zero" style=${`left:${toPos(0) * 100}%`}></div>
     <input type="range" min="0" max="1" step="0.001" value=${toPos(shown)}
@@ -239,7 +245,7 @@ function Fader({ value, peaks, onLive, onCommit }: { value: number; peaks: numbe
 /** A pending change's mark beside its control: yellow, says what the saved value was, and ↺ puts that one control back. */
 export function Was({ was, onBack }: { was: unknown; onBack?: (() => void) | null }) {
   if (was === undefined) return null;
-  return html`<span class="was" title=${`Not saved yet. Saved: ${was}`}><i></i>${onBack ? html`<button onClick=${(e: MouseEvent) => { e.stopPropagation(); onBack(); }} title=${`Put back to ${was}`}>↺</button>` : null}</span>`;
+  return html`<span class="was" title=${t('Not saved yet. Saved: {was}', { was: String(was) })}><i></i>${onBack ? html`<button onClick=${(e: MouseEvent) => { e.stopPropagation(); onBack(); }} title=${t('Put back to {was}', { was: String(was) })}>↺</button>` : null}</span>`;
 }
 
 /** A bus level as a round knob, and nothing beside it: drag up or down (Shift: finer), or the scroll wheel;
@@ -279,8 +285,8 @@ function Knob({ name, value, peak, was, onLive, onCommit, onBack }: { name: stri
   return html`<div class=${cx('knob', was !== undefined && 'pending')}>
     <div class="kname">${name}<${Was} was=${was} onBack=${onBack} /></div>
     <div class="kbody">
-      <span class="kwrap" ref=${dial}><${DialFace} pos=${toPos(shown)} origin=${toPos(0)} peak=${toPos(peak ?? -60)} title="Drag or scroll. Double-click to type. ⌥-click: 0 dB."
-        tabindex="0" role="slider" aria-label=${`${name} level`} aria-valuemin="-60" aria-valuemax="12" aria-valuenow=${shown}
+      <span class="kwrap" ref=${dial}><${DialFace} pos=${toPos(shown)} origin=${toPos(0)} peak=${toPos(peak ?? -60)} title=${t('Drag or scroll. Double-click to type. ⌥-click: 0 dB.')}
+        tabindex="0" role="slider" aria-label=${t('{name} level', { name })} aria-valuemin="-60" aria-valuemax="12" aria-valuenow=${shown}
         onMouseDown=${(e: MouseEvent) => e.preventDefault()} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onWheel=${wheel} onKeyDown=${key}
         onDblClick=${(e: MouseEvent) => { if (!e.altKey) setTyping(true); }} /></span>
     </div>
@@ -302,21 +308,25 @@ export function Sidebar({ s, byId, openSettings, openMonitor, pending, resident 
   // a Timecode cue running: the time it is sending now
   const tcOut = (id: string) => { const t = ((s.timecode || {}).out || []).find((x) => x.id === id); return t ? t.text : ''; };
   const lv = m.level || [];
+  const nextWord = t('next');                                  // i18n: a small button on a playlist playing: on to its next sound
+  const DUCK = t('DUCK'), LIMIT = t('LIMIT');                  // i18n: short, in capitals: lamps lit while a bus is ducked, while the limiter works
+  const defaultsWord = t('Defaults');                          // i18n: a button: every mixer level back to 0 dB
+  const rec = t('Rec');                                        // i18n: short: a button, record the outputs
   return html`<div class="side">
-    <div class="tabs"><button class=${cx('on', !e.active.length && 'idle')} data-active-head>${e.active.length ? `Active cues · ${e.active.length}` : 'Nothing playing'}</button></div>
+    <div class="tabs"><button class=${cx('on', !e.active.length && 'idle')} data-active-head>${e.active.length ? t('Active cues · {n}', { n: e.active.length }) : t('Nothing playing')}</button></div>
     <div class="side-body" style="display:flex;flex-direction:column">
       <div style="flex:1;min-height:120px">
         ${audio.map((a) => html`<div class=${cx('act', a.paused && 'paused')} key=${a.id}>
           <div class="top"><span class="n">${a.topNumber}</span><span class="name">${a.name}</span><span class="t">${a.loop ? clock(a.elapsed) + ' ⟳' : a.total ? '−' + clock(Math.max(0, (a.end || a.total) - a.elapsed)) : clock(a.elapsed)}</span></div>
-          <div class="bar" title=${s.mode === 'show' ? 'Show mode: skip from the waveform below' : 'Click to skip there'} onClick=${(ev: MouseEvent & { currentTarget: HTMLElement }) => { if (!a.total || s.mode === 'show') return; const r = ev.currentTarget.getBoundingClientRect(); cmd({ op: 'seek', id: a.id, t: ((ev.clientX - r.left) / r.width) * a.total }); }}><i style=${`width:${a.total ? Math.min(100, (a.elapsed / a.total) * 100) : 0}%`}></i></div>
+          <div class="bar" title=${s.mode === 'show' ? t('Show mode: skip from the waveform below') : t('Click to skip there')} onClick=${(ev: MouseEvent & { currentTarget: HTMLElement }) => { if (!a.total || s.mode === 'show') return; const r = ev.currentTarget.getBoundingClientRect(); cmd({ op: 'seek', id: a.id, t: ((ev.clientX - r.left) / r.width) * a.total }); }}><i style=${`width:${a.total ? Math.min(100, (a.elapsed / a.total) * 100) : 0}%`}></i></div>
           <div class="ctl">
             <button class="btn small" onClick=${() => cmd({ op: 'toggle', id: a.id })}>${a.paused ? '▶' : '❙❙'}</button>
-            <button class="btn small" title="Fade out and stop (again, or ⇧: stop dead)" onClick=${(ev: MouseEvent) => cmd({ op: 'stop', id: a.id, fade: !ev.shiftKey && a.fadingTo == null })}>■</button>
-            ${a.holding ? html`<button class="chip warn" title=${a.count ? 'Lets go after its last pass. Click or L: now' : 'Click or L to let go'} onClick=${() => cmd({ op: 'hold', id: a.id })}>${a.count ? `⟳ ${a.count.pass} of ${a.count.of} · let go` : '⟳ holding · let go'}</button>`
-              : (a.armed || []).length ? html`<button class="chip" title="A loop ahead is armed. Click or L to disarm" onClick=${() => cmd({ op: 'hold', id: a.id })}>⟳ will hold</button>`
-              : (a.loops || []).some((l: Span) => l.end > a.elapsed + 0.05) ? html`<button class="chip" title="Hold the next loop (L)" onClick=${() => cmd({ op: 'hold', id: a.id })}>⟳ hold next</button>` : null}
-            ${a.playlist ? html`<button class="chip" title="Fade out, play the next" onClick=${() => cmd({ op: 'playlist-next', id: a.playlist! })}>next ▸</button>` : null}
-            <span class="lvl" title=${a.duck ? `${a.duck > 0 ? 'Boosted' : 'Ducked'} ${a.duck > 0 ? '+' : ''}${a.duck} dB by a running cue` : ''}>${a.fadingTo != null ? `${db(a.db, false)} → ${db(a.fadingTo)}` : db(a.db)}${a.duck ? ` ${a.duck > 0 ? '▴' : '▾'}${Math.abs(a.duck)}` : ''}</span>
+            <button class="btn small" title=${t('Fade out and stop (again, or ⇧: stop dead)')} onClick=${(ev: MouseEvent) => cmd({ op: 'stop', id: a.id, fade: !ev.shiftKey && a.fadingTo == null })}>■</button>
+            ${a.holding ? html`<button class="chip warn" title=${a.count ? t('Lets go after its last pass. Click or L: now') : t('Click or L to let go')} onClick=${() => cmd({ op: 'hold', id: a.id })}>⟳ ${a.count ? t('{pass} of {of} · let go', { pass: a.count.pass, of: a.count.of }) : t('holding · let go')}</button>`
+              : (a.armed || []).length ? html`<button class="chip" title=${t('A loop ahead is armed. Click or L to disarm')} onClick=${() => cmd({ op: 'hold', id: a.id })}>⟳ ${t('will hold')}</button>`
+              : (a.loops || []).some((l: Span) => l.end > a.elapsed + 0.05) ? html`<button class="chip" title=${t('Hold the next loop (L)')} onClick=${() => cmd({ op: 'hold', id: a.id })}>⟳ ${t('hold next')}</button>` : null}
+            ${a.playlist ? html`<button class="chip" title=${t('Fade out, play the next')} onClick=${() => cmd({ op: 'playlist-next', id: a.playlist! })}>${nextWord} ▸</button>` : null}
+            <span class="lvl" title=${a.duck ? (a.duck > 0 ? t('Boosted +{db} dB by a running cue', { db: a.duck }) : t('Ducked {db} dB by a running cue', { db: a.duck })) : ''}>${a.fadingTo != null ? `${db(a.db, false)} → ${db(a.fadingTo)}` : db(a.db)}${a.duck ? ` ${a.duck > 0 ? '▴' : '▾'}${Math.abs(a.duck)}` : ''}</span>
           </div></div>`)}
         ${minor.map((a: Line & { run?: string }) => html`<div class=${cx('act minor', a.kind, a.paused && 'paused')} key=${a.kind + a.id}>
           <div class="top"><span class="n">${a.kind === 'wait' ? '◷' : a.run === 'timecode' ? '◴' : a.run ? '♫' : '◢'}</span><span class="name">${a.name}</span><span class="t">${a.run === 'timecode' && tcOut(a.id) ? html`<span class="mono">${tcOut(a.id)}</span> ` : ''}${a.run && !a.total ? '' : `−${clock(Math.max(0, a.total - a.elapsed))}`}</span></div>
@@ -324,23 +334,23 @@ export function Sidebar({ s, byId, openSettings, openMonitor, pending, resident 
       </div>
 
       ${resident}
-      ${network && html`<div class="section" data-side-network style="border-top:1px solid var(--line)"><h4>Network <span class="grow"></span><button class="btn ghost small" style="font-size:11px" onClick=${() => (openMonitor ? openMonitor() : openSettings('network'))}>Monitor</button></h4>
-        ${s.sent.length ? null : html`<div class="sent dim">Nothing sent yet.</div>`}
+      ${network && html`<div class="section" data-side-network style="border-top:1px solid var(--line)"><h4>${t('Network')} <span class="grow"></span><button class="btn ghost small" style="font-size:11px" onClick=${() => (openMonitor ? openMonitor() : openSettings('network'))}>${t('Monitor')}</button></h4>
+        ${s.sent.length ? null : html`<div class="sent dim">${t('Nothing sent yet.')}</div>`}
         ${s.sent.slice(-4).map((x) => html`<div class=${cx('sent', !x.ok && 'bad')} title=${x.why || x.to}>${x.ok ? '→' : '✕'} ${x.message}${x.to ? `  (${x.to})` : ''}</div>`)}</div>`}
 
       <div class="section" data-mixer style="border-top:1px solid var(--line);border-bottom:0">
-        <h4>Mixer <span class="grow"></span>${m.duckOn ? html`<span class=${cx('limit', m.ducking && 'on')} title=${m.ducking && (m.ducked || []).length ? `Ducked under a voice: ${m.buses.filter((b) => m.ducked.includes(b.id)).map((b) => b.name).join(', ')}` : 'Lit while a bus is ducked'}>DUCK</span>` : null}<span class=${cx('limit', m.limiting && 'on')} title="The limiter is working">LIMIT</span>
-          <button class="btn ghost small" style="font-size:11px" title="All levels to 0 dB (not kept until you save)" onClick=${() => { for (const b of m.buses) cmd({ op: 'bus', name: b.id, db: 0 }); cmd({ op: 'master', db: 0 }); edit([...m.buses.map((b, i) => ({ op: 'show.set' as const, path: `settings.audio.buses.${i}.db`, value: 0 })), { op: 'show.set' as const, path: 'settings.audio.masterDb', value: 0 }], 'mixer defaults'); }}>Defaults</button>
-          <button class=${cx('btn ghost small', m.recording && 'on')} style="font-size:11px" title=${m.recording ? `Recording to recordings/${m.recording.file}. Click to stop.` : 'Record the main outputs to the show folder'} onClick=${() => cmd({ op: 'record' })}>${m.recording ? `● ${clock(m.recording.secs, 0)}` : '● Rec'}</button>
-          <button class="btn ghost small icon" onClick=${() => openSettings('audio')} title="Buses and output">⚙</button></h4>
-        <div class="knobs">${m.buses.map((b, i) => html`<${Knob} key=${b.id} name=${(b.live !== undefined ? `${b.name} ·mix` : b.name) + (b.out! > 1 ? ` ${b.noOutput ? '✕' : '›'}${b.out}–${b.out! + 1}` : '')} value=${b.live !== undefined ? b.live : b.db} peak=${b.peak} was=${pending.paths.get(`settings.audio.buses.${i}.db`)}
+        <h4>${t('Mixer')} <span class="grow"></span>${m.duckOn ? html`<span class=${cx('limit', m.ducking && 'on')} title=${m.ducking && (m.ducked || []).length ? t('Ducked under a voice: {buses}', { buses: m.buses.filter((b) => m.ducked.includes(b.id)).map((b) => b.name).join(', ') }) : t('Lit while a bus is ducked')}>${DUCK}</span>` : null}<span class=${cx('limit', m.limiting && 'on')} title=${t('The limiter is working')}>${LIMIT}</span>
+          <button class="btn ghost small" style="font-size:11px" title=${t('All levels to 0 dB (not kept until you save)')} onClick=${() => { for (const b of m.buses) cmd({ op: 'bus', name: b.id, db: 0 }); cmd({ op: 'master', db: 0 }); edit([...m.buses.map((b, i) => ({ op: 'show.set' as const, path: `settings.audio.buses.${i}.db`, value: 0 })), { op: 'show.set' as const, path: 'settings.audio.masterDb', value: 0 }], 'mixer defaults'); }}>${defaultsWord}</button>
+          <button class=${cx('btn ghost small', m.recording && 'on')} style="font-size:11px" title=${m.recording ? t('Recording to {file}. Click to stop.', { file: `recordings/${m.recording.file}` }) : t('Record the main outputs to the show folder')} onClick=${() => cmd({ op: 'record' })}>${m.recording ? `● ${clock(m.recording.secs, 0)}` : `● ${rec}`}</button>
+          <button class="btn ghost small icon" onClick=${() => openSettings('audio')} title=${t('Buses and output')}>⚙</button></h4>
+        <div class="knobs">${m.buses.map((b, i) => html`<${Knob} key=${b.id} name=${(b.live !== undefined ? t('{name} ·mix', { name: b.name }) : b.name) + (b.out! > 1 ? ` ${b.noOutput ? '✕' : '›'}${b.out}–${b.out! + 1}` : '')} value=${b.live !== undefined ? b.live : b.db} peak=${b.peak} was=${pending.paths.get(`settings.audio.buses.${i}.db`)}
           onLive=${(d: number) => cmd({ op: 'bus', name: b.id, db: d })} onCommit=${(d: number) => cmd({ op: 'bus', name: b.id, db: d, commit: true })}
           onBack=${() => cmd({ op: 'unset', path: `settings.audio.buses.${i}.db` })} />`)}</div>
-        ${m.fallback ? html`<div class="sent bad" title="Settings ▸ Audio">✕ ${m.fallback.label} is gone: on the default output</div>` : null}
-        ${m.monitor && m.monitor.on && !m.monitor.live ? html`<div class="sent bad" title="Settings ▸ Audio">✕ Monitor feed: this device has no output ${m.monitor.out}</div>` : null}
-        ${m.buses.filter((b) => b.noOutput).map((b) => html`<div class="sent bad" title="Settings ▸ Audio">✕ ${b.name}: no outputs ${b.out}–${b.out! + 1}; silent</div>`)}
-        ${((s.routing || {}).lost || []).map((w) => html`<div class="sent bad" title="Settings ▸ Audio">✕ ${w}</div>`)}
-        <div class="strip master"><span class="nm">Master<${Was} was=${pending.paths.get('settings.audio.masterDb')} onBack=${() => cmd({ op: 'unset', path: 'settings.audio.masterDb' })} /></span>
+        ${m.fallback ? html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('{name} is gone: on the default output', { name: m.fallback.label })}</div>` : null}
+        ${m.monitor && m.monitor.on && !m.monitor.live ? html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('Monitor feed: this device has no output {n}', { n: m.monitor.out })}</div>` : null}
+        ${m.buses.filter((b) => b.noOutput).map((b) => html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${t('{name}: no outputs {from}–{to}; silent', { name: b.name, from: b.out!, to: b.out! + 1 })}</div>`)}
+        ${((s.routing || {}).lost || []).map((w) => html`<div class="sent bad" title=${t('Settings ▸ Audio')}>✕ ${w}</div>`)}
+        <div class="strip master"><span class="nm">${t('Master')}<${Was} was=${pending.paths.get('settings.audio.masterDb')} onBack=${() => cmd({ op: 'unset', path: 'settings.audio.masterDb' })} /></span>
           <${Fader} value=${m.masterDb} peaks=${[lv[0] ? lv[0].rms : -60, lv[1] ? lv[1].rms : -60]} onLive=${(d: number) => cmd({ op: 'master', db: d })} onCommit=${(d: number) => cmd({ op: 'master', db: d, commit: true })} />
           <span class="val">${db(m.masterDb, false)}</span></div>
       </div>

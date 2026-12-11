@@ -10,6 +10,8 @@
  * they saw, the app's version and the system, and a small context in which anything that could carry a path with a
  * user's name, an address or a key has been through `scrubber` first.
  */
+import { t } from '../i18n/i18n';
+
 const ENDPOINT = 'https://api.endlesscues.com/v1/reports';
 
 const LIMITS = {
@@ -151,13 +153,13 @@ function webpInfo(bytes: unknown) {
   return null;
 }
 
-/** A picture checked against its limits: null when it is fine, or the reason it is not. */
-function pictureProblem(bytes: Uint8Array, side: number, max: number) {
+/** A picture (or its thumbnail) checked against its limits: null when it is fine, or the reason it is not. */
+function pictureProblem(bytes: Uint8Array, side: number, max: number, thumb = false) {
   const info = webpInfo(bytes);
-  if (!info) return 'not a WebP still';
-  if (info.animated) return 'an animated WebP';
-  if (Math.max(info.width, info.height) > side) return `larger than ${side} px`;
-  if (bytes.length > max) return `over ${Math.round(max / 1024)} KB`;
+  if (!info) return thumb ? t('the thumbnail is not a WebP still') : t('the picture is not a WebP still');
+  if (info.animated) return thumb ? t('the thumbnail is an animated WebP') : t('the picture is an animated WebP');
+  if (Math.max(info.width, info.height) > side) return thumb ? t('the thumbnail is larger than {side} px', { side }) : t('the picture is larger than {side} px', { side });
+  if (bytes.length > max) return thumb ? t('the thumbnail is over {kb} KB', { kb: Math.round(max / 1024) }) : t('the picture is over {kb} KB', { kb: Math.round(max / 1024) });
   return null;
 }
 
@@ -192,12 +194,13 @@ function buildReport(r: ReportInput = {}): Built | { error: string; why?: string
   if (r.screenshot) {
     const shot = toBytes(r.screenshot);
     const why = pictureProblem(shot, LIMITS.screenshotSide, LIMITS.screenshot);
-    if (why) return { error: 'bad_image', why: `the picture is ${why}` };
+    if (why) return { error: 'bad_image', why };
     files.screenshot = shot;
     if (r.thumbnail) {
       const thumb = toBytes(r.thumbnail);
-      const whyThumb = pictureProblem(thumb, LIMITS.thumbnailSide, LIMITS.thumbnail);
-      if (whyThumb) return { error: 'bad_image', why: `the thumbnail is ${whyThumb}` };
+      const whyThumb = pictureProblem(thumb, LIMITS.thumbnailSide, LIMITS.thumbnail, true);
+      if (whyThumb) return { error: 'bad_image', why: whyThumb };
+
       files.thumbnail = thumb;
     }
   }

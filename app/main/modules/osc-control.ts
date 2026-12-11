@@ -60,6 +60,7 @@ import type { HubFrom, HubReply } from '../../../core/net/hub';
 import type { Cue, Passcode } from '../../../core/show/types';
 import type { Op as Edit, Props } from '../../../core/show/ops';
 import type { HostCommand, HostResult, ModuleContext, ModuleField, ViewDoc } from '../host';
+import { t, tn } from '../../../core/i18n/i18n';
 
 type Level = 'view' | 'edit' | 'control';
 type Perms = Record<Level, boolean>;
@@ -725,7 +726,8 @@ export function create({ log, changed, host, net, now = Date.now }: Pick<ModuleC
       status() {
         const input: { listening: boolean; port: number; error?: string; tcp?: boolean; tcpError?: string } = net ? net.status().input : { listening: true, port: 0 };
         const tcp = [...clients.values()].filter((c) => c.tcp).length;
-        return { ok: input.listening && !input.error, text: input.error || (input.listening ? `listening on UDP${input.tcp ? ' and TCP' : ''} ${input.port}${input.tcpError ? ` (${input.tcpError})` : ''}${tcp ? ` · ${tcp} connected` : ''}${heard ? ` · ${heard} received, last ${last}` : ''}` : 'not listening') };
+        const on = (input.tcp ? t('listening on UDP and TCP {port}', { port: input.port }) : t('listening on UDP {port}', { port: input.port })) + (input.tcpError ? ` (${input.tcpError})` : '');
+        return { ok: input.listening && !input.error, text: input.error || (input.listening ? [on, tcp ? tn(tcp, '{n} connected', '{n} connected') : '', heard ? t('{n} received, last {last}', { n: heard, last: String(last) }) : ''].filter(Boolean).join(' · ') : t('not listening')) };
       },
     };
   }

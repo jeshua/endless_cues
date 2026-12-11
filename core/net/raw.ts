@@ -8,6 +8,7 @@
  * Text is sent as UTF-8. Nothing is added: a device that wants a line ending gets one only if the
  * message says "\r" or "\n".
  */
+import { t } from '../i18n/i18n';
 const ESCAPES: Record<string, number> = { n: 0x0a, r: 0x0d, t: 0x09, 0: 0x00, e: 0x1b, '\\': 0x5c };
 
 function text(message: unknown): Buffer {
@@ -27,15 +28,16 @@ function text(message: unknown): Buffer {
 
 function hex(message: unknown): Buffer {
   const digits = String(message).replace(/0x/gi, '').replace(/[\s,:]/g, '');
-  if (!digits) throw new Error('no bytes to send');
-  if (/[^0-9a-fA-F]/.test(digits)) throw new Error(`not hex: ${digits.match(/[^0-9a-fA-F]/)![0]} (only 0-9 and A-F)`);
-  if (digits.length % 2) throw new Error('an odd number of hex digits: each byte is two');
+  if (!digits) throw new Error(t('no bytes to send'));
+  if (/[^0-9a-fA-F]/.test(digits)) throw new Error(t('not hex: {char} (only 0-9 and A-F)', { char: digits.match(/[^0-9a-fA-F]/)![0] }));
+  if (digits.length % 2) throw new Error(t('an odd number of hex digits: each byte is two'));
   return Buffer.from(digits, 'hex');
 }
 
 /** The bytes a Network cue's message becomes: { packet, osc } (osc: it is an OSC packet, to be framed on TCP). */
 function packetFor(message: unknown, format = 'osc'): { packet: Buffer; osc: boolean } {
-  if (format === 'text') { const packet = text(message); if (!packet.length) throw new Error('no text to send'); return { packet, osc: false }; }
+  if (format === 'text') { const packet = text(message); if (!packet.length) throw new Error(t('no text to send'));
+ return { packet, osc: false }; }
   if (format === 'hex') return { packet: hex(message), osc: false };
   const osc = require('./osc') as typeof import('./osc');
   const m = osc.parseText(message);

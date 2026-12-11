@@ -28,6 +28,7 @@ import * as osc from '../net/osc';
 import { viaOf, isNetwork } from './devices';
 import type { OscMessage } from '../net/osc';
 import type { Device } from '../show/types';
+import { t } from '../i18n/i18n';
 
 /** What a send says happened (the hub's monitor entry will do). */
 export interface SendResult { ok?: boolean; held?: boolean; why?: string }
@@ -47,8 +48,9 @@ interface Live {
 
 const ASK_WAIT_MS = 1500;
 const CANNOT = 'It cannot be asked. Press Try and look at it.';
+const cannot = () => t('It cannot be asked. Press Try and look at it.');
 
-const ago = (ms: number) => (ms < 1500 ? 'a moment ago' : ms < 90000 ? `${Math.round(ms / 1000)} s ago` : ms < 5400000 ? `${Math.round(ms / 60000)} min ago` : `${Math.round(ms / 3600000)} h ago`);
+const ago = (ms: number) => (ms < 1500 ? t('a moment ago') : ms < 90000 ? t('{n} s ago', { n: Math.round(ms / 1000) }) : ms < 5400000 ? t('{n} min ago', { n: Math.round(ms / 60000) }) : t('{n} h ago', { n: Math.round(ms / 3600000) }));
 const textOf = (msg: OscMessage) => { try { return osc.toText(msg); } catch { return String((msg && msg.address) || ''); } };
 
 function createLiveness({ send = () => ({ ok: false, why: 'nothing to send with' }), clock = null, log = () => {}, changed = () => {}, stopped = () => {}, facts = () => ({}) }: {
@@ -71,7 +73,7 @@ function createLiveness({ send = () => ({ ok: false, why: 'nothing to send with'
     l.askedAt = now();
     let r: SendResult;
     try { r = send(d, d.alive.send) || {}; } catch (err) { r = { ok: false, why: (err as Error).message }; }
-    if (r.ok === false && !r.held) l.error = r.why || 'could not be sent'; else l.error = '';
+    if (r.ok === false && !r.held) l.error = r.why || t('could not be sent'); else l.error = '';
     if (r.ok !== false) l.sentAt = l.askedAt;
     return r;
   }
@@ -80,35 +82,35 @@ function createLiveness({ send = () => ({ ok: false, why: 'nothing to send with'
   function state(id: string): LiveState | null {
     const d = devices.find((x) => x.id === id);
     if (!d) return null;
-    const l = of(id), t = now(), a = d.alive || { how: 'none' };
-    const out: LiveState = { how: a.how || 'none', state: 'unknown', text: '', heardAt: l.heardAt || 0, ageMs: l.heardAt ? Math.max(0, t - l.heardAt) : null, reports: [], lastIn: l.lastIn };
+    const l = of(id), at = now(), a = d.alive || { how: 'none' };
+    const out: LiveState = { how: a.how || 'none', state: 'unknown', text: '', heardAt: l.heardAt || 0, ageMs: l.heardAt ? Math.max(0, at - l.heardAt) : null, reports: [], lastIn: l.lastIn };
     for (const r of d.reports || []) {
       const v = l.values[r.key];
       if (v === undefined || (r.none !== undefined && v === r.none)) continue;
       const n = Number(v);
       out.reports.push({ key: r.key, label: r.label || r.key, value: v, ...(r.unit ? { unit: r.unit } : {}), warn: typeof v === 'number' && ((r.warnBelow !== undefined && n < r.warnBelow) || (r.warnAbove !== undefined && n > r.warnAbove)) });
     }
-    if (!addressed(d)) return { ...out, state: 'look', text: 'no address yet' };
-    const last = l.heardAt ? ` (last heard ${ago(t - l.heardAt)})` : '';
+    if (!addressed(d)) return { ...out, state: 'look', text: t('no address yet') };
+    const heard = l.heardAt ? ago(at - l.heardAt) : '';
     if (a.how === 'ask') {
       const window = 3 * (Number(a.every) || 2) * 1000;
-      if (l.heardAt && t - l.heardAt <= window) return { ...out, state: 'ready', text: `answering${l.rtt != null ? ` · ${Math.max(1, Math.round(l.rtt))} ms` : ''}` };
-      if (held) return { ...out, state: 'look', text: 'held back', held: true };
-      if (l.error) return { ...out, state: 'problem', text: `cannot be asked: ${l.error}` };
+      if (l.heardAt && at - l.heardAt <= window) return { ...out, state: 'ready', text: l.rtt != null ? t('answering · {ms} ms', { ms: Math.max(1, Math.round(l.rtt)) }) : t('answering') };
+      if (held) return { ...out, state: 'look', text: t('held back'), held: true };
+      if (l.error) return { ...out, state: 'problem', text: t('cannot be asked: {why}', { why: l.error }) };
       // (just added, or just let go: it has not had the time to answer yet)
-      if (t - l.since < window) return { ...out, state: 'unknown', text: 'asking…' };
-      return { ...out, state: 'problem', text: `not answering${last}` };
+      if (at - l.since < window) return { ...out, state: 'unknown', text: t('asking…') };
+      return { ...out, state: 'problem', text: heard ? t('not answering (last heard {ago})', { ago: heard }) : t('not answering') };
     }
     if (a.how === 'heartbeat') {
       const window = (Number(a.within) || 5) * 1000;
-      if (l.heardAt && t - l.heardAt <= window) return { ...out, state: 'ready', text: `heard ${ago(t - l.heardAt)}` };
-      if (t - l.since < window) return { ...out, state: 'unknown', text: 'listening…' };
-      return { ...out, state: 'problem', text: l.heardAt ? `gone quiet${last}` : 'nothing heard from it yet' };
+      if (l.heardAt && at - l.heardAt <= window) return { ...out, state: 'ready', text: t('heard {ago}', { ago: heard }) };
+      if (at - l.since < window) return { ...out, state: 'unknown', text: t('listening…') };
+      return { ...out, state: 'problem', text: l.heardAt ? t('gone quiet (last heard {ago})', { ago: heard }) : t('nothing heard from it yet') };
     }
     const f = facts(id) || {};
-    if (viaOf(d) === 'midi') return f.midi === true ? { ...out, state: 'ready', text: 'a MIDI output is present' } : f.midi === false ? { ...out, state: 'problem', text: 'no MIDI output on this computer' } : { ...out, text: CANNOT };
-    if ((d.protocol || 'udp') === 'tcp') return f.tcp === true ? { ...out, state: 'ready', text: 'connected' } : f.tcp === false ? { ...out, state: 'problem', text: 'not connected' } : { ...out, text: CANNOT };
-    return { ...out, text: CANNOT };
+    if (viaOf(d) === 'midi') return f.midi === true ? { ...out, state: 'ready', text: t('a MIDI output is present') } : f.midi === false ? { ...out, state: 'problem', text: t('no MIDI output on this computer') } : { ...out, text: cannot() };
+    if ((d.protocol || 'udp') === 'tcp') return f.tcp === true ? { ...out, state: 'ready', text: t('connected') } : f.tcp === false ? { ...out, state: 'problem', text: t('not connected') } : { ...out, text: cannot() };
+    return { ...out, text: cannot() };
   }
 
   return {
@@ -164,10 +166,10 @@ function createLiveness({ send = () => ({ ok: false, why: 'nothing to send with'
     ask(id: string): Promise<AskResult> {
       const d = devices.find((x) => x.id === id);
       const no = (why: string, more = {}) => Promise.resolve<AskResult>({ ok: false, held: false, answered: false, ms: 0, text: '', why, ...more });
-      if (!d) return no(`no device with the id ${id}`);
+      if (!d) return no(t('no device with the id {id}', { id }));
       const a = d.alive || {};
-      if (a.how !== 'ask') return no(a.how === 'heartbeat' ? `${d.name} is not asked: it says it is there by itself (${state(id)!.text}).` : `${d.name} cannot be asked: press Try on the Rig page and look at it.`);
-      if (!addressed(d)) return no(`${d.name} has no address yet.`);
+      if (a.how !== 'ask') return no(a.how === 'heartbeat' ? t('{name} is not asked: it says it is there by itself ({state}).', { name: d.name, state: state(id)!.text }) : t('{name} cannot be asked: press Try on the Rig page and look at it.', { name: d.name }));
+      if (!addressed(d)) return no(t('{name} has no address yet.', { name: d.name }));
       if (held) return no(held, { held: true });
       const l = of(id), started = now();
       return new Promise<AskResult>((resolve) => {
@@ -175,14 +177,15 @@ function createLiveness({ send = () => ({ ok: false, why: 'nothing to send with'
         const done = (msg: OscMessage | null) => {
           cancel(timer); l.waiters.delete(done);
           if (msg) resolve({ ok: true, held: false, answered: true, ms: Math.max(1, Math.round(now() - started)), text: textOf(msg), why: '' });
-          else resolve({ ok: true, held: false, answered: false, ms: Math.round(now() - started), text: '', why: `No answer in ${ASK_WAIT_MS / 1000} s.` });
+          else resolve({ ok: true, held: false, answered: false, ms: Math.round(now() - started), text: '', why: t('No answer in {n} s.', { n: ASK_WAIT_MS / 1000 }) });
           changed();
         };
         l.waiters.add(done);
         timer = awaited(() => done(null), ASK_WAIT_MS);
         const r = askNow(d);
-        if (r.held) { cancel(timer); l.waiters.delete(done); resolve({ ok: false, held: true, answered: false, ms: 0, text: '', why: r.why || 'held back' }); }
-        else if (r.ok === false) { cancel(timer); l.waiters.delete(done); resolve({ ok: false, held: false, answered: false, ms: 0, text: '', why: r.why || 'it could not be sent' }); }
+        if (r.held) { cancel(timer); l.waiters.delete(done); resolve({ ok: false, held: true, answered: false, ms: 0, text: '', why: r.why || t('held back') }); }
+        else if (r.ok === false) { cancel(timer); l.waiters.delete(done); resolve({ ok: false, held: false, answered: false, ms: 0, text: '', why: r.why || t('it could not be sent') }); }
+
       });
     },
 

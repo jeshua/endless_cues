@@ -23,6 +23,7 @@ import * as osc from '../net/osc';
 import * as netRaw from '../net/raw';
 import * as midi from '../net/midi';
 import type { Cue, Device, DeviceCommand, Destination } from '../show/types';
+import { t, tn } from '../i18n/i18n';
 
 /** Data not yet checked: a device as a show file, an edit or the assistant gives it. */
 type Raw = Record<string, any>;
@@ -220,9 +221,9 @@ function clean(raw: unknown, { taken = [] as Iterable<string> } = {}): { device:
 function compose(device: { name?: string; commands?: DeviceCommand[] } | null | undefined, commandId: string | null | undefined, args: unknown = {}, { fade = false, strict = true } = {}): { ok: true; message: string } | { ok: false; why: string } {
   const commands = (device && device.commands) || [];
   const cmd = commands.find((c) => c.id === commandId);
-  const name = (device && device.name) || 'the device';
-  if (!cmd) return { ok: false, why: `${name} has no command “${commandId ?? ''}” (${commands.length ? `it has: ${commands.map((c) => c.id).join(', ')}` : 'it has no commands yet'})` };
-  if (fade && !cmd.fade) return { ok: false, why: `“${cmd.label || cmd.id}” has no value that can fade` };
+  const name = (device && device.name) || t('the device');
+  if (!cmd) return { ok: false, why: commands.length ? t('{name} has no command “{command}” (it has: {commands})', { name, command: commandId ?? '', commands: commands.map((c) => c.id).join(', ') }) : t('{name} has no command “{command}” (it has no commands yet)', { name, command: commandId ?? '' }) };
+  if (fade && !cmd.fade) return { ok: false, why: t('“{command}” has no value that can fade', { command: cmd.label || cmd.id }) };
   let why = '';
   const params = cmd.params || [];
   const message = String(cmd.template).replace(/\{(\w+)\}/g, (_m, key: string) => {
@@ -231,28 +232,33 @@ function compose(device: { name?: string; commands?: DeviceCommand[] } | null | 
     const given = isObj(args) ? args[key] : undefined;
     const v = given !== undefined && given !== '' && given !== null ? given : p ? p.default : undefined;
     if (!strict) return String(v === undefined ? '' : v);
-    if (!p) { why = why || `the command “${cmd.id}” has {${key}} in its message and no parameter called ${key}`; return ''; }
-    if (v === undefined) { why = why || `${key} needs a value`; return ''; }
+    if (!p) { why = why || t('the command “{command}” has {hole} in its message and no parameter called {key}', { command: cmd.id, hole: `{${key}}`, key }); return ''; }
+    if (v === undefined) { why = why || t('{key} needs a value', { key }); return ''; }
     if (p.kind === 'number') {
       let n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
-      if (!Number.isFinite(n)) { why = why || `${key} must be a number`; return ''; }
-      if ((p.min !== undefined && n < p.min) || (p.max !== undefined && n > p.max)) { why = why || (p.min !== undefined && p.max !== undefined ? `${key} must be between ${p.min} and ${p.max}` : p.min !== undefined ? `${key} must be ${p.min} or more` : `${key} must be ${p.max} or less`); return ''; }
+      if (!Number.isFinite(n)) { why = why || t('{key} must be a number', { key }); return ''; }
+      if ((p.min !== undefined && n < p.min) || (p.max !== undefined && n > p.max)) { why = why || outOfRange(key, p.min, p.max); return ''; }
       if (p.whole) n = Math.round(n);
       return String(n);
     }
-    if (p.kind === 'enum' && !(p.options || []).map(String).includes(String(v))) { why = why || `${key} must be one of ${(p.options || []).join(', ')}`; return ''; }
+    if (p.kind === 'enum' && !(p.options || []).map(String).includes(String(v))) { why = why || t('{key} must be one of {options}', { key, options: (p.options || []).join(', ') }); return ''; }
     return String(v);
   });
   return why ? { ok: false, why } : { ok: true, message };
 }
 
+/** Why a number is outside a parameter's range (one of min and max may be missing). */
+function outOfRange(key: string, min: number | undefined, max: number | undefined): string {
+  return min !== undefined && max !== undefined ? t('{key} must be between {min} and {max}', { key, min, max }) : min !== undefined ? t('{key} must be {min} or more', { key, min }) : t('{key} must be {max} or less', { key, max: max! });
+}
+
 /** A fading command's number, checked as compose checks it: null when it may be sent, else why not. */
 function valueTrouble(command: DeviceCommand | null | undefined, value: unknown): string | null {
   const p = command && (command.params || []).find((x) => x.key === command.fade);
-  if (!p) return 'this command has no value that can fade';
+  if (!p) return t('this command has no value that can fade');
   const n = Number(value);
-  if (!Number.isFinite(n)) return `${p.key} must be a number`;
-  if ((p.min !== undefined && n < p.min) || (p.max !== undefined && n > p.max)) return p.min !== undefined && p.max !== undefined ? `${p.key} must be between ${p.min} and ${p.max}` : p.min !== undefined ? `${p.key} must be ${p.min} or more` : `${p.key} must be ${p.max} or less`;
+  if (!Number.isFinite(n)) return t('{key} must be a number', { key: p.key });
+  if ((p.min !== undefined && n < p.min) || (p.max !== undefined && n > p.max)) return outOfRange(p.key, p.min, p.max);
   return null;
 }
 
@@ -275,13 +281,14 @@ function cueName(device: Device | null | undefined, cue: Partial<Cue> = {}): str
 /** Whether a message is one, in the way a device is spoken to: null, or why not. */
 function messageTrouble(via: string, text: unknown): string | null {
   const s = String(text || '').trim();
-  if (!s) return 'is empty';
+  if (!s) return t('is empty');   // i18n: said of a message: "its message is empty"
   try {
-    if (via === 'osc') { if (!s.startsWith('/')) return 'is not OSC: an OSC message starts with /'; osc.parseText(s); }
+    if (via === 'osc') { if (!s.startsWith('/')) return t('is not OSC: an OSC message starts with /'); osc.parseText(s); }   // i18n: said of a message: "its message is not OSC…"
     else if (via === 'hex') netRaw.hex(s);
     else if (via === 'midi') midi.encode(midi.parseText(s));
-  } catch (err) { return `cannot be sent: ${(err as Error).message}`; }
+  } catch (err) { return t('cannot be sent: {why}', { why: (err as Error).message }); }   // i18n: said of a message: "its message cannot be sent: …"
   return null;
+
 }
 
 /**
@@ -292,58 +299,61 @@ function trouble(device: unknown, doc: { settings?: { network?: { patches?: { id
   const out: string[] = [];
   if (!isObj(device)) return ['a device is an object: { "name": …, "host": …, "port": …, "commands": [ … ] }'];
   const d = device, via = viaOf(d);
-  const who = typeof d.name === 'string' && d.name.trim() ? d.name : typeof d.id === 'string' && d.id ? d.id : 'the device';
-  if (!ID.test(String(d.id ?? ''))) out.push(`a device’s id is lower-case letters, digits and _, starting with a letter, at most 32 (it was given ${JSON.stringify(d.id ?? null)})`);
-  if (typeof d.name !== 'string' || !d.name.trim()) out.push('a device needs a name');
-  if (d.kind !== undefined && !KINDS.includes(d.kind)) out.push(`${who}: kind is one of ${KINDS.join(', ')} (it was given ${JSON.stringify(d.kind)})`);
-  if (d.via !== undefined && !VIAS.includes(d.via)) out.push(`${who}: via is one of ${VIAS.join(', ')} (it was given ${JSON.stringify(d.via)})`);
-  if (d.host !== undefined && typeof d.host !== 'string') out.push(`${who}: host is an address, as text (it was given ${JSON.stringify(d.host)})`);
-  for (const k of ['port', 'listenPort']) if (d[k] !== undefined && !(typeof d[k] === 'number' && portOk(d[k]))) out.push(`${who}: ${k} is a number, 1–65535 (it was given ${JSON.stringify(d[k])})`);
-  if (d.protocol !== undefined && !['udp', 'tcp'].includes(d.protocol)) out.push(`${who}: protocol is udp or tcp (it was given ${JSON.stringify(d.protocol)})`);
-  if (d.framing !== undefined && !['slip', 'length'].includes(d.framing)) out.push(`${who}: framing is slip or length (it was given ${JSON.stringify(d.framing)})`);
-  if (d.iface !== undefined && typeof d.iface !== 'string') out.push(`${who}: iface is the name of a network interface, as text`);
+  const who = typeof d.name === 'string' && d.name.trim() ? d.name : typeof d.id === 'string' && d.id ? d.id : t('the device');
+  // (the field names below, kind, via, port…, are the show file's: kept as they are in a translation)
+  if (!ID.test(String(d.id ?? ''))) out.push(t('a device’s id is lower-case letters, digits and _, starting with a letter, at most 32 (it was given {given})', { given: JSON.stringify(d.id ?? null) }));
+  if (typeof d.name !== 'string' || !d.name.trim()) out.push(t('a device needs a name'));
+  if (d.kind !== undefined && !KINDS.includes(d.kind)) out.push(t('{who}: {field} is one of {options} (it was given {given})', { who, field: 'kind', options: KINDS.join(', '), given: JSON.stringify(d.kind) }));
+  if (d.via !== undefined && !VIAS.includes(d.via)) out.push(t('{who}: {field} is one of {options} (it was given {given})', { who, field: 'via', options: VIAS.join(', '), given: JSON.stringify(d.via) }));
+  if (d.host !== undefined && typeof d.host !== 'string') out.push(t('{who}: host is an address, as text (it was given {given})', { who, given: JSON.stringify(d.host) }));
+  for (const k of ['port', 'listenPort']) if (d[k] !== undefined && !(typeof d[k] === 'number' && portOk(d[k]))) out.push(t('{who}: {field} is a number, 1–65535 (it was given {given})', { who, field: k, given: JSON.stringify(d[k]) }));
+  if (d.protocol !== undefined && !['udp', 'tcp'].includes(d.protocol)) out.push(t('{who}: protocol is udp or tcp (it was given {given})', { who, given: JSON.stringify(d.protocol) }));
+  if (d.framing !== undefined && !['slip', 'length'].includes(d.framing)) out.push(t('{who}: framing is slip or length (it was given {given})', { who, given: JSON.stringify(d.framing) }));
+  if (d.iface !== undefined && typeof d.iface !== 'string') out.push(t('{who}: iface is the name of a network interface, as text', { who }));
   if (d.destinations !== undefined && !(Array.isArray(d.destinations) && d.destinations.every((x: unknown) => isObj(x) && typeof x.host === 'string' && x.host && (x.port === undefined || portOk(x.port))))) out.push(`${who}: destinations is a list of { "host": …, "port": … }`);
-  if (via === 'midi' && (d.host || d.port)) out.push(`${who}: a MIDI device has no address: it uses the show’s MIDI output (Settings ▸ Integrations ▸ Network)`);
-  if (d.resend !== undefined && !(Number.isInteger(d.resend) && d.resend >= 0 && d.resend <= MAX_RESEND)) out.push(`${who}: resend is a whole number from 0 to ${MAX_RESEND} (it was given ${JSON.stringify(d.resend)})`);
-  if (d.needed !== undefined && typeof d.needed !== 'boolean') out.push(`${who}: needed is true or false (it was given ${JSON.stringify(d.needed)})`);
-  for (const k of ['notes', 'model']) if (d[k] !== undefined && typeof d[k] !== 'string') out.push(`${who}: ${k} is text`);
+  if (via === 'midi' && (d.host || d.port)) out.push(t('{who}: a MIDI device has no address: it uses the show’s MIDI output (Settings ▸ Integrations ▸ Network)', { who }));
+  if (d.resend !== undefined && !(Number.isInteger(d.resend) && d.resend >= 0 && d.resend <= MAX_RESEND)) out.push(t('{who}: resend is a whole number from 0 to {max} (it was given {given})', { who, max: MAX_RESEND, given: JSON.stringify(d.resend) }));
+  if (d.needed !== undefined && typeof d.needed !== 'boolean') out.push(t('{who}: needed is true or false (it was given {given})', { who, given: JSON.stringify(d.needed) }));
+  for (const k of ['notes', 'model']) if (d[k] !== undefined && typeof d[k] !== 'string') out.push(t('{who}: {field} is text', { who, field: k }));
 
   const commands = d.commands === undefined ? [] : d.commands;
   if (!Array.isArray(commands)) out.push(`${who}: commands is a list of { "id": …, "label": …, "template": …, "params": [ … ] }`);
   else {
-    if (commands.length > MAX_COMMANDS) out.push(`${who}: a device has at most ${MAX_COMMANDS} commands (it was given ${commands.length})`);
+    if (commands.length > MAX_COMMANDS) out.push(t('{who}: a device has at most {max} commands (it was given {n})', { who, max: MAX_COMMANDS, n: commands.length }));
     const seen = new Set();
     for (const c of commands) {
       if (!isObj(c)) { out.push(`${who}: a command is an object: { "id": …, "label": …, "template": … }`); continue; }
-      const cn = `the command “${c.id ?? ''}”`;
-      if (!ID.test(String(c.id ?? ''))) { out.push(`${who}: a command’s id is lower-case letters, digits and _, starting with a letter (it was given ${JSON.stringify(c.id ?? null)})`); continue; }
-      if (seen.has(c.id)) out.push(`${who}: two commands have the id ${c.id}`);
+      const cn = t('the command “{id}”', { id: String(c.id ?? '') });
+      if (!ID.test(String(c.id ?? ''))) { out.push(t('{who}: a command’s id is lower-case letters, digits and _, starting with a letter (it was given {given})', { who, given: JSON.stringify(c.id ?? null) })); continue; }
+      if (seen.has(c.id)) out.push(t('{who}: two commands have the id {id}', { who, id: c.id }));
       seen.add(c.id);
-      if (typeof c.label !== 'string' || !c.label.trim()) out.push(`${who}: ${cn} needs a label (what the operator reads)`);
-      if (typeof c.template !== 'string' || !c.template.trim()) { out.push(`${who}: ${cn} needs a template (its message)`); continue; }
+      if (typeof c.label !== 'string' || !c.label.trim()) out.push(t('{who}: {command} needs a label (what the operator reads)', { who, command: cn }));
+      if (typeof c.template !== 'string' || !c.template.trim()) { out.push(t('{who}: {command} needs a template (its message)', { who, command: cn })); continue; }
       const params = c.params === undefined ? [] : c.params;
       if (!Array.isArray(params) || params.some((p: unknown) => !isObj(p))) { out.push(`${who}: ${cn}: params is a list of { "key": …, "label": …, "kind": "number" | "text" | "enum", "default": … }`); continue; }
       const holes = holesOf(c.template), keys = new Set<string>();
       let bad = false;
       for (const p of params) {
-        if (!/^\w+$/.test(String(p.key ?? ''))) { out.push(`${who}: ${cn} has a parameter with no key (a key is one word: letters, digits and _)`); bad = true; continue; }
-        if (keys.has(p.key)) { out.push(`${who}: ${cn} has two parameters called ${p.key}`); bad = true; }
+        if (!/^\w+$/.test(String(p.key ?? ''))) { out.push(t('{who}: {command} has a parameter with no key (a key is one word: letters, digits and _)', { who, command: cn })); bad = true; continue; }
+        if (keys.has(p.key)) { out.push(t('{who}: {command} has two parameters called {key}', { who, command: cn, key: p.key })); bad = true; }
         keys.add(p.key);
-        if (p.kind !== undefined && !['number', 'text', 'enum'].includes(p.kind)) { out.push(`${who}: ${cn}: the kind of ${p.key} is number, text or enum (it was given ${JSON.stringify(p.kind)})`); bad = true; }
-        if (p.kind === 'enum' && !(Array.isArray(p.options) && p.options.length)) { out.push(`${who}: ${cn}: ${p.key} is an enum and needs its options`); bad = true; }
-        if (p.kind === 'number') for (const k of ['min', 'max', 'default']) if (p[k] !== undefined && !(typeof p[k] === 'number' && Number.isFinite(p[k]))) { out.push(`${who}: ${cn}: the ${k === 'default' ? 'default' : k} of ${p.key} is a number (it was given ${JSON.stringify(p[k])})`); bad = true; }
-        if (!holes.includes(p.key)) { out.push(`${who}: ${cn} has a parameter ${p.key} that its message does not use (put {${p.key}} in the message, or take the parameter out)`); bad = true; }
+        if (p.kind !== undefined && !['number', 'text', 'enum'].includes(p.kind)) { out.push(t('{who}: {command}: the kind of {key} is number, text or enum (it was given {given})', { who, command: cn, key: p.key, given: JSON.stringify(p.kind) })); bad = true; }
+        if (p.kind === 'enum' && !(Array.isArray(p.options) && p.options.length)) { out.push(t('{who}: {command}: {key} is an enum and needs its options', { who, command: cn, key: p.key })); bad = true; }
+        if (p.kind === 'number') for (const k of ['min', 'max', 'default']) if (p[k] !== undefined && !(typeof p[k] === 'number' && Number.isFinite(p[k]))) { out.push(t('{who}: {command}: the {field} of {key} is a number (it was given {given})', { who, command: cn, field: k, key: p.key, given: JSON.stringify(p[k]) })); bad = true; }
+        if (!holes.includes(p.key)) { out.push(t('{who}: {command} has a parameter {key} that its message does not use (put {hole} in the message, or take the parameter out)', { who, command: cn, key: p.key, hole: `{${p.key}}` })); bad = true; }
       }
-      for (const h of new Set(holes)) if (!keys.has(h)) { out.push(`${who}: ${cn} has {${h}} in its message and no parameter called ${h}`); bad = true; }
-      if (c.fade !== undefined && !params.some((p: Raw) => p.key === c.fade && p.kind === 'number')) { out.push(`${who}: ${cn}: fade names the one numeric parameter that may fade (${JSON.stringify(c.fade)} is not a number parameter of it)`); bad = true; }
+      for (const h of new Set(holes)) if (!keys.has(h)) { out.push(t('{who}: {command} has {hole} in its message and no parameter called {key}', { who, command: cn, hole: `{${h}}`, key: h })); bad = true; }
+      if (c.fade !== undefined && !params.some((p: Raw) => p.key === c.fade && p.kind === 'number')) { out.push(t('{who}: {command}: fade names the one numeric parameter that may fade ({given} is not a number parameter of it)', { who, command: cn, given: JSON.stringify(c.fade) })); bad = true; }
       if (bad) continue;
       // the message it makes from its defaults must be one this device can be sent (a parameter with no default is taken as 1)
       const probe = Object.fromEntries(params.filter((p: Raw) => p.default === undefined).map((p: Raw) => [p.key, p.kind === 'enum' ? p.options[0] : p.kind === 'number' ? Math.max(p.min ?? 1, Math.min(p.max ?? 1, 1)) : '1']));
       const r = compose({ name: who, commands: [c as DeviceCommand] }, c.id, probe);
-      const mt = r.ok ? messageTrouble(via, r.message) : `cannot be made from its defaults: ${r.why}`;
-      if (mt) out.push(`${who}: ${cn}: its message ${via === 'osc' && /starts with \//.test(mt) ? `is not OSC (${JSON.stringify(c.template)}): an OSC message starts with /` : mt}`);
+      const mt = r.ok ? messageTrouble(via, r.message) : t('cannot be made from its defaults: {why}', { why: r.why });
+      // (an OSC message that does not start with /: said with the template it was made from)
+      const notOsc = r.ok && via === 'osc' && !!String(r.message).trim() && !String(r.message).trim().startsWith('/');
+      if (mt) out.push(notOsc ? t('{who}: {command}: its message is not OSC ({template}): an OSC message starts with /', { who, command: cn, template: JSON.stringify(c.template) }) : t('{who}: {command}: its message {trouble}', { who, command: cn, trouble: mt }));
     }
-    if (d.test !== undefined && d.test !== '' && !commands.some((c: unknown) => isObj(c) && c.id === d.test)) out.push(`${who}: test is the id of one of its commands, or empty (it was given ${JSON.stringify(d.test)}; it has: ${commands.map((c: Raw) => c && c.id).join(', ') || 'none'})`);
+    if (d.test !== undefined && d.test !== '' && !commands.some((c: unknown) => isObj(c) && c.id === d.test)) out.push(t('{who}: test is the id of one of its commands, or empty (it was given {given}; it has: {commands})', { who, given: JSON.stringify(d.test), commands: commands.map((c: Raw) => c && c.id).join(', ') || t('none') }));
   }
 
   if (d.alive !== undefined) {
@@ -351,34 +361,34 @@ function trouble(device: unknown, doc: { settings?: { network?: { patches?: { id
     if (!isObj(a) || !['ask', 'heartbeat', 'none'].includes(a.how)) out.push(`${who}: alive is { "how": "ask" | "heartbeat" | "none", … }`);
     else if (a.how === 'ask') {
       const mt = messageTrouble(via, a.send);
-      if (mt) out.push(`${who}: the message it is asked with (alive.send) ${mt}`);
-      if (a.reply !== undefined && a.reply !== '' && !(typeof a.reply === 'string' && a.reply.startsWith('/'))) out.push(`${who}: alive.reply is an OSC address pattern (it starts with /), or left out`);
-      if (a.every !== undefined && !(typeof a.every === 'number' && a.every >= 1 && a.every <= 30)) out.push(`${who}: alive.every is a number of seconds, 1 to 30 (it was given ${JSON.stringify(a.every)})`);
-      if (via === 'midi') out.push(`${who}: a MIDI device cannot be asked (alive.how is "none" for it)`);
+      if (mt) out.push(t('{who}: the message it is asked with (alive.send) {trouble}', { who, trouble: mt }));
+      if (a.reply !== undefined && a.reply !== '' && !(typeof a.reply === 'string' && a.reply.startsWith('/'))) out.push(t('{who}: {field} is an OSC address pattern (it starts with /), or left out', { who, field: 'alive.reply' }));
+      if (a.every !== undefined && !(typeof a.every === 'number' && a.every >= 1 && a.every <= 30)) out.push(t('{who}: {field} is a number of seconds, {min} to {max} (it was given {given})', { who, field: 'alive.every', min: 1, max: 30, given: JSON.stringify(a.every) }));
+      if (via === 'midi') out.push(t('{who}: a MIDI device cannot be asked (alive.how is "none" for it)', { who }));
     } else if (a.how === 'heartbeat') {
-      if (a.hears !== undefined && a.hears !== '' && !(typeof a.hears === 'string' && a.hears.startsWith('/'))) out.push(`${who}: alive.hears is an OSC address pattern (it starts with /), or left out`);
-      if (a.within !== undefined && !(typeof a.within === 'number' && a.within >= 1 && a.within <= 600)) out.push(`${who}: alive.within is a number of seconds, 1 to 600 (it was given ${JSON.stringify(a.within)})`);
-      if (via === 'midi') out.push(`${who}: a MIDI device cannot be listened for (alive.how is "none" for it)`);
+      if (a.hears !== undefined && a.hears !== '' && !(typeof a.hears === 'string' && a.hears.startsWith('/'))) out.push(t('{who}: {field} is an OSC address pattern (it starts with /), or left out', { who, field: 'alive.hears' }));
+      if (a.within !== undefined && !(typeof a.within === 'number' && a.within >= 1 && a.within <= 600)) out.push(t('{who}: {field} is a number of seconds, {min} to {max} (it was given {given})', { who, field: 'alive.within', min: 1, max: 600, given: JSON.stringify(a.within) }));
+      if (via === 'midi') out.push(t('{who}: a MIDI device cannot be listened for (alive.how is "none" for it)', { who }));
     }
   }
   if (d.reports !== undefined) {
     if (!Array.isArray(d.reports)) out.push(`${who}: reports is a list of { "key": …, "label": …, "from": "/address", "arg": 0 }`);
     else {
-      if (d.reports.length > MAX_REPORTS) out.push(`${who}: a device has at most ${MAX_REPORTS} reports (it was given ${d.reports.length})`);
+      if (d.reports.length > MAX_REPORTS) out.push(t('{who}: a device has at most {max} reports (it was given {n})', { who, max: MAX_REPORTS, n: d.reports.length }));
       const seen = new Set();
       for (const r of d.reports) {
         if (!isObj(r) || typeof r.key !== 'string' || !r.key || typeof r.from !== 'string' || !r.from.startsWith('/')) { out.push(`${who}: a report is { "key": …, "label": …, "from": "/address", "arg": 0 } (from is an OSC address pattern)`); continue; }
-        if (seen.has(r.key)) out.push(`${who}: two reports have the key ${r.key}`);
+        if (seen.has(r.key)) out.push(t('{who}: two reports have the key {key}', { who, key: r.key }));
         seen.add(r.key);
-        if (r.arg !== undefined && !(Number.isInteger(r.arg) && r.arg >= 0)) out.push(`${who}: the report ${r.key}: arg is which argument, counted from 0 (it was given ${JSON.stringify(r.arg)})`);
-        for (const k of ['warnBelow', 'warnAbove']) if (r[k] !== undefined && !(typeof r[k] === 'number' && Number.isFinite(r[k]))) out.push(`${who}: the report ${r.key}: ${k} is a number`);
+        if (r.arg !== undefined && !(Number.isInteger(r.arg) && r.arg >= 0)) out.push(t('{who}: the report {key}: arg is which argument, counted from 0 (it was given {given})', { who, key: r.key, given: JSON.stringify(r.arg) }));
+        for (const k of ['warnBelow', 'warnAbove']) if (r[k] !== undefined && !(typeof r[k] === 'number' && Number.isFinite(r[k]))) out.push(t('{who}: the report {key}: {field} is a number', { who, key: r.key, field: k }));
       }
     }
   }
   if (doc && ID.test(String(d.id ?? ''))) {
     const s = doc.settings || {};
-    if ((((s.network || {}).patches) || []).some((p) => p && p.id === d.id)) out.push(`a device and a patch both have the id ${d.id}`);
-    if ((((s.rig || {}).devices) || []).filter((x) => x && x.id === d.id).length > 1) out.push(`two devices have the id ${d.id}`);
+    if ((((s.network || {}).patches) || []).some((p) => p && p.id === d.id)) out.push(t('a device and a patch both have the id {id}', { id: d.id }));
+    if ((((s.rig || {}).devices) || []).filter((x) => x && x.id === d.id).length > 1) out.push(t('two devices have the id {id}', { id: d.id }));
   }
   return out;
 }
@@ -432,8 +442,9 @@ function line(d: Device): string {
 /** A device as one line of a review: "prop · 10.0.0.42:53100 · 4 commands · asked every 2 s". */
 function describe(d: Device): string {
   const a = d.alive || {}, n = (d.commands || []).length;
-  return [d.kind || 'other', viaOf(d) === 'midi' ? 'MIDI' : d.host && d.port ? `${d.host}:${d.port}` : 'no address yet', `${n} command${n === 1 ? '' : 's'}`,
-    a.how === 'ask' ? `asked every ${a.every || 2} s` : a.how === 'heartbeat' ? 'listened for' : null].filter(Boolean).join(' · ');
+  return [d.kind || 'other', viaOf(d) === 'midi' ? 'MIDI' : d.host && d.port ? `${d.host}:${d.port}` : t('no address yet'), tn(n, '1 command', '{n} commands'),
+    a.how === 'ask' ? t('asked every {n} s', { n: a.every || 2 }) : a.how === 'heartbeat' ? t('listened for') : null].filter(Boolean).join(' · ');
+
 }
 
 export { FIELDS, COMMAND_FIELDS, PARAM_FIELDS, ALIVE_FIELDS, REPORT_FIELDS, KINDS, VIAS, ID, MAX_COMMANDS, MAX_REPORTS, MAX_RESEND, RESEND_GAP_MS, clean, trouble, compose, valueTrouble, valuesOf, cueName, fromModel, patchesOf, line, describe, idFrom, list, find, viaOf, isNetwork, messageTrouble };

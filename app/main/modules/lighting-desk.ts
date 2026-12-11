@@ -18,6 +18,7 @@ import * as dgram from 'dgram';
 import * as osc from '../../../core/net/osc';
 import type { EngineCue } from '../../../core/engine/cue-engine';
 import type { ModuleContext, ModuleField } from '../host';
+import { t } from '../../../core/i18n/i18n';
 
 /** A kind of desk: how a cue is fired on it, and (where it answers) how it is asked and what it says. */
 interface DeskKind {
@@ -78,7 +79,7 @@ export function create({ log, changed, failed = null, now = Date.now }: Pick<Mod
 
     /** Returns why it could not be sent (null: on its way). A send that fails later is told to `failed`, for the cue. */
     function out(text: string, cueId: string | null = null) {
-      if (!cfg || !cfg.host) { st.error = 'no desk address set'; return st.error; }
+      if (!cfg || !cfg.host) { st.error = t('no desk address set'); return st.error; }
       const m = osc.parseText(text);
       sock!.send(osc.encode(m.address, m.args), Number(cfg.port) || 8000, cfg.host, (err) => {
         if (err) { st.error = `${m.address}: ${err.message}`; log(`DROPPED ${text}: ${err.message}`); if (cueId && failed) failed(cueId, err.message); changed(); }
@@ -89,7 +90,7 @@ export function create({ log, changed, failed = null, now = Date.now }: Pick<Mod
     return {
       start(config: Config) {
         cfg = { ...config };
-        st.error = cfg.host ? '' : 'no desk address set';
+        st.error = cfg.host ? '' : t('no desk address set');
         sock = dgram.createSocket('udp4');
         sock.on('error', (e) => { st.error = e.message; log(e.message); changed(); });
         sock.unref();
@@ -104,7 +105,7 @@ export function create({ log, changed, failed = null, now = Date.now }: Pick<Mod
             st.heardAt = now(); Object.assign(st, got);
             if (was !== [st.active, st.pending, true].join('|')) changed();
           });
-          replies.on('error', (e) => { st.error = `cannot listen for the desk on :${cfg!.listenPort}: ${e.message}`; log(st.error); try { replies!.close(); } catch { /* closed */ } replies = null; changed(); });
+          replies.on('error', (e) => { st.error = t('cannot listen for the desk on :{port}: {error}', { port: String(cfg!.listenPort), error: e.message }); log(st.error); try { replies!.close(); } catch { /* closed */ } replies = null; changed(); });
           replies.bind(Number(cfg.listenPort));
           replies.unref();
         }
@@ -122,7 +123,7 @@ export function create({ log, changed, failed = null, now = Date.now }: Pick<Mod
       /** The engine fired a Light cue. */
       onLight(cue: EngineCue) {
         const n = kind().number(String(cue.lightCue || '').trim());
-        if (!n) { log(`${cue.number || cue.id}: “${cue.lightCue}” is not a cue number this desk takes`); return `“${cue.lightCue}” is not a cue number this desk takes`; }
+        if (!n) { log(`${cue.number || cue.id}: “${cue.lightCue}” is not a cue number this desk takes`); return t('“{cue}” is not a cue number this desk takes', { cue: String(cue.lightCue) }); }
         const text = kind().fire(cfg!.list || 1, n);
         const why = out(text, cue.id);
         if (why) return why;
@@ -137,8 +138,9 @@ export function create({ log, changed, failed = null, now = Date.now }: Pick<Mod
         return {
           ok: !st.error && (!canHear || answering),
           // "not answering" is all UDP can say: the cues are still sent, and whether they arrive is for the desk to show
-          text: st.error || `${canHear ? (answering ? `desk answering${st.active ? ` · on cue ${st.active}` : ''}` : 'desk not answering') + ' · ' : ''}sending to ${cfg!.host}:${cfg!.port}${cfg!.fromPatch ? ` (the patch “${cfg!.fromPatch}”)` : ''}`,
-          active: st.active, pending: st.pending, fired: st.fired, setup: kind().setup || '',
+          text: st.error || [canHear ? (answering ? (st.active ? t('desk answering · on cue {cue}', { cue: st.active }) : t('desk answering')) : t('desk not answering')) : '',
+            cfg!.fromPatch ? t('sending to {address} (the patch “{patch}”)', { address: `${cfg!.host}:${cfg!.port}`, patch: cfg!.fromPatch }) : t('sending to {address}', { address: `${cfg!.host}:${cfg!.port}` })].filter(Boolean).join(' · '),
+          active: st.active, pending: st.pending, fired: st.fired, setup: kind().setup ? t(kind().setup!) : '',
         };
       },
     };

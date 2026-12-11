@@ -26,6 +26,7 @@
  * No dependency: the host, the tests and the renderer all use it.
  */
 import type { ChainValue, EqValue } from './chain';
+import { t } from '../i18n/i18n';
 
 export interface CleanupSettings {
   on: boolean;
@@ -257,10 +258,11 @@ function problems(mics: MicsSettings | undefined, buses: { id: string }[]): { id
   const ids = new Set(buses.map((b) => b.id)), byChannel = new Map<number, string>();
   // (a Mics cue naming a voice that is not there is the cue's own problem: core/show/show.ts problems)
   for (const s of mics.strips) {
-    if (!ids.has(s.bus)) out.push({ id: `mics:${s.id}`, level: 'error', why: `the mic ${s.name} is on a bus that is not there (${s.bus})` });
-    if (s.voice && !voiceOf(s.voice, mics)) out.push({ id: `mics:${s.id}`, level: 'warning', why: `the mic ${s.name} has a voice that is not there (${s.voice}): it is heard as it is` });
+    if (!ids.has(s.bus)) out.push({ id: `mics:${s.id}`, level: 'error', why: t('the mic {name} is on a bus that is not there ({bus})', { name: s.name, bus: s.bus }) });
+    if (s.voice && !voiceOf(s.voice, mics)) out.push({ id: `mics:${s.id}`, level: 'warning', why: t('the mic {name} has a voice that is not there ({voice}): it is heard as it is', { name: s.name, voice: s.voice }) });
     const other = byChannel.get(s.channel);
-    if (other) out.push({ id: `mics:${s.id}`, level: 'warning', why: `the mics ${other} and ${s.name} are both on input channel ${s.channel}` });
+    if (other) out.push({ id: `mics:${s.id}`, level: 'warning', why: t('the mics {one} and {other} are both on input channel {channel}', { one: other, other: s.name, channel: s.channel }) });
+
     else byChannel.set(s.channel, s.name);
   }
   return out;

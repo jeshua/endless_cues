@@ -21,6 +21,7 @@ import * as path from 'path';
 import * as show from './show';
 import { atomicWrite } from './versions';
 import type { ShowDoc } from './types';
+import { t } from '../i18n/i18n';
 
 /** A backup in a folder: its file's name and path, the day and time it was taken, and its size. */
 export interface Backup { name: string; file: string; day: string; time: string; bytes: number }
@@ -71,9 +72,9 @@ function write(dir: string, doc: ShowDoc, { now = Date.now(), keep = KEEP }: { n
 
 /** A backup, as a document this app can open. `name` is a file in `dir`, never a path. */
 function read(dir: string, name: string): ShowDoc {
-  if (!NAME.test(String(name))) throw new Error(`no backup ${name}`);
+  if (!NAME.test(String(name))) throw new Error(t('no backup {name}', { name: String(name) }));
   let raw: unknown;
-  try { raw = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch { throw new Error(`the backup ${name} cannot be read`); }
+  try { raw = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch { throw new Error(t('the backup {name} cannot be read', { name: String(name) })); }
   return show.normalise(raw).doc;
 }
 

@@ -47,6 +47,7 @@ import type { Op } from './ops';
 import type { Change } from './diff';
 import type { VersionEntry } from './versions';
 import type { ShowFile, CheckedFile } from './files';
+import { t, tn } from '../i18n/i18n';
 
 /** A step of undo or redo: the document as it was (its text), and what the step was called. */
 interface UndoStep { doc: string; label: string }
@@ -78,7 +79,7 @@ export interface Rescue { from: 'version' | 'backup'; label: string; doc: ShowDo
 export class ShowUnreadable extends Error {
   rescue: Rescue | null;
   constructor(why: string, rescue: Rescue | null) {
-    super(`The show file cannot be read (${why}).`);
+    super(t('The show file cannot be read ({why}).', { why }));
     this.name = 'ShowUnreadable';
     this.rescue = rescue;
   }
@@ -133,10 +134,10 @@ class ShowDocument extends EventEmitter {
   /** The newest thing in a show folder that can be read as a show: its last saved version, else its last timed backup. */
   static rescueFor(showDir: string): Rescue | null {
     for (const v of versions.list(showDir).slice().reverse()) {
-      try { return { from: 'version', label: `the version saved ${v.at.slice(0, 16).replace('T', ' ')} (${v.id})`, doc: versions.read(showDir, v.id).doc }; } catch { /* that one is gone too: the one before */ }
+      try { return { from: 'version', label: t('the version saved {when} ({id})', { when: v.at.slice(0, 16).replace('T', ' '), id: v.id }), doc: versions.read(showDir, v.id).doc }; } catch { /* that one is gone too: the one before */ }
     }
     for (const b of backups.list(backups.dirOf(showDir))) {
-      try { return { from: 'backup', label: `the backup taken ${b.day} ${b.time}`, doc: backups.read(backups.dirOf(showDir), b.name) }; } catch { /* the one before */ }
+      try { return { from: 'backup', label: t('the backup taken {day} {time}', { day: b.day, time: b.time }), doc: backups.read(backups.dirOf(showDir), b.name) }; } catch { /* the one before */ }
     }
     return null;
   }
@@ -155,9 +156,9 @@ class ShowDocument extends EventEmitter {
       // as a file cut short: the folder's versions are offered. A show from a newer app is not: it says to update.)
       try {
         raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw as { format?: unknown }).format !== show.FORMAT) why = 'it is not a show';
-        else if (!(Number((raw as { version?: unknown }).version) > show.VERSION)) { try { r = show.normalise(raw); } catch { why = 'it is damaged'; } }
-      } catch (err) { why = err instanceof SyntaxError ? (fs.statSync(file).size ? 'it is cut short or damaged' : 'it is empty') : (err as Error).message; }
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw as { format?: unknown }).format !== show.FORMAT) why = t('it is not a show');
+        else if (!(Number((raw as { version?: unknown }).version) > show.VERSION)) { try { r = show.normalise(raw); } catch { why = t('it is damaged'); } }
+      } catch (err) { why = err instanceof SyntaxError ? (fs.statSync(file).size ? t('it is cut short or damaged') : t('it is empty')) : (err as Error).message; }
       if (why) {
         const found = ShowDocument.rescueFor(showDir);
         if (!rescue || !found) throw new ShowUnreadable(why, found);
@@ -238,7 +239,7 @@ class ShowDocument extends EventEmitter {
 
   /** Keep what is pending: write the show and record a version of it. Returns the version (or null: nothing to save, no folder). */
   save({ note = '' }: { note?: string } = {}): (VersionEntry & { same?: boolean }) | null {
-    if (!this.showDir) throw new Error('save the show to a folder first');
+    if (!this.showDir) throw new Error(t('save the show to a folder first'));
     const first = !versions.list(this.showDir).length;
     if (!this.dirty && !first) return null;
     const text = note || (first && !this.dirty ? 'first version' : describe(this.unsaved()));
@@ -253,7 +254,7 @@ class ShowDocument extends EventEmitter {
   /** Throw away everything pending: the show as it was last saved. Undoable, like any edit. */
   revert() {
     if (!this.dirty) return false;
-    this.undoStack.push({ doc: show.stringify(this.doc), label: 'revert to saved' });
+    this.undoStack.push({ doc: show.stringify(this.doc), label: t('revert to saved') });      // i18n: what Undo undoes, after “Undo”
     this.redoStack = [];
     this.doc = this.saved;
     this.assisted = false; this.recovered = false;
@@ -305,7 +306,7 @@ class ShowDocument extends EventEmitter {
     const { entry, doc } = versions.read(this.showDir!, id);
     const before = show.stringify(this.doc);
     if (show.stringify(doc) === before) return entry;
-    this.undoStack.push({ doc: before, label: `restore ${entry.id}` });
+    this.undoStack.push({ doc: before, label: t('restore {version}', { version: entry.id }) });
     this.redoStack = [];
     this.doc = doc;
     this.journal();
@@ -338,7 +339,7 @@ class ShowDocument extends EventEmitter {
   }
   /** What a proposal is called when nobody named it. */
   static proposalText(changes: Change[], files: CheckedFile[]) {
-    const f = files.length ? `${files.length} file${files.length === 1 ? '' : 's'} for the show folder` : '';
+    const f = files.length ? tn(files.length, '1 file for the show folder', '{n} files for the show folder') : '';
     return changes.length ? `${describe(changes)}${f ? ` · ${f}` : ''}` : f || describe(changes);
   }
 
@@ -368,8 +369,8 @@ class ShowDocument extends EventEmitter {
   /** The proposal lands: one undoable edit, pending like any other until the show is saved. */
   accept(id?: string | null): Edited {
     const p = this.proposal;
-    if (!p || (id && p.id !== id)) throw new Error('no such proposal');
-    if (p.base !== show.hash(this.doc)) throw new Error('the show changed since this was proposed; ask again');
+    if (!p || (id && p.id !== id)) throw new Error(t('no such proposal'));
+    if (p.base !== show.hash(this.doc)) throw new Error(t('the show changed since this was proposed; ask again'));
     // its files first, checked again against the folder as it is now: if one cannot be written, nothing has changed
     // and the proposal is still waiting
     const written = p.files && p.files.length ? showFiles.write(this.showDir!, p.files) : [];
@@ -402,24 +403,24 @@ class ShowDocument extends EventEmitter {
    */
   acceptPart(id: string | null | undefined, keys: readonly string[]): Edited & { taken: string[]; left: number } {
     const p = this.proposal;
-    if (!p || (id && p.id !== id)) throw new Error('no such proposal');
-    if (p.base !== show.hash(this.doc)) throw new Error('the show changed since this was proposed; ask again');
-    const t = take(this.doc, p.doc, keys);
-    const r = this.edit(t.ops, { label: describe(t.changes), reason: 'proposal', keepIds: true });
+    if (!p || (id && p.id !== id)) throw new Error(t('no such proposal'));
+    if (p.base !== show.hash(this.doc)) throw new Error(t('the show changed since this was proposed; ask again'));
+    const tk = take(this.doc, p.doc, keys);
+    const r = this.edit(tk.ops, { label: describe(tk.changes), reason: 'proposal', keepIds: true });
     if (r.changed) this.assisted = true;
     this.narrow(p, p.doc);
-    return { ...r, taken: t.keys, left: this.proposal ? this.proposal.changes.length : 0 };
+    return { ...r, taken: tk.keys, left: this.proposal ? this.proposal.changes.length : 0 };
   }
 
   /** One change of the proposal is turned down (or several, as for acceptPart, with what goes with them): the
    *  proposal becomes the show it would make without them, and the rest keeps waiting. Nothing in the show changes. */
   rejectPart(id: string | null | undefined, keys: readonly string[]): { dropped: string[]; left: number } {
     const p = this.proposal;
-    if (!p || (id && p.id !== id)) throw new Error('no such proposal');
-    if (p.base !== show.hash(this.doc)) throw new Error('the show changed since this was proposed; ask again');
-    const t = take(p.doc, this.doc, keys);
-    this.narrow(p, t.doc);
-    return { dropped: t.keys, left: this.proposal ? this.proposal.changes.length : 0 };
+    if (!p || (id && p.id !== id)) throw new Error(t('no such proposal'));
+    if (p.base !== show.hash(this.doc)) throw new Error(t('the show changed since this was proposed; ask again'));
+    const tk = take(p.doc, this.doc, keys);
+    this.narrow(p, tk.doc);
+    return { dropped: tk.keys, left: this.proposal ? this.proposal.changes.length : 0 };
   }
 
   /** The proposal after part of it was answered: the show it would make from the show as it is now (`doc`); gone

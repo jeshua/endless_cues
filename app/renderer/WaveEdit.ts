@@ -6,7 +6,7 @@
 //
 // Everything that changes the show is one edit through its ops (undo, the unsaved marks); a drag is drawn as it is
 // made and kept when the button is let go. In Show mode it is all drawn and nothing can be moved.
-import { html, useState, useEffect, useRef, cmd, setCue, clock, db, cx, keys, mod } from './lib.js';
+import { html, useState, useEffect, useRef, cmd, setCue, clock, db, cx, keys, mod, t, tn } from './lib.js';
 import * as Lanes from '../../core/audio/lanes.js';
 import { barsOf, sectionsOf } from './Tempo.js';
 import { toPos } from './Sidebar.js';
@@ -71,6 +71,14 @@ function valueText(spec: LaneSpec, v: number) {
   if (spec.kind === 'pan') { const n = Math.round(v); return n < 0 ? `L ${-n}` : n > 0 ? `R ${n}` : 'C'; }
   const f = format(spec.p, v);
   return `${f.text} ${f.unit}`.trim();
+}
+
+/** A line's name as the window shows it: Volume, Pan, or a tool's setting ("Low-pass · Cutoff", core/audio/lanes.ts). */
+export function laneName(spec: LaneSpec) {
+  if (spec.kind === 'volume') return t('Volume');
+  if (spec.kind === 'pan') return t('Pan');
+  const [tool, setting] = spec.label.split(' · ');
+  return t('{tool} · {setting}', { tool: t(tool), setting: t(setting || '') });
 }
 
 export interface WaveEditProps {
@@ -400,29 +408,32 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
   const box2 = drag && drag.kind === 'select' ? drag : null;
   const markerTip = drag && drag.kind === 'marker' && (drag.moved || drag.added) ? drag.markers[drag.i] : null;
   const loopTip = drag && drag.kind === 'loop' && drag.moved ? drag.loops[drag.i] : null;
+  const startMark = t('S');   // i18n: one letter on the Start handle of a waveform (Start)
+  const endMark = t('E');     // i18n: one letter on the End handle of a waveform (End)
+  const fit = t('Fit');       // i18n: a button: zoom the waveform out to show the whole sound
   return html`<div class=${cx('wavedit', locked && 'locked')} ref=${root}>
     <div class="wavetop">
-      <button class="btn small lane-pick" data-lane-pick title="Which line is drawn and edited" onClick=${(e: MouseEvent) => { const anchor = e.currentTarget as HTMLElement; setMenu((m) => (m && m.kind === 'lanes' ? null : { kind: 'lanes', anchor })); }}>${spec.label} ▾</button>
-      <span class="dim mono">${pts.length ? `${pts.length} point${pts.length === 1 ? '' : 's'}${sel.size ? ` · ${sel.size} selected` : ''}` : ''}</span>
+      <button class="btn small lane-pick" data-lane-pick title=${t('Which line is drawn and edited')} onClick=${(e: MouseEvent) => { const anchor = e.currentTarget as HTMLElement; setMenu((m) => (m && m.kind === 'lanes' ? null : { kind: 'lanes', anchor })); }}>${laneName(spec)} ▾</button>
+      <span class="dim mono">${pts.length ? `${tn(pts.length, '{n} point', '{n} points')}${sel.size ? ` · ${t('{n} selected', { n: sel.size })}` : ''}` : ''}</span>
       <span class="grow"></span>
     </div>
     ${menu && menu.kind === 'lanes' ? html`<${Pop} anchor=${menu.anchor} onClose=${() => setMenu(null)} width=${250} data-lane-menu>
       <div class="sd-menu-group"><div class="lane-list">${lanes.map((x: LaneSpec) => html`<button key=${x.id} class=${cx('sd-menu-item lane-item', x.id === spec.id && 'on')} data-lane=${x.id} onClick=${() => { setLane(x.id); setMenu(null); }}>
-        <i class=${cx('lane-dot', Lanes.pointsOf(cue, x.id).length && 'has')}></i>${x.label}</button>`)}</div></div>
-      ${pts.length && !locked ? html`<button class="sd-menu-item danger" data-lane-clear onClick=${() => { setMenu(null); put([], `clear ${spec.label.toLowerCase()} line`); setSel(new Set()); }}>Clear this line</button>` : null}
+        <i class=${cx('lane-dot', Lanes.pointsOf(cue, x.id).length && 'has')}></i>${laneName(x)}</button>`)}</div></div>
+      ${pts.length && !locked ? html`<button class="sd-menu-item danger" data-lane-clear onClick=${() => { setMenu(null); put([], `clear ${spec.label.toLowerCase()} line`); setSel(new Set()); }}>${t('Clear this line')}</button>` : null}
     <//>` : null}
     ${loops.length > 0 && html`<div class="lane loops" style="overflow:hidden" onPointerMove=${loopMove} onPointerUp=${loopUp} onPointerCancel=${loopUp}>${loops.map((g, i) => {
       if (g.end < start || g.start > start + span) return null;
       const holding = a && a.holding && near(a.region, g);
       return html`<button key=${i} data-loop=${i} class=${cx('loop', armed.some((x) => near(x, g)) && 'armed', holding && 'holding', !locked && 'movable')} style=${`left:${Math.max(0, xOf(g.start))}px;width:${Math.max(4, Math.min(width, xOf(g.end)) - Math.max(0, xOf(g.start)) - 2)}px`}
-        title=${locked ? (a ? 'Click to hold here' : `${clock(g.start)}–${clock(g.end)}`) : `${a ? 'Click: hold. ' : ''}Drag an edge, or the middle to move it`}
-        onPointerDown=${(e: PointerEvent) => loopDown(e, i)}>${holding ? '⟳ ' : ''}${g.name || `Loop ${i + 1}`}</button>`;
+        title=${locked ? (a ? t('Click to hold here') : `${clock(g.start)}–${clock(g.end)}`) : a ? t('Click: hold. Drag an edge, or the middle to move it') : t('Drag an edge, or the middle to move it')}
+        onPointerDown=${(e: PointerEvent) => loopDown(e, i)}>${holding ? '⟳ ' : ''}${g.name || t('Loop {n}', { n: i + 1 })}</button>`;
     })}</div>`}
     <div class="mstrip" data-markers onPointerDown=${stripDown} onPointerMove=${stripMove} onPointerUp=${stripUp} onPointerCancel=${stripUp} onContextMenu=${context}
-      title=${locked ? '' : 'Drag here: a new marker. Right-click: add one.'}>
+      title=${locked ? '' : t('Drag here: a new marker. Right-click: add one.')}>
       ${markers.map((m, i) => (inView(m.at) ? html`<div key=${i} data-mflag=${i} class=${cx('mflag', msel === i && 'on', !locked && 'movable')} style=${`left:${left(m.at)}`}
         onPointerDown=${(e: PointerEvent) => markerDown(e, i)}
-        onDblClick=${(e: MouseEvent) => { e.stopPropagation(); if (!locked) setNaming(i); }} title=${locked ? `${m.name} · ${clock(m.at, 2)}` : `${m.name} · ${clock(m.at, 2)}: drag to move, double-click to rename, ⌥-click to remove`}>
+        onDblClick=${(e: MouseEvent) => { e.stopPropagation(); if (!locked) setNaming(i); }} title=${locked ? `${m.name} · ${clock(m.at, 2)}` : t('{name} · {at}: drag to move, double-click to rename, ⌥-click to remove', { name: m.name, at: clock(m.at, 2) })}>
         ${naming === i ? html`<input class="mname" data-marker-name value=${m.name} ref=${(el: HTMLInputElement | null) => { if (el && !el.dataset.held) { el.dataset.held = '1'; el.focus(); el.select(); } }}
             onPointerDown=${(e: PointerEvent) => e.stopPropagation()} onBlur=${(e: FocusEvent) => { if (naming === i) rename(i, (e.target as HTMLInputElement).value); }}
             onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') rename(i, (e.target as HTMLInputElement).value); if (e.key === 'Escape') setNaming(-1); }} />`
@@ -431,9 +442,9 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
       ${loopTip ? html`<div class="mtip mono" style=${`left:${left(loopTip.start)}`}>${clock(loopTip.start, 2)} – ${clock(loopTip.end, 2)}</div>` : null}
     </div>
     ${menu && menu.kind === 'marker' ? html`<div class="popover wave-menu" data-marker-menu style=${`left:${Math.min(menu.left, Math.max(0, width - 170))}px`}>
-      <button class="sd-menu-item" data-add-marker-here onClick=${() => addMarkerAt(menu.t)}>Add marker here · ${clock(menu.t, 1)}</button>
-      ${menu.i >= 0 ? html`<button class="sd-menu-item" onClick=${() => { setMenu(null); setNaming(menu.i); }}>Rename</button><button class="sd-menu-item danger" onClick=${() => { setMenu(null); removeMarker(menu.i); }}>Remove marker</button>` : null}
-      ${(cue.markers || []).length > 1 ? html`<button class="sd-menu-item danger" data-remove-all-markers onClick=${() => { setMenu(null); setMsel(-1); setCue(cue.id, { markers: [] }, 'remove all markers'); }}>Remove all markers</button>` : null}
+      <button class="sd-menu-item" data-add-marker-here onClick=${() => addMarkerAt(menu.t)}>${t('Add marker here · {at}', { at: clock(menu.t, 1) })}</button>
+      ${menu.i >= 0 ? html`<button class="sd-menu-item" onClick=${() => { setMenu(null); setNaming(menu.i); }}>${t('Rename')}</button><button class="sd-menu-item danger" onClick=${() => { setMenu(null); removeMarker(menu.i); }}>${t('Remove marker')}</button>` : null}
+      ${(cue.markers || []).length > 1 ? html`<button class="sd-menu-item danger" data-remove-all-markers onClick=${() => { setMenu(null); setMsel(-1); setCue(cue.id, { markers: [] }, 'remove all markers'); }}>${t('Remove all markers')}</button>` : null}
     </div>` : null}
     <div ref=${box} data-wavedit class=${cx('wave tall', !locked && 'drawing')} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onDblClick=${dbl} onContextMenu=${context}>
       <canvas ref=${canvas}></canvas>
@@ -448,19 +459,19 @@ export function WaveEdit({ cue, duration, active, pin, onPick, locked = false, t
         ${box2 ? html`<rect class="selbox" x=${Math.min(box2.x0, box2.x1)} y=${Math.min(box2.y0, box2.y1)} width=${Math.abs(box2.x1 - box2.x0)} height=${Math.abs(box2.y1 - box2.y0)} />` : null}
       </svg>` : null}
       ${tipPt ? html`<div class="envtip" style=${`left:${left(tipPt[0])};top:${Math.max(0, yOf(spec, tipPt[1], h) - 20)}px`}>${clock(tipPt[0], 2)} · ${valueText(spec, tipPt[1])}</div>` : null}
-      ${dur > 0 && inView(shownFrom) ? html`<div data-handle="start" class=${cx('handle start', drag && drag.kind === 'start' && 'on')} style=${`left:${left(shownFrom)}`} title="Start at"><i>S</i>${drag && drag.kind === 'start' ? html`<span>${clock(shownFrom, 2)}</span>` : null}</div>` : null}
-      ${dur > 0 && inView(shownEnd) ? html`<div data-handle="end" class=${cx('handle end', drag && drag.kind === 'end' && 'on')} style=${`left:${left(shownEnd)}`} title="End at"><i>E</i>${drag && drag.kind === 'end' ? html`<span>${clock(shownEnd, 2)}</span>` : null}</div>` : null}
+      ${dur > 0 && inView(shownFrom) ? html`<div data-handle="start" class=${cx('handle start', drag && drag.kind === 'start' && 'on')} style=${`left:${left(shownFrom)}`} title=${t('Start at')}><i>${startMark}</i>${drag && drag.kind === 'start' ? html`<span>${clock(shownFrom, 2)}</span>` : null}</div>` : null}
+      ${dur > 0 && inView(shownEnd) ? html`<div data-handle="end" class=${cx('handle end', drag && drag.kind === 'end' && 'on')} style=${`left:${left(shownEnd)}`} title=${t('End at')}><i>${endMark}</i>${drag && drag.kind === 'end' ? html`<span>${clock(shownEnd, 2)}</span>` : null}</div>` : null}
       ${position != null && dur > 0 && inView(position) ? html`<div class="cursor" style=${`left:${left(position)}`}></div>` : null}
       ${pin != null && dur > 0 && inView(pin) ? html`<div class="pin" style=${`left:${left(pin)}`}><span>${clock(pin)}</span></div>` : null}
-      ${!data && file ? html`<div class="nothing" style="padding:0;position:absolute;inset:0;display:grid;place-items:center">${data === null ? 'No waveform for this file' : 'Reading the waveform…'}</div>` : null}
+      ${!data && file ? html`<div class="nothing" style="padding:0;position:absolute;inset:0;display:grid;place-items:center">${data === null ? t('No waveform for this file') : t('Reading the waveform…')}</div>` : null}
     </div>
     <div class="wavebar">
-      <div class="seg"><button data-zoom="out" disabled=${view.zoom <= 1} onClick=${() => zoomTo(view.zoom / 2)} title="Zoom out">−</button>
-        <button data-zoom="fit" disabled=${view.zoom <= 1} onClick=${() => setView({ zoom: 1, start: 0 })} >Fit</button>
-        <button data-zoom="in" disabled=${view.zoom >= MAX_ZOOM || !dur} onClick=${() => zoomTo(view.zoom * 2, position != null && inView(position) ? position : undefined)} title=${keys('Zoom in (or ⌘-scroll)')}>+</button></div>
+      <div class="seg"><button data-zoom="out" disabled=${view.zoom <= 1} onClick=${() => zoomTo(view.zoom / 2)} title=${t('Zoom out')}>−</button>
+        <button data-zoom="fit" disabled=${view.zoom <= 1} onClick=${() => setView({ zoom: 1, start: 0 })} >${fit}</button>
+        <button data-zoom="in" disabled=${view.zoom >= MAX_ZOOM || !dur} onClick=${() => zoomTo(view.zoom * 2, position != null && inView(position) ? position : undefined)} title=${keys(t('Zoom in (or ⌘-scroll)'))}>+</button></div>
       <span class="dim mono">${view.zoom > 1 ? `${clock(start, 1)} – ${clock(start + span, 1)} · ×${Math.round(view.zoom * 10) / 10}` : dur ? clock(dur, 1) : ''}</span>
       <span class="grow"></span>
-      <span class="dim wavehint">${locked ? 'Show mode: nothing moves.' : keys('Line: click adds · drag · ⌥ bends · ⌘ selects · double-click removes')}</span>
+      <span class="dim wavehint">${locked ? t('Show mode: nothing moves.') : keys(t('Line: click adds · drag · ⌥ bends · ⌘ selects · double-click removes'))}</span>
     </div>
   </div>`;
 }

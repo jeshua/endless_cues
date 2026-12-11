@@ -1,7 +1,7 @@
 // A fade's shape, chosen and drawn: linear, an S-curve, one of the two on a fader, or a curve of your own (click to
 // add a point, drag it, double-click it to take it away). The arithmetic is core/audio/curves.ts; this draws the same
 // curves (one on a fader as for a fade between 0 dB and silence: its points for that are core's).
-import { html, useState, useRef, cx } from './lib.js';
+import { html, useState, useRef, cx, t } from './lib.js';
 import { faderPoints } from '../../core/audio/curves.js';
 import type { Shape } from '../../core/show/types';
 
@@ -55,12 +55,12 @@ export function ShapeField({ value, onChange, falling, mixed }: ShapeFieldProps)
   const up = () => { if (!drag) return; const next = drag.pts; setDrag(null); onChange(next); };
   return html`<div class="shapefield">
     <select value=${mixed ? '' : kind} onChange=${(e: Event) => onChange((e.target as HTMLSelectElement).value)}>
-      ${mixed ? html`<option value="">(mixed)</option>` : null}
-      <option value="linear">Linear</option><option value="s-curve">S-curve</option><option value="fader">S-curve on a fader</option>
-      <option value="fader-linear">Linear on a fader</option><option value="custom">Custom</option></select>
+      ${mixed ? html`<option value="">${t('(mixed)')}</option>` : null}
+      <option value="linear">${t('Linear')}</option><option value="s-curve">${t('S-curve')}</option><option value="fader">${t('S-curve on a fader')}</option>
+      <option value="fader-linear">${t('Linear on a fader')}</option><option value="custom">${t('Custom')}</option></select>
     <svg ref=${svg} class=${cx('shape', kind === 'custom' && 'custom')} viewBox=${`0 0 ${W} ${H}`} width=${W} height=${H}
          onPointerDown=${(e: PointerEvent) => down(e, null)} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}>
-      <title>${kind === 'custom' ? 'Click: add a point. Drag: move. Double-click: remove.' : falling ? 'The level, falling' : 'The level, rising'}</title>
+      <title>${kind === 'custom' ? t('Click: add a point. Drag: move. Double-click: remove.') : falling ? t('The level, falling') : t('The level, rising')}</title>
       <rect x="0.5" y="0.5" width=${W - 1} height=${H - 1} rx="4" class="sbox" />
       <path class="sline" d=${line} />
       ${kind === 'custom' ? pts!.slice(1, -1).map((p, i) => html`<circle class=${cx('spoint', drag && drag.i === i + 1 && 'on')} cx=${px(p[0])} cy=${py(p[1])} r="4"

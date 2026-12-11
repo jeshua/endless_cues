@@ -25,6 +25,7 @@ import { cleanLimits } from '../audio/curves';
 import * as rigDevices from '../rig/devices';
 import type { ShowDoc, Settings, Modules, Cue, CueList, CueIndex, Bus, Device } from './types';
 import type { EngineCue, EngineDoc } from '../engine/cue-engine';
+import { t, tn } from '../i18n/i18n';
 
 const FORMAT = 'endless-cues-show';
 const VERSION = 1;
@@ -191,9 +192,9 @@ function deepMerge(base: any, over: any): any {
  */
 function normalise(input: any): { doc: ShowDoc; warnings: string[] } {
   const warnings: string[] = [];
-  if (!input || typeof input !== 'object') throw new Error('not a show file');
-  if (input.format !== FORMAT) throw new Error(`not an Endless Cues show (format: ${JSON.stringify(input.format)})`);
-  if (Number(input.version) > VERSION) throw new Error(`this show was saved by a newer Endless Cues (file version ${input.version}); update the app to open it`);
+  if (!input || typeof input !== 'object') throw new Error(t('not a show file'));
+  if (input.format !== FORMAT) throw new Error(t('not an Endless Cues show (format: {format})', { format: JSON.stringify(input.format) }));
+  if (Number(input.version) > VERSION) throw new Error(t('this show was saved by a newer Endless Cues (file version {version}); update the app to open it', { version: String(input.version) }));
   const doc: ShowDoc = {
     format: FORMAT,
     version: VERSION,
@@ -295,6 +296,9 @@ const APP_KEYS = new Set(['p', 's', 'v', 'l', 'a', 'q', 'n', 'o', 't', 'e', 'd',
 /** Something the operator should know about a cue before a show. */
 export interface Problem { id: string; level: 'error' | 'warning'; why: string }
 
+/** “A or B”, “A or B or C”: a list of choices, each joined in the language in use. */
+const orList = (xs: string[]) => xs.reduce((a, b) => t('{a} or {b}', { a, b }));      // i18n: two choices, as “Audio or Video”
+
 /** Things the operator should know about before a show: [{ id, level: 'error' | 'warning', why }]. */
 function problems(doc: ShowDoc): Problem[] {
   const out: Problem[] = [];
@@ -309,98 +313,98 @@ function problems(doc: ShowDoc): Problem[] {
   walk(doc, (c) => {
     if (c.type === 'light') {
       const has = String(c.levels || '').trim();
-      if (!has && !String(c.lightCue || '').trim()) out.push({ id: c.id, level: 'error', why: 'no levels and no desk cue number' });
+      if (!has && !String(c.lightCue || '').trim()) out.push({ id: c.id, level: 'error', why: t('no levels and no desk cue number') });
       if (has) {
         rigPatch = rigPatch || lightPatch.compile(doc.settings.light);
         const r = lightCommands.evaluate(c.levels, rigPatch);
-        if (r.errors.length) out.push({ id: c.id, level: 'warning', why: `${r.errors.length === 1 ? 'a levels line is' : `${r.errors.length} levels lines are`} not understood: line ${r.errors[0].line}, “${r.errors[0].text}”: ${r.errors[0].why}` });
+        if (r.errors.length) out.push({ id: c.id, level: 'warning', why: tn(r.errors.length, 'a levels line is not understood: line {line}, “{text}”: {why}', '{n} levels lines are not understood: line {line}, “{text}”: {why}', { line: r.errors[0].line, text: r.errors[0].text, why: r.errors[0].why }) });
       }
     }
     for (const f of fieldsOf(c.type)) {
-      if (f.required && (c[f.key] === undefined || c[f.key] === '')) out.push({ id: c.id, level: 'error', why: `no ${/^[A-Z]{2}/.test(f.label) ? f.label : f.label.toLowerCase()}` });
+      if (f.required && (c[f.key] === undefined || c[f.key] === '')) out.push({ id: c.id, level: 'error', why: t('no {field}', { field: /^[A-Z]{2}/.test(f.label) ? t(f.label) : t(f.label).toLowerCase() }) });      // i18n: {field} is a cue's field, as “no file”, “no target”
       if (f.kind === 'cue' && c[f.key]) {
         const aim = String(c[f.key]);
-        const t = byId.get(aim);
-        if (!t && f.lists && byId.lists.has(aim)) continue;                 // a whole cue list
-        if (!t) out.push({ id: c.id, level: 'error', why: byId.lists.has(aim) ? 'targets a cue list; needs a cue' : f.key === 'target' ? 'its target is gone' : `its ${f.label.toLowerCase()} is gone` });
-        else if (t.type === 'section') out.push({ id: c.id, level: 'error', why: 'targets a section heading; needs a cue' });
-        else if (f.targets && !f.targets.includes(t.type)) out.push({ id: c.id, level: 'error', why: `targets a ${TYPES[t.type].label} cue; needs ${f.targets.map((x) => TYPES[x].label).join(' or ')}` });
+        const tc = byId.get(aim);
+        if (!tc && f.lists && byId.lists.has(aim)) continue;                 // a whole cue list
+        if (!tc) out.push({ id: c.id, level: 'error', why: byId.lists.has(aim) ? t('targets a cue list; needs a cue') : f.key === 'target' ? t('its target is gone') : t('its {field} is gone', { field: t(f.label).toLowerCase() }) });
+        else if (tc.type === 'section') out.push({ id: c.id, level: 'error', why: t('targets a section heading; needs a cue') });
+        else if (f.targets && !f.targets.includes(tc.type)) out.push({ id: c.id, level: 'error', why: t('targets a {type} cue; needs {types}', { type: t(TYPES[tc.type].label), types: orList(f.targets.map((x) => t(TYPES[x].label))) }) });
       }
     }
-    if (c.type === 'video' && c.file && !mediaKind(c.file)) out.push({ id: c.id, level: 'warning', why: `a .${String(c.file).split('.').pop()} file may not play` });
-    if ((c.type === 'audio' || c.type === 'mic' || c.type === 'video' || c.type === 'fade') && Number(c[c.type === 'fade' ? 'db' : 'gainDb']) > levelMax && !(c.type === 'fade' && c.relative)) out.push({ id: c.id, level: 'warning', why: `+${Number(c[c.type === 'fade' ? 'db' : 'gainDb'])} dB is above this show’s maximum: plays at +${levelMax} dB` });
-    if (c.chain && c.chain.bypass) out.push({ id: c.id, level: 'warning', why: 'its sound design is bypassed: no tools, no eq' });
-    if (c.type === 'mics') for (const m of Array.isArray(c.mics) ? c.mics : []) if (m.voice && !mics.voiceOf(m.voice, doc.settings.mics)) out.push({ id: c.id, level: 'warning', why: `gives ${m.strip} the voice “${m.voice}”, which is not there: the mic is heard as it is` });
-    if (c.type === 'audio' && c.preservePitch && Number(c.rate) > 0 && Number(c.rate) !== 1 && ((c.loops && c.loops.length) || (c.loop && Number(c.cutAt) > 0) || Number(c.plays) > 1)) out.push({ id: c.id, level: 'warning', why: 'with Keep pitch at a rate other than 1, its loops and play count will not go round' });
-    if ((c.type === 'audio' || c.type === 'mic' || c.type === 'video') && c.bus && !buses.has(c.bus)) out.push({ id: c.id, level: 'warning', why: `no bus “${c.bus}”: plays on ${[...buses][0]}` });
+    if (c.type === 'video' && c.file && !mediaKind(c.file)) out.push({ id: c.id, level: 'warning', why: t('a .{ext} file may not play', { ext: String(c.file).split('.').pop() || '' }) });
+    if ((c.type === 'audio' || c.type === 'mic' || c.type === 'video' || c.type === 'fade') && Number(c[c.type === 'fade' ? 'db' : 'gainDb']) > levelMax && !(c.type === 'fade' && c.relative)) out.push({ id: c.id, level: 'warning', why: t('+{db} dB is above this show’s maximum: plays at +{max} dB', { db: Number(c[c.type === 'fade' ? 'db' : 'gainDb']), max: levelMax }) });
+    if (c.chain && c.chain.bypass) out.push({ id: c.id, level: 'warning', why: t('its sound design is bypassed: no tools, no eq') });
+    if (c.type === 'mics') for (const m of Array.isArray(c.mics) ? c.mics : []) if (m.voice && !mics.voiceOf(m.voice, doc.settings.mics)) out.push({ id: c.id, level: 'warning', why: t('gives {mic} the voice “{voice}”, which is not there: the mic is heard as it is', { mic: m.strip, voice: m.voice }) });
+    if (c.type === 'audio' && c.preservePitch && Number(c.rate) > 0 && Number(c.rate) !== 1 && ((c.loops && c.loops.length) || (c.loop && Number(c.cutAt) > 0) || Number(c.plays) > 1)) out.push({ id: c.id, level: 'warning', why: t('with Keep pitch at a rate other than 1, its loops and play count will not go round') });
+    if ((c.type === 'audio' || c.type === 'mic' || c.type === 'video') && c.bus && !buses.has(c.bus)) out.push({ id: c.id, level: 'warning', why: t('no bus “{bus}”: plays on {other}', { bus: c.bus, other: [...buses][0] }) });
     if (c.type === 'network' && c.patch && !patches.has(c.patch)) {
       const d = devices.get(c.patch);
-      if (!d) out.push({ id: c.id, level: 'error', why: 'its network patch is gone' });
-      else if (!rigDevices.isNetwork(d)) out.push({ id: c.id, level: 'error', why: `${d.name} is a MIDI device: a Network cue cannot send to it` });
-      else if (!d.host || !(Number(d.port) > 0)) out.push({ id: c.id, level: 'error', why: 'its device has no address yet' });
+      if (!d) out.push({ id: c.id, level: 'error', why: t('its network patch is gone') });
+      else if (!rigDevices.isNetwork(d)) out.push({ id: c.id, level: 'error', why: t('{device} is a MIDI device: a Network cue cannot send to it', { device: d.name }) });
+      else if (!d.host || !(Number(d.port) > 0)) out.push({ id: c.id, level: 'error', why: t('its device has no address yet') });
     }
     if (c.type === 'device' && c.device && c.command) {
       const d = devices.get(c.device);
-      if (!d) out.push({ id: c.id, level: 'error', why: 'its device is gone' });
+      if (!d) out.push({ id: c.id, level: 'error', why: t('its device is gone') });
       else {
         const cmd = d.commands.find((x) => x.id === c.command);
         const fading = c.fadeTo !== undefined && !!(cmd && cmd.fade);
         const r = rigDevices.compose(d, c.command, c.args || {});
         if (!r.ok) out.push({ id: c.id, level: 'error', why: r.why });
-        else if (rigDevices.isNetwork(d) && (!d.host || !(Number(d.port) > 0))) out.push({ id: c.id, level: 'error', why: 'its device has no address yet' });
-        if (r.ok && cmd) for (const k of Object.keys(c.args || {})) if (!cmd.params.some((p) => p.key === k)) out.push({ id: c.id, level: 'warning', why: `“${cmd.label}” has no parameter ${k}, only ${cmd.params.map((p) => p.key).join(', ') || 'none'}: not sent` });
-        if (r.ok && fading) { const why = rigDevices.valueTrouble(cmd!, c.fadeTo); if (why) out.push({ id: c.id, level: 'error', why: `its “Fade to”: ${why}` }); else if (!(Number(c.duration) > 0)) out.push({ id: c.id, level: 'warning', why: '“Fade to” with no duration: sent once' }); }
-        if (r.ok && c.fadeTo !== undefined && !fading) out.push({ id: c.id, level: 'warning', why: `“${cmd!.label}” cannot fade: sent once` });
+        else if (rigDevices.isNetwork(d) && (!d.host || !(Number(d.port) > 0))) out.push({ id: c.id, level: 'error', why: t('its device has no address yet') });
+        if (r.ok && cmd) for (const k of Object.keys(c.args || {})) if (!cmd.params.some((p) => p.key === k)) out.push({ id: c.id, level: 'warning', why: cmd.params.length ? t('“{command}” has no parameter {key}, only {keys}: not sent', { command: cmd.label, key: k, keys: cmd.params.map((p) => p.key).join(', ') }) : t('“{command}” has no parameter {key}, only none: not sent', { command: cmd.label, key: k }) });
+        if (r.ok && fading) { const why = rigDevices.valueTrouble(cmd!, c.fadeTo); if (why) out.push({ id: c.id, level: 'error', why: t('its “Fade to”: {why}', { why }) }); else if (!(Number(c.duration) > 0)) out.push({ id: c.id, level: 'warning', why: t('“Fade to” with no duration: sent once') }); }
+        if (r.ok && c.fadeTo !== undefined && !fading) out.push({ id: c.id, level: 'warning', why: t('“{command}” cannot fade: sent once', { command: cmd!.label }) });
       }
     }
-    if (c.type === 'network' && c.message && (c.format || 'osc') === 'osc' && !String(c.message).trim().startsWith('/')) out.push({ id: c.id, level: 'error', why: 'an OSC message starts with /, or set “Message is”' });
-    if (c.type === 'network' && c.message && c.format === 'hex') { try { netRaw.hex(c.message); } catch (err) { out.push({ id: c.id, level: 'error', why: `its message is not hex: ${(err as Error).message}` }); } }
-    if (c.type === 'network' && c.format && c.format !== 'osc' && Number(c.duration) > 0) out.push({ id: c.id, level: 'warning', why: 'text and hex are sent once: the duration does nothing' });
-    if (c.type === 'network' && (c.format || 'osc') === 'osc' && /#[xy]#/.test(String(c.message || ''))) { try { if (!networkCue.parsePath(c.path).length) out.push({ id: c.id, level: 'error', why: '#x# or #y# with no path to follow' }); } catch (err) { out.push({ id: c.id, level: 'error', why: (err as Error).message }); } }
-    if (c.type === 'network' && c.patch === undefined && patches.size > 1) out.push({ id: c.id, level: 'error', why: 'no network patch chosen' });
-    if (c.type === 'midi' && c.midi) { try { midi.encode(midi.parseText(c.midi)); } catch (err) { out.push({ id: c.id, level: 'error', why: `its MIDI message is not one: ${(err as Error).message}` }); } }
+    if (c.type === 'network' && c.message && (c.format || 'osc') === 'osc' && !String(c.message).trim().startsWith('/')) out.push({ id: c.id, level: 'error', why: t('an OSC message starts with /, or set “Message is”') });
+    if (c.type === 'network' && c.message && c.format === 'hex') { try { netRaw.hex(c.message); } catch (err) { out.push({ id: c.id, level: 'error', why: t('its message is not hex: {why}', { why: (err as Error).message }) }); } }
+    if (c.type === 'network' && c.format && c.format !== 'osc' && Number(c.duration) > 0) out.push({ id: c.id, level: 'warning', why: t('text and hex are sent once: the duration does nothing') });
+    if (c.type === 'network' && (c.format || 'osc') === 'osc' && /#[xy]#/.test(String(c.message || ''))) { try { if (!networkCue.parsePath(c.path).length) out.push({ id: c.id, level: 'error', why: t('#x# or #y# with no path to follow') }); } catch (err) { out.push({ id: c.id, level: 'error', why: (err as Error).message }); } }
+    if (c.type === 'network' && c.patch === undefined && patches.size > 1) out.push({ id: c.id, level: 'error', why: t('no network patch chosen') });
+    if (c.type === 'midi' && c.midi) { try { midi.encode(midi.parseText(c.midi)); } catch (err) { out.push({ id: c.id, level: 'error', why: t('its MIDI message is not one: {why}', { why: (err as Error).message }) }); } }
     if (c.type === 'script' && c.script) {
       const parsed = script.parse(c.script);
-      for (const e of parsed.errors.slice(0, 3)) out.push({ id: c.id, level: 'error', why: `its script, line ${e.line}: ${e.why}` });
+      for (const e of parsed.errors.slice(0, 3)) out.push({ id: c.id, level: 'error', why: t('its script, line {line}: {why}', { line: e.line, why: e.why }) });
       for (const st of parsed.steps) {
-        if (st.number != null && !findByNumber(doc, st.number)) out.push({ id: c.id, level: 'error', why: `its script, line ${st.line}: no cue numbered ${st.number}` });
-        if (st.id != null && !byId.has(st.id)) out.push({ id: c.id, level: 'error', why: `its script, line ${st.line}: no cue with the id ${st.id}` });
+        if (st.number != null && !findByNumber(doc, st.number)) out.push({ id: c.id, level: 'error', why: t('its script, line {line}: no cue numbered {number}', { line: st.line, number: String(st.number) }) });
+        if (st.id != null && !byId.has(st.id)) out.push({ id: c.id, level: 'error', why: t('its script, line {line}: no cue with the id {id}', { line: st.line, id: st.id }) });
       }
-      if (!parsed.steps.length && !parsed.errors.length) out.push({ id: c.id, level: 'warning', why: 'its script has no commands in it' });
+      if (!parsed.steps.length && !parsed.errors.length) out.push({ id: c.id, level: 'warning', why: t('its script has no commands in it') });
     }
-    if (c.midiTrigger) { try { midi.parseText(c.midiTrigger); } catch (err) { out.push({ id: c.id, level: 'warning', why: `its MIDI trigger is not a MIDI message: ${(err as Error).message}` }); } }
-    if (c.type === 'midi' && c.fadeTo !== undefined && c.midi) { try { const m = midi.parseText(c.midi), max = midi.valueMax(m); if (!max) out.push({ id: c.id, level: 'warning', why: 'only a controller, pressure or pitch bend can fade' }); else if (c.fadeTo < 0 || c.fadeTo > max) out.push({ id: c.id, level: 'warning', why: `its “Fade to” is outside 0 to ${max}` }); else if (!(Number(c.duration) > 0)) out.push({ id: c.id, level: 'warning', why: '“Fade to” with no duration: sent once' }); } catch { /* said above */ } }
-    if (c.type === 'timecode') { const why = timecode.whyNot(timecode.parse(c.timecode === undefined ? '01:00:00:00' : c.timecode), c.fps || '30'); if (why) out.push({ id: c.id, level: 'error', why: `its start is not a timecode: ${why}` }); }
-    if (c.type === 'midifile' && c.rate !== undefined && !(Number(c.rate) > 0)) out.push({ id: c.id, level: 'error', why: 'its rate must be above 0' });
-    if (c.timecodeTrigger) { const why = timecode.whyNot(timecode.parse(c.timecodeTrigger), ((doc.settings || {}).timecode || {}).rate || '30'); if (why) out.push({ id: c.id, level: 'warning', why: `its timecode trigger “${c.timecodeTrigger}” cannot be used: ${why}` }); }
-    if (c.clockTrigger && !parseClock(c.clockTrigger)) out.push({ id: c.id, level: 'warning', why: `clock trigger “${c.clockTrigger}” is not a time, as 19:30 or 19:30 mon tue` });
+    if (c.midiTrigger) { try { midi.parseText(c.midiTrigger); } catch (err) { out.push({ id: c.id, level: 'warning', why: t('its MIDI trigger is not a MIDI message: {why}', { why: (err as Error).message }) }); } }
+    if (c.type === 'midi' && c.fadeTo !== undefined && c.midi) { try { const m = midi.parseText(c.midi), max = midi.valueMax(m); if (!max) out.push({ id: c.id, level: 'warning', why: t('only a controller, pressure or pitch bend can fade') }); else if (c.fadeTo < 0 || c.fadeTo > max) out.push({ id: c.id, level: 'warning', why: t('its “Fade to” is outside 0 to {max}', { max }) }); else if (!(Number(c.duration) > 0)) out.push({ id: c.id, level: 'warning', why: t('“Fade to” with no duration: sent once') }); } catch { /* said above */ } }
+    if (c.type === 'timecode') { const why = timecode.whyNot(timecode.parse(c.timecode === undefined ? '01:00:00:00' : c.timecode), c.fps || '30'); if (why) out.push({ id: c.id, level: 'error', why: t('its start is not a timecode: {why}', { why }) }); }
+    if (c.type === 'midifile' && c.rate !== undefined && !(Number(c.rate) > 0)) out.push({ id: c.id, level: 'error', why: t('its rate must be above 0') });
+    if (c.timecodeTrigger) { const why = timecode.whyNot(timecode.parse(c.timecodeTrigger), ((doc.settings || {}).timecode || {}).rate || '30'); if (why) out.push({ id: c.id, level: 'warning', why: t('its timecode trigger “{trigger}” cannot be used: {why}', { trigger: c.timecodeTrigger, why }) }); }
+    if (c.clockTrigger && !parseClock(c.clockTrigger)) out.push({ id: c.id, level: 'warning', why: t('clock trigger “{trigger}” is not a time, as 19:30 or 19:30 mon tue', { trigger: c.clockTrigger }) });      // i18n: mon tue are typed as is, in English
     if (c.hotkey) {
       const k = normaliseHotkey(c.hotkey);
-      if (!k) out.push({ id: c.id, level: 'warning', why: `hotkey “${c.hotkey}”: use a letter, digit or F1–F12, with shift+ or alt+` });
-      else if (APP_KEYS.has(k)) out.push({ id: c.id, level: 'warning', why: `hotkey ${k} is the app’s own: add shift+ or alt+` });
-      else if (hotkeys.has(k)) out.push({ id: c.id, level: 'warning', why: `its hotkey ${k} is also another cue’s` });
+      if (!k) out.push({ id: c.id, level: 'warning', why: t('hotkey “{key}”: use a letter, digit or F1–F12, with shift+ or alt+', { key: c.hotkey }) });
+      else if (APP_KEYS.has(k)) out.push({ id: c.id, level: 'warning', why: t('hotkey {key} is the app’s own: add shift+ or alt+', { key: k }) });
+      else if (hotkeys.has(k)) out.push({ id: c.id, level: 'warning', why: t('its hotkey {key} is also another cue’s', { key: k }) });
       if (k) hotkeys.set(k, c.id);
     }
     if (c.type === 'target' && c.target !== undefined && byId.has(c.target)) {
       // the cue it re-aims must have a target, and the new one must be a kind that cue can take
       const aimed = byId.get(c.target)!, tf = fieldsOf(aimed.type).find((f) => f.key === 'target' && f.kind === 'cue');
       const to = c.to === undefined ? undefined : byId.get(String(c.to));
-      if (!tf) out.push({ id: c.id, level: 'error', why: `the ${TYPES[aimed.type].label} cue it re-aims has no target to change` });
-      else if (to && tf.targets && !tf.targets.includes(to.type)) out.push({ id: c.id, level: 'error', why: `the ${TYPES[aimed.type].label} cue it re-aims cannot target a ${TYPES[to.type].label} cue` });
-      else if (!to && c.to && byId.lists.has(String(c.to)) && !tf.lists) out.push({ id: c.id, level: 'error', why: `the ${TYPES[aimed.type].label} cue it re-aims cannot target a cue list` });
+      if (!tf) out.push({ id: c.id, level: 'error', why: t('the {type} cue it re-aims has no target to change', { type: t(TYPES[aimed.type].label) }) });
+      else if (to && tf.targets && !tf.targets.includes(to.type)) out.push({ id: c.id, level: 'error', why: t('the {type} cue it re-aims cannot target a {other} cue', { type: t(TYPES[aimed.type].label), other: t(TYPES[to.type].label) }) });
+      else if (!to && c.to && byId.lists.has(String(c.to)) && !tf.lists) out.push({ id: c.id, level: 'error', why: t('the {type} cue it re-aims cannot target a cue list', { type: t(TYPES[aimed.type].label) }) });
     }
-    if (c.duckOthers && Number(c.fadeOthers) > 0) out.push({ id: c.id, level: 'warning', why: 'fades and ducks the others: the fade wins' });
-    if (c.type === 'devamp' && c.startNext && c.continue && c.continue !== 'none') out.push({ id: c.id, level: 'warning', why: 'starts the next cue twice: set Continue to none' });
-    if (c.type === 'group' && c.mode === 'playlist' && !(c.children || []).length) out.push({ id: c.id, level: 'warning', why: 'a playlist with nothing in it' });
-    if (c.oscTrigger && !String(c.oscTrigger).trim().startsWith('/')) out.push({ id: c.id, level: 'warning', why: 'its OSC trigger does not start with /' });
+    if (c.duckOthers && Number(c.fadeOthers) > 0) out.push({ id: c.id, level: 'warning', why: t('fades and ducks the others: the fade wins') });
+    if (c.type === 'devamp' && c.startNext && c.continue && c.continue !== 'none') out.push({ id: c.id, level: 'warning', why: t('starts the next cue twice: set Continue to none') });
+    if (c.type === 'group' && c.mode === 'playlist' && !(c.children || []).length) out.push({ id: c.id, level: 'warning', why: t('a playlist with nothing in it') });
+    if (c.oscTrigger && !String(c.oscTrigger).trim().startsWith('/')) out.push({ id: c.id, level: 'warning', why: t('its OSC trigger does not start with /') });
     if (c.number) {
       const k = String(c.number);
-      if (numbers.has(k)) out.push({ id: c.id, level: 'warning', why: `number ${k} is used twice` });
+      if (numbers.has(k)) out.push({ id: c.id, level: 'warning', why: t('number {number} is used twice', { number: k }) });
       numbers.set(k, c.id);
     }
   });
   // a cart with more cues than buttons: the ones left over cannot be pressed
-  for (const l of doc.lists) if (l.cart) for (const id of cart.layout(l).extra) out.push({ id, level: 'warning', why: `no button free in the cart “${l.name}”: make it bigger in Settings ▸ Show` });
+  for (const l of doc.lists) if (l.cart) for (const id of cart.layout(l).extra) out.push({ id, level: 'warning', why: t('no button free in the cart “{list}”: make it bigger in Settings ▸ Show', { list: l.name }) });
   // the mic rig: a mic on a bus or with a voice that is not there, two mics on one channel (id "mics:<strip>")
   out.push(...mics.problems(doc.settings.mics, doc.settings.audio.buses));
   return out;

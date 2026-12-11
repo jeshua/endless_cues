@@ -17,6 +17,7 @@
  * devices have no notion of a value arriving thirty times a second.
  */
 import type { Cue } from '../show/types';
+import { t } from '../i18n/i18n';
 
 const DEFAULT_RATE = 30;
 const MAX_RATE = 120;
@@ -35,7 +36,8 @@ function parsePath(text: unknown): [number, number][] {
   const out: [number, number][] = [];
   for (const p of pairs) {
     const [x, y, more] = p.split(',').map(Number);
-    if (!Number.isFinite(x) || !Number.isFinite(y) || more !== undefined) throw new Error(`a path is points written x,y with spaces between (“${p}” is not one)`);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || more !== undefined) throw new Error(t('a path is points written x,y with spaces between (“{point}” is not one)', { point: p }));
+
     out.push([x, y]);
   }
   return out;

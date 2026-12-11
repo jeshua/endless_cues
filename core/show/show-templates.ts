@@ -20,6 +20,7 @@ import * as show from './show';
 import { atomicWrite } from './versions';
 import type { ShowDoc, Modules } from './types';
 import type { Op } from './ops';
+import { t } from '../i18n/i18n';
 
 /** A show kept to start others from (a .ectemplate file). */
 export interface Template { format: string; version: number; name: string; show: ShowDoc }
@@ -48,7 +49,7 @@ function templateOf(doc: ShowDoc, { name = '', showDir = null }: { name?: string
 
 /** A new show from a template: the same cues and settings under a new id, untitled. */
 function showFrom(template: any, title = 'Untitled show'): ShowDoc {
-  if (!template || template.format !== TEMPLATE || !template.show) throw new Error('not an Endless Cues template');
+  if (!template || template.format !== TEMPLATE || !template.show) throw new Error(t('not an Endless Cues template'));
   const doc = show.normalise(template.show).doc;
   return { ...doc, id: show.newId('show'), title, modules: withoutSecrets(doc.modules) };
 }
@@ -69,8 +70,8 @@ function save(dir: string, template: Template) {
 }
 function read(file: string): Template {
   let raw;
-  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error('that template cannot be read'); }
-  if (!raw || raw.format !== TEMPLATE) throw new Error('not an Endless Cues template');
+  try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { throw new Error(t('that template cannot be read')); }
+  if (!raw || raw.format !== TEMPLATE) throw new Error(t('not an Endless Cues template'));
   return raw;
 }
 
@@ -85,8 +86,8 @@ function settingsOf(doc: ShowDoc): SettingsFile {
  * not one; ops.ts refuses the batch if anything in it is not a setting this app can hold.
  */
 function settingsOps(file: any, doc: ShowDoc): Op[] {
-  if (!file || file.format !== SETTINGS || !file.settings || typeof file.settings !== 'object') throw new Error('not an Endless Cues settings file');
-  if (Number(file.version) > 1) throw new Error('this settings file was written by a newer Endless Cues');
+  if (!file || file.format !== SETTINGS || !file.settings || typeof file.settings !== 'object') throw new Error(t('not an Endless Cues settings file'));
+  if (Number(file.version) > 1) throw new Error(t('this settings file was written by a newer Endless Cues'));
   const ops: Op[] = [];
   for (const k of Object.keys(show.defaultSettings())) if (file.settings[k] && typeof file.settings[k] === 'object') ops.push({ op: 'show.set', path: `settings.${k}`, value: file.settings[k] });
   for (const [id, m] of Object.entries(file.modules || {})) {

@@ -12,6 +12,7 @@
  * How the list is folded is this computer's, not the show's: `keepFolds` is the per-computer record of it.
  */
 import type { ShowDoc, Cue } from './types';
+import { t } from '../i18n/i18n';
 
 /** A section as sectionsOf gives it: its heading, and the top-level cues it holds. */
 export interface Section { id: string; name: string; color: string; ids: string[] }
@@ -71,10 +72,10 @@ function byName(doc: Pick<ShowDoc, 'lists'> | null | undefined, text: unknown) {
 /** What is wrong with where the show's sections are, as sentences (an edit that would leave one is refused). */
 function trouble(doc: Pick<ShowDoc, 'lists'>) {
   const out: string[] = [];
-  const inside = (cues: Cue[] | undefined) => { for (const c of cues || []) { if (isSection(c)) out.push(`a section (“${c.name || 'Section'}”) goes in a list, not inside a group`); inside(c.children); } };
+  const inside = (cues: Cue[] | undefined) => { for (const c of cues || []) { if (isSection(c)) out.push(t('a section (“{name}”) goes in a list, not inside a group', { name: c.name || t('Section') })); inside(c.children); } };
   for (const l of doc.lists) {
     for (const c of l.cues) inside(c.children);
-    if (l.cart && l.cues.some(isSection)) out.push(`the cart “${l.name}” has buttons, not sections`);
+    if (l.cart && l.cues.some(isSection)) out.push(t('the cart “{list}” has buttons, not sections', { list: l.name }));
   }
   return out;
 }

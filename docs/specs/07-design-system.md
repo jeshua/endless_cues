@@ -129,6 +129,18 @@ its key (`keys('… (⌘K)')`). What carries a safety meaning is kept, shortened
 sent while held back, a destructive confirmation, that nothing is kept until you save, that nothing is written until
 you accept.
 
+### Languages
+
+Every word a person reads goes through `t()` or `tn()` (`core/i18n/i18n.ts`): English, Spanish, French, German,
+Italian, Portuguese (Brazil), Japanese, Simplified Chinese and Korean, chosen in Settings ▸ Appearance (this
+computer's; the system's language until then). The English text is the key, so a string not yet translated shows in
+English. A show's own words (cue names, notes, list names), logs, the command lines and what the assistant's model
+reads stay as written. A new string is written with `t()` from the start, a count with `tn()`, a value as `{name}`
+(never joined with `+`); `node bin/ec-strings.js` writes `core/i18n/strings.json`, and `npm test` fails until it is
+current. How to translate, and the theatre's terms in each language: `core/i18n/TRANSLATING.md`. German and French
+run a third longer than English: a label in a tight place is checked with `EC_LANG=en-XA`, which marks and lengthens
+every string.
+
 ### Wrapping and truncation
 
 A name that can be long is cut with an ellipsis where it sits in a column (a cue's name and target in the list, a

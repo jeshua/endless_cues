@@ -18,6 +18,7 @@ import * as timecode from '../timecode/timecode';
 import { defaultName } from './cue-types';
 import type { MidiMessage } from '../net/midi';
 import type { ShowDoc, Cue } from './types';
+import { t } from '../i18n/i18n';
 
 export type TriggerKind = 'hotkey' | 'osc' | 'midi' | 'clock' | 'timecode';
 /** One trigger: a cue's (`id`), or a show command's (`what`: "GO"), with whatever else it would set off and why it cannot work. */
@@ -26,6 +27,8 @@ export interface TriggerRow { kind: TriggerKind; text: string; id: string | null
 interface Compared extends TriggerRow { key?: string | null; msg?: MidiMessage; clock?: ReturnType<typeof show.parseClock> }
 
 const COMMAND_LABELS: Record<string, string> = { go: 'GO', panic: 'Panic', pause: 'Pause all', resume: 'Resume all', next: 'Playhead down', previous: 'Playhead up' };
+/** A show command as the window names it, in the language in use (COMMAND_LABELS stays English: its keys are what is compared). */
+const commandLabel = (k: string) => (({ go: 'GO', panic: t('Panic'), pause: t('Pause all'), resume: t('Resume all'), next: t('Playhead down'), previous: t('Playhead up') } as Record<string, string>)[k] || COMMAND_LABELS[k]);      // i18n: show commands a MIDI or OSC message can run
 const KINDS: [TriggerKind, string][] = [['hotkey', 'hotkey'], ['osc', 'oscTrigger'], ['midi', 'midiTrigger'], ['clock', 'clockTrigger'], ['timecode', 'timecodeTrigger']];
 const same = (a: unknown, b: unknown) => a === undefined || b === undefined || a === b;
 /** Whether one arriving MIDI message could be both of these. */
@@ -42,10 +45,10 @@ function triggersOf(doc: ShowDoc): TriggerRow[] {
   const rows: Compared[] = [];
   const add = (kind: TriggerKind, text: unknown, c: Cue | null, list?: string) => {
     const row: Compared = { kind, text: String(text).trim(), id: c ? c.id : null, number: c ? c.number || '' : '', name: c ? c.name || defaultName(c, byId) : '', list: list || '', what: '', clash: [], bad: '' };
-    if (kind === 'hotkey') { row.key = show.normaliseHotkey(text); if (!row.key) row.bad = 'not a key a cue can have'; else if (show.APP_KEYS.has(row.key)) row.bad = 'one of the app’s own keys'; }
-    if (kind === 'osc') { row.key = row.text.split(/\s+/).join(' '); if (!row.text.startsWith('/')) row.bad = 'not an OSC address'; }
+    if (kind === 'hotkey') { row.key = show.normaliseHotkey(text); if (!row.key) row.bad = t('not a key a cue can have'); else if (show.APP_KEYS.has(row.key)) row.bad = t('one of the app’s own keys'); }
+    if (kind === 'osc') { row.key = row.text.split(/\s+/).join(' '); if (!row.text.startsWith('/')) row.bad = t('not an OSC address'); }
     if (kind === 'midi') { try { row.msg = midi.parseText(text); } catch (err) { row.bad = (err as Error).message; } }
-    if (kind === 'clock') { row.clock = show.parseClock(text); if (!row.clock) row.bad = 'not a time of day'; }
+    if (kind === 'clock') { row.clock = show.parseClock(text); if (!row.clock) row.bad = t('not a time of day'); }
     if (kind === 'timecode') { const tc = timecode.parse(text); row.bad = timecode.whyNot(tc, rate); if (!row.bad) row.key = String(timecode.toFrames(tc!, rate)); }
     rows.push(row);
     return row;
@@ -54,9 +57,9 @@ function triggersOf(doc: ShowDoc): TriggerRow[] {
     const walk = (cues: Cue[]) => { for (const c of cues) { for (const [kind, field] of KINDS) if (c[field] !== undefined && String(c[field]).trim() !== '') add(kind, c[field], c, l.name); if (c.children) walk(c.children); } };
     walk(l.cues || []);
   }
-  for (const [k, text] of Object.entries(((doc.settings || {}).midi || {}).commands || {})) if (text && COMMAND_LABELS[k]) add('midi', text, null).what = COMMAND_LABELS[k];
+  for (const [k, text] of Object.entries(((doc.settings || {}).midi || {}).commands || {})) if (text && COMMAND_LABELS[k]) add('midi', text, null).what = commandLabel(k);
   // (and the OSC messages set to run it: Settings ▸ Integrations ▸ Network ▸ Incoming OSC)
-  for (const [k, text] of Object.entries(((doc.settings || {}).network || {}).commands || {})) if (text && COMMAND_LABELS[k]) add('osc', text, null).what = COMMAND_LABELS[k];
+  for (const [k, text] of Object.entries(((doc.settings || {}).network || {}).commands || {})) if (text && COMMAND_LABELS[k]) add('osc', text, null).what = commandLabel(k);
   const label = (r: TriggerRow) => (r.id ? `${r.number ? `${r.number} · ` : ''}${r.name}` : r.what);
   const clashes = (a: Compared, b: Compared) => {
     if (a.kind !== b.kind || a.bad || b.bad) return false;

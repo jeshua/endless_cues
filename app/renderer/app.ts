@@ -1,5 +1,5 @@
 // Endless Cues — the window. A view of the show host (app/main/host.ts): it sends commands and draws the state it is pushed.
-import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber } from './lib.js';
+import { html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, ec, cmd, edit, setCue, setErrorHandler, clock, cx, typingIn, mod, keys, flatten, sectionsIn, indexCues, parseTime, comboOf, keymapOf, defaultKeyOf, DEFAULT_COMBOS, nextNumber, t, tn } from './lib.js';
 import { CueList, ProposalBar, NEXT_CONTINUE, HAS_DURATION, listScroll } from './CueList.js';
 import { SectionStrip, foldAll } from './Sections.js';
 import { Inspector } from './Inspector.js';
@@ -11,7 +11,7 @@ import { LightsDrawer } from './Lights.js';
 import { MicsDrawer } from './Mics.js';
 import { Cart, cellsOf } from './Cart.js';
 import { AddedChooser } from './Kinds.js';
-import { Rig, rigDot, layFixture, RIG_TITLE } from './Rig.js';
+import { Rig, rigDot, layFixture, rigTitle } from './Rig.js';
 import { Resident, QirxSign, qirxState } from './Qirx.js';
 import { useReport, ReportForm } from './Report.js';
 import { useUpdate, UpdateLine } from './Update.js';
@@ -55,16 +55,16 @@ function Welcome({ onDismiss }: { onDismiss: () => void }) {
   useEffect(() => { ec.app({ op: 'recent' }).then((r) => setRecent(r.recent || [])); }, []);
   return html`<div class="welcome"><div class="box">
     <img class="mark" src="images/mark.svg" alt="" />
-    <h1>Endless Cues <small>public alpha</small></h1>
-    <p>Start a show, open one, or try the demo.</p>
+    <h1>Endless Cues <small>${t('public alpha')}</small></h1>
+    <p>${t('Start a show, open one, or try the demo.')}</p>
     <div class="acts">
-      <button class="btn primary" onClick=${onDismiss}>New show</button>
-      <button class="btn" data-start-folder onClick=${() => ec.app({ op: 'start-in-folder' })} title="A folder of sounds becomes the show. Nothing is moved.">Start from a folder…</button>
-      <button class="btn" onClick=${() => ec.app({ op: 'open' })}>Open…</button>
-      <button class="btn" onClick=${() => ec.app({ op: 'demo' })}>Open the demo show</button>
-      <button class="btn" onClick=${() => ec.app({ op: 'import-qlab' })} title="A QLab 5 or QLab 4 workspace">Import from QLab…</button>
+      <button class="btn primary" onClick=${onDismiss}>${t('New show')}</button>
+      <button class="btn" data-start-folder onClick=${() => ec.app({ op: 'start-in-folder' })} title=${t('A folder of sounds becomes the show. Nothing is moved.')}>${t('Start from a folder…')}</button>
+      <button class="btn" onClick=${() => ec.app({ op: 'open' })}>${t('Open…')}</button>
+      <button class="btn" onClick=${() => ec.app({ op: 'demo' })}>${t('Open the demo show')}</button>
+      <button class="btn" onClick=${() => ec.app({ op: 'import-qlab' })} title=${t('A QLab 5 or QLab 4 workspace')}>${t('Import from QLab…')}</button>
     </div>
-    ${recent.length > 0 && html`<div class="recent"><div class="label">Recent</div>
+    ${recent.length > 0 && html`<div class="recent"><div class="label">${t('Recent')}</div>
       ${recent.map((r) => html`<button onClick=${() => ec.app({ op: 'open-path', path: r.path })}><b>${r.name}</b><span>${r.path}</span></button>`)}</div>`}
   </div></div>`;
 }
@@ -73,12 +73,12 @@ function Welcome({ onDismiss }: { onDismiss: () => void }) {
 function Imported({ r, close }: { r: ImportSummary; close: () => void }) {
   const n = r.counts;
   return html`<div class="welcome imported"><div class="box">
-    <h1>${r.title} <small>from QLab ${r.qlabVersion || '5'}</small></h1>
-    <p>${n.cues} cue${n.cues === 1 ? '' : 's'} in ${n.lists} list${n.lists === 1 ? '' : 's'}${n.patches ? `, ${n.patches} network patch${n.patches === 1 ? '' : 'es'}` : ''}.
-      Not saved yet. The QLab file is unchanged.</p>
+    <h1>${r.title} <small>${t('from QLab {version}', { version: r.qlabVersion || '5' })}</small></h1>
+    <p>${n.patches ? t('{cues} in {lists}, {patches}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists'), patches: tn(n.patches, '{n} network patch', '{n} network patches') }) : t('{cues} in {lists}.', { cues: tn(n.cues, '{n} cue', '{n} cues'), lists: tn(n.lists, '{n} list', '{n} lists') })}
+      ${t('Not saved yet. The QLab file is unchanged.')}</p>
     <div class="lines">${r.summary.map((line) => html`<div>${line}</div>`)}</div>
-    <p class="dim">Kept in the show’s notes.</p>
-    <div class="acts"><button class="btn primary" onClick=${close}>OK</button></div>
+    <p class="dim">${t('Kept in the show’s notes.')}</p>
+    <div class="acts"><button class="btn primary" onClick=${close}>${t('OK')}</button></div>
   </div></div>`;
 }
 
@@ -88,7 +88,7 @@ function NotesBox({ value, done }: { value: string; done: (v: string | null) => 
   const end = (v: string | null) => { if (over.current) return; over.current = true; done(v); };
   // (focused as it is drawn, as the list's own boxes are: a key pressed before a later focus would go to the list)
   useLayoutEffect(() => { el.current!.focus(); el.current!.select(); }, []);
-  return html`<textarea ref=${el} class="notes-edit" rows="2" placeholder="Notes for this cue" defaultValue=${value}
+  return html`<textarea ref=${el} class="notes-edit" rows="2" placeholder=${t('Notes for this cue')} defaultValue=${value}
     onKeyDown=${(ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); end((ev.target as HTMLTextAreaElement).value); } if (ev.key === 'Escape') end(null); }}
     onBlur=${(ev: FocusEvent) => end((ev.target as HTMLTextAreaElement).value)}></textarea>`;
 }
@@ -96,13 +96,13 @@ function NotesBox({ value, done }: { value: string; done: (v: string | null) => 
 /** The title bar's tabs: Edit · Rig · Show. Show is the cue list in Show mode,
  *  drawn in standby colours; while the app is in Show mode on another tab, the Show tab keeps its yellow words, so
  *  whoever looks up knows the show is locked. */
-function Tabs({ tab, editMode, rig, goTab }: { tab: string; editMode: boolean; rig: ReturnType<typeof rigDot>; goTab: (t: string) => void }) {
+function Tabs({ tab, editMode, rig, goTab }: { tab: string; editMode: boolean; rig: ReturnType<typeof rigDot>; goTab: (to: string) => void }) {
   const T = (id: string, label: string, title: string, extra: VNode | null = null, attrs: Record<string, unknown> = {}) => html`<button role="tab" aria-selected=${tab === id ? 'true' : 'false'} data-tab=${id} ...${attrs}
     class=${cx(tab === id && 'on', id === 'show' && !editMode && 'show')} onClick=${() => goTab(id)} title=${title}>${label}${extra}</button>`;
   return html`<div class="tabs-main" role="tablist" data-tabs>
-    ${T('edit', 'Edit', keys('Edit the cue list (⇧⌘M)'))}
-    ${T('rig', 'Rig', RIG_TITLE, rig ? html`<span class=${cx('dot', rig)} data-rig-dot=${rig}></span>` : null, { 'data-view-rig': true })}
-    ${T('show', 'Show', keys('Run the show: editing is locked (⇧⌘M)'))}
+    ${T('edit', t('Edit'), keys(t('Edit the cue list (⇧⌘M)')))}
+    ${T('rig', t('Rig'), rigTitle(), rig ? html`<span class=${cx('dot', rig)} data-rig-dot=${rig}></span>` : null, { 'data-view-rig': true })}
+    ${T('show', t('Show'), keys(t('Run the show: editing is locked (⇧⌘M)')))}
   </div>`;
 }
 
@@ -111,7 +111,7 @@ function Masthead({ s, byId, onGo, flash, blocked, editMode }: { s: State; byId:
   const [noting, setNoting] = useState<string | null>(null);         // the id of the cue whose notes are being typed here (Edit mode)
   // double-GO protection: the button is red for as long as a GO would be ignored
   const [locked, setLocked] = useState(false);
-  useEffect(() => { if (!(s.goLock > 0)) { setLocked(false); return undefined; } setLocked(true); const t = setTimeout(() => setLocked(false), s.goLock); return () => clearTimeout(t); }, [s.goLock, e.lastGo && e.lastGo.at]);
+  useEffect(() => { if (!(s.goLock > 0)) { setLocked(false); return undefined; } setLocked(true); const tm = setTimeout(() => setLocked(false), s.goLock); return () => clearTimeout(tm); }, [s.goLock, e.lastGo && e.lastGo.at]);
   const head = e.playhead ? byId.get(e.playhead) : null;
   const cue = head && head.cue;
   const list = (s.doc.lists.find((l) => l.name === e.listName) || s.doc.lists[0]).cues;
@@ -129,27 +129,27 @@ function Masthead({ s, byId, onGo, flash, blocked, editMode }: { s: State; byId:
   const speaking = e.active.map((a) => a.kind === 'audio' && byId.get(a.id)).find((x) => x && x.cue.transcript);
   const said = cue && cue.transcript ? { text: cue.transcript } : speaking ? { text: speaking.cue.transcript, playing: true } : null;
   return html`<div class="masthead">
-    <button data-go class=${cx('go-btn', !cue && 'idle', locked && cue && 'locked', flash && 'flash', blocked && 'blocked')} onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${onGo} title=${locked ? 'A GO now would be ignored' : 'GO (Space)'}>GO<span class="sub">SPACE</span></button>
+    <button data-go class=${cx('go-btn', !cue && 'idle', locked && cue && 'locked', flash && 'flash', blocked && 'blocked')} onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${onGo} title=${locked ? t('A GO now would be ignored') : t('GO (Space)')}>${t('GO')}<span class="sub">${t('SPACE')}</span></button>
     <div class="standby" data-standby>
-      <div class="label"><span>${cue ? 'Standing by' : 'End of list'}</span>
-        ${goCount > 1 ? html`<span class="go-count" data-go-count title="This cue and the cues its continues start">GO · ${goCount} cues</span>` : null}
-        ${disarmed && html`<span class="armed-off">DISARMED · GO skips it</span>`}
-        ${e.loaded && cue && e.loaded.id === cue.id && html`<span class="armed-off">LOADED TO ${clock(e.loaded.at)} · this GO only</span>`}
-        ${cue && cue.type === 'group' && cue.mode === 'enter' && (cue.children || []).length ? html`<span>THIS GO: ${Math.min((e.entered || {})[cue.id] || 0, cue.children!.length - 1) + 1} OF ${cue.children!.length} · ${s.labels[cue.children![Math.min((e.entered || {})[cue.id] || 0, cue.children!.length - 1)].id]}</span>` : null}
-        ${cue && editMode && !cue.notes && noting !== cue.id ? html`<button class="addnote" onClick=${() => setNoting(cue.id)} title="Add a note">+ note</button>` : null}
-        ${cue && cue.type === 'light' && cue.lightCue && html`<span>CALL “LQ ${cue.lightCue} GO”${s.modules.some((m) => m.id === 'lighting-desk' && m.running) ? ' · sent to the desk' : ' · not sent: desk module off'}</span>`}</div>
-      <div class="cue">${cue ? html`<span class="n">${cue.number || '•'}</span><span class="name">${s.labels[cue.id]}</span>` : html`<span class="name dim">Nothing standing by</span>`}</div>
+      <div class="label"><span>${cue ? t('Standing by') : t('End of list')}</span>
+        ${goCount > 1 ? html`<span class="go-count" data-go-count title=${t('This cue and the cues its continues start')}>${t('GO · {n} cues', { n: goCount })}</span>` : null}
+        ${disarmed && html`<span class="armed-off">${t('DISARMED · GO skips it')}</span>`}
+        ${e.loaded && cue && e.loaded.id === cue.id && html`<span class="armed-off">${t('LOADED TO {time} · this GO only', { time: clock(e.loaded.at) })}</span>`}
+        ${cue && cue.type === 'group' && cue.mode === 'enter' && (cue.children || []).length ? html`<span>${t('THIS GO: {at} OF {of} · {name}', { at: Math.min((e.entered || {})[cue.id] || 0, cue.children!.length - 1) + 1, of: cue.children!.length, name: s.labels[cue.children![Math.min((e.entered || {})[cue.id] || 0, cue.children!.length - 1)].id] })}</span>` : null}
+        ${cue && editMode && !cue.notes && noting !== cue.id ? html`<button class="addnote" onClick=${() => setNoting(cue.id)} title=${t('Add a note')}>${t('+ note')}</button>` : null}
+        ${cue && cue.type === 'light' && cue.lightCue && html`<span>${s.modules.some((m) => m.id === 'lighting-desk' && m.running) ? t('CALL “LQ {q} GO” · sent to the desk', { q: cue.lightCue }) : t('CALL “LQ {q} GO” · not sent: desk module off', { q: cue.lightCue })}</span>`}</div>
+      <div class="cue">${cue ? html`<span class="n">${cue.number || '•'}</span><span class="name">${s.labels[cue.id]}</span>` : html`<span class="name dim">${t('Nothing standing by')}</span>`}</div>
       ${cue && editMode && noting === cue.id ? html`<${NotesBox} key=${cue.id} value=${cue.notes || ''} done=${(v: string | null) => { setNoting(null); if (v !== null && v !== (cue.notes || '')) setCue(cue.id, { notes: v }, 'notes'); }} />`
-        : cue && cue.notes ? html`<div class=${cx('notes', editMode && 'editable')} onClick=${editMode ? () => setNoting(cue.id) : null} title=${editMode ? 'Click to edit' : ''}>${cue.notes}</div>` : cue && cue.transcript ? null : next ? html`<div class="then">${cue!.continue === 'auto-follow' ? 'then, when it ends: ' : cue!.continue === 'auto-continue' ? 'with it: ' : 'then '}${next.number ? next.number + ' · ' : ''}${s.labels[next.id]}</div>` : null}
-      ${said ? html`<div class="transcript" data-transcript title="Its transcript"><span class="who">${said.playing ? 'SAYING' : 'IT SAYS'}</span>${said.text}</div>` : null}
+        : cue && cue.notes ? html`<div class=${cx('notes', editMode && 'editable')} onClick=${editMode ? () => setNoting(cue.id) : null} title=${editMode ? t('Click to edit') : ''}>${cue.notes}</div>` : cue && cue.transcript ? null : next ? html`<div class="then">${((what) => (cue!.continue === 'auto-follow' ? t('then, when it ends: {cue}', { cue: what }) : cue!.continue === 'auto-continue' ? t('with it: {cue}', { cue: what }) : t('then {cue}', { cue: what })))(`${next.number ? next.number + ' · ' : ''}${s.labels[next.id]}`)}</div>` : null}
+      ${said ? html`<div class="transcript" data-transcript title=${t('Its transcript')}><span class="who">${said.playing ? t('SAYING') : t('IT SAYS')}</span>${said.text}</div>` : null}
     </div>
     <div class="transport">
-      <div class="clock"><small>${showClock != null ? 'Show' : ''}</small>${showClock != null ? clock(showClock, 0) : ''}</div>
-      <button class="btn danger panic" data-panic onClick=${() => cmd({ op: 'panic' })} title="Fade all out (Esc). Again: stop dead.">Panic</button>
+      <div class="clock"><small>${showClock != null ? t('Show') : ''}</small>${showClock != null ? clock(showClock, 0) : ''}</div>
+      <button class="btn danger panic" data-panic onClick=${() => cmd({ op: 'panic' })} title=${t('Fade all out (Esc). Again: stop dead.')}>${t('Panic')}</button>
       <div class="lesser">
-        <button class=${cx('btn small', anyPaused && 'standby')} data-pause-all onClick=${() => cmd({ op: anyPaused ? 'resume' : 'pause' })} title="Pause all ([) · Resume all (])">${anyPaused ? 'Resume all' : 'Pause all'}</button>
-        <button class="btn small" data-fade-all onClick=${() => cmd({ op: 'fadeall', secs: 5 })} title="Fade everything out over 5 s">Fade all</button>
-        ${editMode ? html`<button class=${cx('btn small', resetAsk && 'standby')} data-reset onClick=${reset} title="Stop all, back to the top">${resetAsk ? 'Sure? Reset' : 'Reset'}</button>` : null}
+        <button class=${cx('btn small', anyPaused && 'standby')} data-pause-all onClick=${() => cmd({ op: anyPaused ? 'resume' : 'pause' })} title=${t('Pause all ([) · Resume all (])')}>${anyPaused ? t('Resume all') : t('Pause all')}</button>
+        <button class="btn small" data-fade-all onClick=${() => cmd({ op: 'fadeall', secs: 5 })} title=${t('Fade everything out over 5 s')}>${t('Fade all')}</button>
+        ${editMode ? html`<button class=${cx('btn small', resetAsk && 'standby')} data-reset onClick=${reset} title=${t('Stop all, back to the top')}>${resetAsk ? t('Sure? Reset') : t('Reset')}</button>` : null}
       </div>
     </div>
   </div>`;
@@ -177,8 +177,8 @@ function ToolStrip({ tool, s, sel, rows, close, say, select, byId, reveal }: { t
   const run = async () => {
     if (tool === 'load') {
       const secs = text.trim() === '' ? 0 : parseTime(text);
-      if (!Number.isFinite(secs)) { say('A time: 90, 1:30 or −10', true); return; }
-      if (secs < 0 && !len) { say('Its length is not known', true); return; }
+      if (!Number.isFinite(secs)) { say(t('A time: 90, 1:30 or −10'), true); return; }
+      if (secs < 0 && !len) { say(t('Its length is not known'), true); return; }
       await load(secs); close();
     } else if (tool === 'jump') {
       if (!text.trim()) { close(); return; }
@@ -186,37 +186,37 @@ function ToolStrip({ tool, s, sel, rows, close, say, select, byId, reveal }: { t
       if (r && !r.error) { if (r.playhead) reveal(r.playhead); close(); }
     } else if (tool === 'renumber') {
       const ids = rows.filter((r) => sel.includes(r.cue.id)).map((r) => r.cue.id);
-      if (!ids.length) { say('Select cues first', true); return; }
+      if (!ids.length) { say(t('Select cues first'), true); return; }
       const start = Number(rn.start), step = Number(rn.step);
-      if (!Number.isFinite(start) || !Number.isFinite(step) || step === 0) { say('Start and step are numbers', true); return; }
+      if (!Number.isFinite(start) || !Number.isFinite(step) || step === 0) { say(t('Start and step are numbers'), true); return; }
       const r = await edit([{ op: 'cue.renumber', ids, start, step, prefix: rn.prefix, suffix: rn.suffix }], `renumber ${ids.length} cue${ids.length === 1 ? '' : 's'}`);
       if (r && !r.error) close();
     }
   };
   const field = (key: keyof typeof rn, label: string, width: number) => html`<label>${label}<input type="text" class="mono" style=${`width:${width}px`} value=${rn[key]} onInput=${(ev: Event) => setRn({ ...rn, [key]: (ev.target as HTMLInputElement).value })} onKeyDown=${onKey} ref=${key === 'start' ? input : null} /></label>`;
   return html`<div class="toolbar toolstrip">
-    ${tool === 'load' && html`<b>Load to time</b>
+    ${tool === 'load' && html`<b>${t('Load to time')}</b>
       <input ref=${input} type="text" class="mono" style="width:90px" placeholder="0:00" value=${text} onInput=${(ev: Event) => setText((ev.target as HTMLInputElement).value)} onKeyDown=${onKey} />
       ${len > 0 ? html`<input type="range" min="0" max=${len} step="0.1" value=${e.loaded ? e.loaded.at : 0} style="flex:1;max-width:420px"
-        onInput=${(ev: Event) => load(Number((ev.target as HTMLInputElement).value))} /><span class="dim num">of ${clock(len)}</span>` : html`<span class="dim">length unknown</span>`}
-      <span class="dim">−10: 10 s before the end</span>
+        onInput=${(ev: Event) => load(Number((ev.target as HTMLInputElement).value))} /><span class="dim num">${t('of {length}', { length: clock(len) })}</span>` : html`<span class="dim">${t('length unknown')}</span>`}
+      <span class="dim">${t('−10: 10 s before the end')}</span>
       <span class="grow"></span>
-      ${e.loaded && html`<button class="btn small" onClick=${() => load(0)}>Clear</button>`}
-      <button class="btn small primary" onClick=${run}>Load</button>`}
-    ${tool === 'find' && html`<b>Find</b>
-      <input ref=${input} type="text" style="width:260px" placeholder="Name, number, note…" value=${text} onInput=${(ev: Event) => { setText((ev.target as HTMLInputElement).value); setAt(0); }} onKeyDown=${(ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Escape') close(); if (ev.key === 'Enter') { const n = found.length; if (n) { const j = (at + (ev.shiftKey ? n - 1 : 1)) % n; setAt(j); reveal(found[j]); } } }} />
-      <span class="dim">${text.trim() ? (found.length ? `${Math.min(at + 1, found.length)} of ${found.length}` : 'nothing found') : 'Enter: next · ⇧Enter: previous'}</span><span class="grow"></span>
-      <button class="btn small" disabled=${!found.length} onClick=${() => { select(found, { playhead: false }); close(); }}>Select all ${found.length || ''}</button>`}
-    ${tool === 'jump' && html`<b>Jump to cue</b>
-      <input ref=${input} type="text" class="mono" style="width:120px" placeholder="number" value=${text} onInput=${(ev: Event) => setText((ev.target as HTMLInputElement).value)} onKeyDown=${onKey} />
-      <span class="dim">in any list</span><span class="grow"></span>
-      <button class="btn small primary" onClick=${run}>Jump</button>`}
-    ${tool === 'renumber' && html`<b>Renumber ${sel.length} cue${sel.length === 1 ? '' : 's'}</b>
-      ${field('start', 'Start at', 60)}${field('step', 'Step', 50)}${field('prefix', 'Prefix', 60)}${field('suffix', 'Suffix', 60)}
+      ${e.loaded && html`<button class="btn small" onClick=${() => load(0)}>${t('Clear')}</button>`}
+      <button class="btn small primary" onClick=${run}>${t('Load')}</button>`}
+    ${tool === 'find' && html`<b>${t('Find')}</b>
+      <input ref=${input} type="text" style="width:260px" placeholder=${t('Name, number, note…')} value=${text} onInput=${(ev: Event) => { setText((ev.target as HTMLInputElement).value); setAt(0); }} onKeyDown=${(ev: KeyboardEvent) => { ev.stopPropagation(); if (ev.key === 'Escape') close(); if (ev.key === 'Enter') { const n = found.length; if (n) { const j = (at + (ev.shiftKey ? n - 1 : 1)) % n; setAt(j); reveal(found[j]); } } }} />
+      <span class="dim">${text.trim() ? (found.length ? t('{at} of {n}', { at: Math.min(at + 1, found.length), n: found.length }) : t('nothing found')) : t('Enter: next · ⇧Enter: previous')}</span><span class="grow"></span>
+      <button class="btn small" disabled=${!found.length} onClick=${() => { select(found, { playhead: false }); close(); }}>${found.length ? t('Select all {n}', { n: found.length }) : t('Select all')}</button>`}
+    ${tool === 'jump' && html`<b>${t('Jump to cue')}</b>
+      <input ref=${input} type="text" class="mono" style="width:120px" placeholder=${t('number')} value=${text} onInput=${(ev: Event) => setText((ev.target as HTMLInputElement).value)} onKeyDown=${onKey} />
+      <span class="dim">${t('in any list')}</span><span class="grow"></span>
+      <button class="btn small primary" onClick=${run}>${t('Jump')}</button>`}
+    ${tool === 'renumber' && html`<b>${tn(sel.length, 'Renumber {n} cue', 'Renumber {n} cues')}</b>
+      ${field('start', t('Start at'), 60)}${field('step', t('Step'), 50)}${field('prefix', t('Prefix'), 60)}${field('suffix', t('Suffix'), 60)}
       <span class="grow"></span>
-      <button class="btn small" disabled=${!sel.some((id) => byId.get(id) && byId.get(id)!.cue.number)} onClick=${async () => { const ids = rows.filter((r) => sel.includes(r.cue.id)).map((r) => r.cue.id); const r = await edit([{ op: 'cue.unnumber', ids }], 'delete numbers'); if (r && !r.error) close(); }}>Delete numbers</button>
-      <button class="btn small primary" onClick=${run}>Renumber</button>`}
-    <button class="btn ghost small icon" onClick=${close} title="Close (Esc)">×</button>
+      <button class="btn small" disabled=${!sel.some((id) => byId.get(id) && byId.get(id)!.cue.number)} onClick=${async () => { const ids = rows.filter((r) => sel.includes(r.cue.id)).map((r) => r.cue.id); const r = await edit([{ op: 'cue.unnumber', ids }], 'delete numbers'); if (r && !r.error) close(); }}>${t('Delete numbers')}</button>
+      <button class="btn small primary" onClick=${run}>${t('Renumber')}</button>`}
+    <button class="btn ghost small icon" onClick=${close} title=${t('Close (Esc)')}>×</button>
   </div>`;
 }
 
@@ -343,7 +343,7 @@ function App() {
       else if (action === 'save-version') saveVersion();
       else if (action === 'tool-find') { setView('cues'); setTool((t) => (t === 'find' ? null : 'find')); }
       else if (action === 'tool-jump') { setView('cues'); setTool((t) => (t === 'jump' ? null : 'jump')); }
-      else if (action === 'tool-load' || action === 'tool-renumber') { if (ref.current.s.mode === 'show') say('Show mode: switch to Edit for this', true); else {
+      else if (action === 'tool-load' || action === 'tool-renumber') { if (ref.current.s.mode === 'show') say(t('Show mode: switch to Edit for this'), true); else {
         // Load to Time is about the cue standing by: with one cue selected somewhere else (a sound inside a group,
         // reached with the arrows), its top-level cue is made the one standing by first
         const st = ref.current; let x = action === 'tool-load' && st.sel.length === 1 ? st.byId.get(st.sel[0]) : null;
@@ -352,7 +352,7 @@ function App() {
         setView('cues'); setTool((t) => (t === action.slice(5) ? null : action.slice(5))); } }
       else if (action === 'save-version-named') setDrawer('versions');
       else if (/^(un)?fold-(all|groups|sections)$/.test(action)) { const st = ref.current; if (st.byId) st.setFolded(foldAll(st.byId, st.shut, !action.startsWith('un'), action.split('-')[1] as Parameters<typeof foldAll>[3])); }
-      else if (action === 'revert') { if (ref.current.s.show.dirty) cmd({ op: 'revert' }).then((r) => r && !r.error && say(keys('Back to the saved show — ⌘Z undoes it'))); }
+      else if (action === 'revert') { if (ref.current.s.show.dirty) cmd({ op: 'revert' }).then((r) => r && !r.error && say(keys(t('Back to the saved show — ⌘Z undoes it')))); }
     });
     // between this show's windows: the selection (for an inspector in its own window), and whether there is one
     ec.onRelay((m: { inspectorOut?: boolean; sel?: string[]; wantSel?: boolean } | null) => {
@@ -371,7 +371,7 @@ function App() {
     const st = ref.current.s;
     if (st.show.untitled) { const r = await ec.app({ op: 'save-as' }); if (!r || !r.ok) { if (r && r.error) say(r.error, true); return; } }
     const r = await cmd({ op: 'save', note });
-    if (r && r.version) say(r.version.same ? 'Nothing to save' : `Saved ${r.version.id} — ${r.version.note}`);
+    if (r && r.version) say(r.version.same ? t('Nothing to save') : t('Saved {id} — {note}', { id: r.version.id, note: r.version.note }));
   };
 
   const byId = useMemo(() => indexCues(s && s.doc), [s && s.doc]);
@@ -468,7 +468,7 @@ function App() {
     // in a cart a new cue goes on the button the keyboard is on when that one is empty, or else the first free one
     if (st.cart) {
       const free = cellsOf(st.cart).find((c) => !c.id && c.cell === st.spot) || cellsOf(st.cart).find((c) => !c.id);
-      if (!free) { say('The cart is full: resize it in Settings ▸ Show', true); return; }
+      if (!free) { say(t('The cart is full: resize it in Settings ▸ Show'), true); return; }
       const r = await edit([{ op: 'cue.add', cue: { type, cell: free.cell }, list: list!.id }], `add ${type}`);
       if (r && r.made && r.made[0]) { setSel([r.made[0]]); setSpot(free.cell); }
       return;
@@ -501,9 +501,9 @@ function App() {
   const strayOf = (ids: string[]) => { const l = ref.current.list; return l ? LV.strayLinks(l.cues, ids, { skipLights: ref.current.s.engine.skipLights }).filter((x): x is typeof x & { to: string } => !!x.to) : []; };
   const sayStray = (stray: ReturnType<typeof strayOf>) => {
     if (!stray.length) return;
-    const name = (id: string) => { const x = ref.current.byId.get(id); return x ? x.cue.number || ref.current.s.labels[id] || 'the next cue' : 'the next cue'; };
+    const name = (id: string) => { const x = ref.current.byId.get(id); return x ? x.cue.number || ref.current.s.labels[id] || t('the next cue') : t('the next cue'); };
     const x = stray[0];
-    say(keys(`${name(x.from)} now ${x.kind === 'auto-follow' ? 'auto-follows' : 'auto-continues'} into ${name(x.to)} · ⌘Z undoes it`));
+    say(keys(x.kind === 'auto-follow' ? t('{from} now auto-follows into {to} · ⌘Z undoes it', { from: name(x.from), to: name(x.to) }) : t('{from} now auto-continues into {to} · ⌘Z undoes it', { from: name(x.from), to: name(x.to) })));
     setLinked({ ids: stray.flatMap((y) => [y.from, y.to]), at: Date.now() });
     setTimeout(() => setLinked((v) => (v && Date.now() - v.at >= 2400 ? null : v)), 2500);
   };
@@ -523,10 +523,10 @@ function App() {
   // (the clipboard is the host's, not this page's and not the show's: what is copied here can be pasted into another show)
   const copySel = async (cut: boolean) => {
     const ids = rows.filter((r) => ref.current.sel.includes(r.cue.id) && !ref.current.sel.includes((r.parent && r.parent.id)!)).map((r) => r.cue.id);
-    if (!ids.length) { say('Select a cue first'); return; }
+    if (!ids.length) { say(t('Select a cue first')); return; }
     const stray = cut ? strayOf(ids) : [];
     const r = await cmd({ op: 'clip-copy', ids, cut });
-    if (r && !r.error) { say(keys(`${r.count} cue${r.count === 1 ? '' : 's'} ${cut ? 'cut: ⌘V pastes after the selection' : 'copied'}`)); if (stray.length) sayStray(stray); }
+    if (r && !r.error) { say(keys(cut ? tn(r.count, '{n} cue cut: ⌘V pastes after the selection', '{n} cues cut: ⌘V pastes after the selection') : tn(r.count, '{n} cue copied', '{n} cues copied'))); if (stray.length) sayStray(stray); }
   };
   const pasteClip = async () => {
     const st = ref.current;
@@ -535,22 +535,22 @@ function App() {
     const r = await cmd({ op: 'clip-paste', ...(after ? { after } : {}) });
     if (!r || r.error || !r.made) return;
     setSel(r.made);
-    if (r.fromAnotherShow) say(`${r.count} cue${r.count === 1 ? '' : 's'} pasted from another show${st.s.show.untitled ? '' : ': their sounds are copied into this one'}`);
+    if (r.fromAnotherShow) say(st.s.show.untitled ? tn(r.count, '{n} cue pasted from another show', '{n} cues pasted from another show') : tn(r.count, '{n} cue pasted from another show: their sounds are copied into this one', '{n} cues pasted from another show: their sounds are copied into this one'));
   };
   // Paste Cue Properties (⌥⌘V): choose which settings of the copied cue go onto the selection
   const openPasteProps = async () => {
     const st = ref.current;
     if (typingIn() || st.settings || st.view !== 'cues') return;
-    if (st.s.mode === 'show') { say('Show mode: switch to Edit for this', true); return; }
+    if (st.s.mode === 'show') { say(t('Show mode: switch to Edit for this'), true); return; }
     const r = await cmd({ op: 'clip-info' });
-    if (!r || !r.clip) { say(keys('Copy a cue first (⌘C)'), true); return; }
-    if (!st.sel.length) { say('Select cues to paste onto', true); return; }
+    if (!r || !r.clip) { say(keys(t('Copy a cue first (⌘C)')), true); return; }
+    if (!st.sel.length) { say(t('Select cues to paste onto'), true); return; }
     setPasteProps(r.clip);
   };
   const unnumberSel = async () => {
     const st = ref.current;
-    if (st.s.mode === 'show') { say('Show mode: switch to Edit for this', true); return; }
-    if (!st.sel.length) { say('Select cues first', true); return; }
+    if (st.s.mode === 'show') { say(t('Show mode: switch to Edit for this'), true); return; }
+    if (!st.sel.length) { say(t('Select cues first'), true); return; }
     edit([{ op: 'cue.unnumber', ids: st.sel }], 'delete numbers');
   };
   // go to a cue wherever it is: the groups it is inside are opened, it is selected, and the list brings it into view
@@ -586,11 +586,11 @@ function App() {
   };
   const goToTarget = () => {
     const st = ref.current, x = st.sel.length === 1 ? st.byId.get(st.sel[0]) : null;
-    if (!x) { say('Select one cue to go to its target', true); return; }
+    if (!x) { say(t('Select one cue to go to its target'), true); return; }
     if (x.cue.target && st.byId.has(x.cue.target)) { reveal(x.cue.target); return; }
     // a cue with no target of its own: the first cue that targets it
     const aimed = [...st.byId.values()].find((y) => y.cue.target === x.cue.id);
-    if (aimed) reveal(aimed.cue.id); else say(x.cue.target ? 'Its target is gone' : 'No target, and nothing targets it');
+    if (aimed) reveal(aimed.cue.id); else say(x.cue.target ? t('Its target is gone') : t('No target, and nothing targets it'));
   };
   ref.current.openPasteProps = openPasteProps; ref.current.unnumberSel = unnumberSel; ref.current.goToTarget = goToTarget;
   ref.current.copySel = copySel; ref.current.pasteClip = pasteClip;
@@ -604,9 +604,10 @@ function App() {
 
   // a right-click on a cue: what can be done to it (or to the selection it is part of)
   // the six colours of the inspector, and Other… for any colour (core/show/cue-types.ts PALETTE)
+  const colourName = (o: string) => (({ none: t('None'), red: t('Red'), orange: t('Orange'), yellow: t('Yellow'), green: t('Green'), blue: t('Blue') } as Record<string, string | undefined>)[o] || o.charAt(0).toUpperCase() + o.slice(1));
   const colourMenu = (key: 'color' | 'color2', label: string, cue: Cue, edits: boolean) => ({ label, enabled: edits, submenu: [
-    ...(info!.palette || ['none']).map((o) => ({ id: `${key}:${o}`, label: o.charAt(0).toUpperCase() + o.slice(1), checked: (cue[key] || 'none') === o })),
-    { sep: true }, { id: `${key}:other`, label: 'Other…', checked: !!cue[key] && !(info!.palette || []).includes(cue[key]) }] });
+    ...(info!.palette || ['none']).map((o) => ({ id: `${key}:${o}`, label: colourName(o), checked: (cue[key] || 'none') === o })),
+    { sep: true }, { id: `${key}:other`, label: t('Other…'), checked: !!cue[key] && !(info!.palette || []).includes(cue[key]) }] });
   const rowMenu = async (id: string) => {
     if (!ref.current.sel.includes(id)) select([id], { playhead: false });
     const x = ref.current.byId.get(id); if (!x) return;
@@ -618,19 +619,19 @@ function App() {
     // a section heading: what can be done to a heading, and nothing that plays
     const heading = x.cue.type === 'section';
     const r = await ec.app({ op: 'cue-menu', items: heading ? [
-      { id: 'fold', label: folded ? 'Unfold' : 'Fold' }, { id: 'fold-sections', label: 'Fold All Sections' }, { id: 'unfold-sections', label: 'Unfold All Sections' }, { sep: true },
-      { id: 'rename', label: 'Rename', enabled: edits && !many }, { id: 'section', label: 'Add Section Above', enabled: edits }, { sep: true },
-      { id: 'cut', label: 'Cut', enabled: edits }, { id: 'copy', label: 'Copy' }, { id: 'paste', label: 'Paste After', enabled: edits && hasClip }, { sep: true },
-      { id: 'delete', label: many ? `Delete ${ref.current.sel.length} Cues` : 'Delete Heading', enabled: edits },
+      { id: 'fold', label: folded ? t('Unfold') : t('Fold') }, { id: 'fold-sections', label: t('Fold All Sections') }, { id: 'unfold-sections', label: t('Unfold All Sections') }, { sep: true },
+      { id: 'rename', label: t('Rename'), enabled: edits && !many }, { id: 'section', label: t('Add Section Above'), enabled: edits }, { sep: true },
+      { id: 'cut', label: t('Cut'), enabled: edits }, { id: 'copy', label: t('Copy') }, { id: 'paste', label: t('Paste After'), enabled: edits && hasClip }, { sep: true },
+      { id: 'delete', label: many ? tn(ref.current.sel.length, 'Delete {n} Cue', 'Delete {n} Cues') : t('Delete Heading'), enabled: edits },
     ] : [
-      { id: 'standby', label: 'Stand By Here' }, { id: 'audition', label: 'Audition', enabled: edits }, { id: 'run-from', label: 'Run from Here…', enabled: edits && !many }, { id: 'arm', label: off ? 'Arm' : 'Disarm' }, { sep: true },
-      { id: 'rename', label: 'Rename', enabled: edits && !many }, { id: 'number', label: 'Number', enabled: edits && !many }, { id: 'flag', label: x.cue.flagged ? 'Remove Flag' : 'Flag', enabled: edits },
-      colourMenu('color', 'Colour', x.cue, edits), colourMenu('color2', 'Colour Once Played', x.cue, edits), { sep: true },
-      { id: 'cut', label: 'Cut', enabled: edits }, { id: 'copy', label: 'Copy' }, { id: 'paste', label: 'Paste After', enabled: edits && hasClip }, { id: 'paste-props', label: 'Paste Cue Properties…', enabled: edits && hasClip }, { id: 'duplicate', label: 'Duplicate', enabled: edits }, { sep: true },
-      { id: 'target', label: x.cue.target ? 'Go to Its Target' : 'Go to the Cue That Targets It', enabled: aims && !many }, { id: 'unnumber', label: many ? 'Delete Numbers' : 'Delete Number', enabled: edits && ref.current.sel.some((q) => (ref.current.byId.get(q) || { cue: {} }).cue.number) }, { sep: true },
-      { id: 'group', label: many ? 'Group These' : 'Put in a Group', enabled: edits }, { id: 'ungroup', label: 'Ungroup', enabled: edits && x.cue.type === 'group' },
-      { id: 'section', label: many ? 'Section from Selection' : 'Add Section Above', enabled: edits }, { sep: true },
-      { id: 'delete', label: many ? `Delete ${ref.current.sel.length} Cues` : 'Delete', enabled: edits },
+      { id: 'standby', label: t('Stand By Here') }, { id: 'audition', label: t('Audition'), enabled: edits }, { id: 'run-from', label: t('Run from Here…'), enabled: edits && !many }, { id: 'arm', label: off ? t('Arm') : t('Disarm') }, { sep: true },
+      { id: 'rename', label: t('Rename'), enabled: edits && !many }, { id: 'number', label: t('Number'), enabled: edits && !many }, { id: 'flag', label: x.cue.flagged ? t('Remove Flag') : t('Flag'), enabled: edits },
+      colourMenu('color', t('Colour'), x.cue, edits), colourMenu('color2', t('Colour Once Played'), x.cue, edits), { sep: true },
+      { id: 'cut', label: t('Cut'), enabled: edits }, { id: 'copy', label: t('Copy') }, { id: 'paste', label: t('Paste After'), enabled: edits && hasClip }, { id: 'paste-props', label: t('Paste Cue Properties…'), enabled: edits && hasClip }, { id: 'duplicate', label: t('Duplicate'), enabled: edits }, { sep: true },
+      { id: 'target', label: x.cue.target ? t('Go to Its Target') : t('Go to the Cue That Targets It'), enabled: aims && !many }, { id: 'unnumber', label: many ? t('Delete Numbers') : t('Delete Number'), enabled: edits && ref.current.sel.some((q) => (ref.current.byId.get(q) || { cue: {} }).cue.number) }, { sep: true },
+      { id: 'group', label: many ? t('Group These') : t('Put in a Group'), enabled: edits }, { id: 'ungroup', label: t('Ungroup'), enabled: edits && x.cue.type === 'group' },
+      { id: 'section', label: many ? t('Section from Selection') : t('Add Section Above'), enabled: edits }, { sep: true },
+      { id: 'delete', label: many ? tn(ref.current.sel.length, 'Delete {n} Cue', 'Delete {n} Cues') : t('Delete'), enabled: edits },
     ] });
     const top = (() => { let t = x; while (t.parent) t = ref.current.byId.get(t.parent.id)!; return t.cue.id; })();
     // Colour ▸ a colour of the six; Other… brings the inspector's colour wheel up for the selection
@@ -669,16 +670,16 @@ function App() {
   const openRunFrom = (id: string) => {
     const st = ref.current;
     let x = id && st.byId.get(id);
-    if (!x) { say('Select a cue to run from', true); return; }
-    if (st.s.mode === 'show') { say('Show mode: Run from here is for rehearsals', true); return; }
+    if (!x) { say(t('Select a cue to run from'), true); return; }
+    if (st.s.mode === 'show') { say(t('Show mode: Run from here is for rehearsals'), true); return; }
     while (x.parent) x = st.byId.get(x.parent.id)!;
-    setRunFrom({ id: x.cue.id, label: x.cue.number || st.s.labels[x.cue.id] || 'here' });
+    setRunFrom({ id: x.cue.id, label: x.cue.number || st.s.labels[x.cue.id] || t('here') });
   };
   ref.current.openRunFrom = openRunFrom;
   // a group taken apart: its cues take its place in the list, and the group goes
   const ungroupSel = async () => {
     const groups = ref.current.sel.map((id) => ref.current.byId.get(id)).filter((x): x is NonNullable<typeof x> => !!x && x.cue.type === 'group');
-    if (!groups.length) { say('Select a group to ungroup', true); return; }
+    if (!groups.length) { say(t('Select a group to ungroup'), true); return; }
     const ops: Op[] = [];
     for (const g of groups) { const kids = (g.cue.children || []).map((c) => c.id); if (kids.length) ops.push({ op: 'cue.move', ids: kids, after: g.cue.id }); ops.push({ op: 'cue.remove', id: g.cue.id }); }
     const kept = groups.flatMap((g) => (g.cue.children || []).map((c) => c.id));
@@ -767,7 +768,7 @@ function App() {
       if (mod(e) && !e.shiftKey && k.toLowerCase() === 'd' && edits) { e.preventDefault(); if (st.sel.length) edit(st.sel.map((id) => ({ op: 'cue.duplicate', id })), 'duplicate'); return; }
       if (mod(e) && k.toLowerCase() === 'g' && edits) { e.preventDefault(); if (e.shiftKey) ungroupSel(); else groupSel(); return; }
       if (mod(e) && !e.altKey && (k === '-' || k === '=' || k === '+' || (k === '0' && listZoom.current && listZoom.current.zoomed))) { e.preventDefault(); const z = listZoom.current; if (z) { if (k === '0') z.reset(); else z.step(k === '-' ? -1 : 1); } return; }
-      if (mod(e) && /^[0-9]$/.test(k) && edits && info) { e.preventDefault(); const t = info.typeOrder[(Number(k) + 9) % 10]; if (t === 'audio') ec.app(st.cart ? { op: 'import', list: st.list!.id } : { op: 'import', after: st.sel[st.sel.length - 1] || null }); else if (t) addCue(t); return; }
+      if (mod(e) && /^[0-9]$/.test(k) && edits && info) { e.preventDefault(); const ty = info.typeOrder[(Number(k) + 9) % 10]; if (ty === 'audio') ec.app(st.cart ? { op: 'import', list: st.list!.id } : { op: 'import', after: st.sel[st.sel.length - 1] || null }); else if (ty) addCue(ty); return; }
       if (mod(e) || e.altKey) return;
       if ((k === 'Backspace' || k === 'Delete') && edits) { e.preventDefault(); removeSel(); return; }
       if (k === '[') { cmd({ op: 'pause' }); return; }
@@ -778,7 +779,7 @@ function App() {
       if (key === 'p' && one) { cmd({ op: 'toggle', id: one }); return; }
       // S: the selected cue fades out and stops; S again while it fades stops it dead
       if (key === 's' && one) { const fading = st.s.engine.active.some((a) => (a.id === one || a.parent === one) && a.kind === 'audio' && a.fadingTo != null); const kids = st.s.engine.active.filter((a) => a.kind === 'audio' && (a.id === one || a.parent === one)); if (fading || !kids.length) cmd({ op: 'stop', id: one }); else for (const a of kids) cmd({ op: 'stop', id: a.id, fade: true }); return; }
-      if (key === 'h') { cmd({ op: 'hold-all' }).then((r) => say(r && r.held ? 'Holding: H again lets go' : 'Hold off')); return; }
+      if (key === 'h') { cmd({ op: 'hold-all' }).then((r) => say(r && r.held ? t('Holding: H again lets go') : t('Hold off'))); return; }
       // < >: every group folded, or open (the sections stay as they are); ← →: the selected one
       if (k === '<' || k === '>') { st.setFolded(foldAll(byId, st.shut, k === '<', 'groups')); return; }
       if ((k === 'ArrowLeft' || k === 'ArrowRight') && one && byId.get(one) && (byId.get(one)!.cue.children || byId.get(one)!.cue.type === 'section')) {
@@ -788,15 +789,15 @@ function App() {
         return;
       }
       // V plays a cue on top of whatever is running: in Show mode a stray V must not
-      if (key === 'v' && one && !(byId.get(one) && byId.get(one)!.cue.type === 'section')) { if (edits) cmd({ op: 'fire', id: one }); else say('Show mode: V is off'); return; }
+      if (key === 'v' && one && !(byId.get(one) && byId.get(one)!.cue.type === 'section')) { if (edits) cmd({ op: 'fire', id: one }); else say(t('Show mode: V is off')); return; }
       if (key === 'l') { cmd({ op: 'hold' }).then((r) => { if (r && r.error) say(r.error, true); }); return; }
       // ⇧I ⇧O: the selected sound's Start at / End at, set to the place it is playing (QLab's in and out)
       if (key === 'shift+i' || key === 'shift+o') {
         const c = one && byId.get(one) && byId.get(one)!.cue, a = c && st.s.engine.active.find((x) => x.kind === 'audio' && x.id === one);
         if (!edits || !c || c.type !== 'audio') return;
-        if (!a) { say('Audition it first (V)'); return; }
-        const t = Math.round(a.elapsed * 100) / 100;
-        setCue(one, key === 'shift+i' ? { from: t } : { cutAt: t }, key === 'shift+i' ? 'start at' : 'end at').then((r) => { if (r && !r.error) say(`${key === 'shift+i' ? 'Start at' : 'End at'} ${clock(t, 2)}`); });
+        if (!a) { say(t('Audition it first (V)')); return; }
+        const at = Math.round(a.elapsed * 100) / 100;
+        setCue(one, key === 'shift+i' ? { from: at } : { cutAt: at }, key === 'shift+i' ? 'start at' : 'end at').then((r) => { if (r && !r.error) say(key === 'shift+i' ? t('Start at {time}', { time: clock(at, 2) }) : t('End at {time}', { time: clock(at, 2) })); });
         return;
       }
       if (key === 'a' && one) { cmd({ op: 'arm', id: one }); return; }
@@ -805,7 +806,7 @@ function App() {
       if (!edits || !st.sel.length) return;
       const cue = one && byId.get(one) && byId.get(one)!.cue.type !== 'section' && byId.get(one)!.cue;
       if (cue && (key === 'e' || key === 'w')) { e.preventDefault(); setEditing({ id: one, field: key === 'e' ? 'preWait' : 'postWait' }); return; }
-      if (cue && key === 'd') { e.preventDefault(); if (HAS_DURATION.includes(cue.type)) setEditing({ id: one, field: 'duration' }); else say(cue.type === 'audio' ? 'Set Start and End on its Audio tab' : 'This cue has no duration'); return; }
+      if (cue && key === 'd') { e.preventDefault(); if (HAS_DURATION.includes(cue.type)) setEditing({ id: one, field: 'duration' }); else say(cue.type === 'audio' ? t('Set Start and End on its Audio tab') : t('This cue has no duration')); return; }
       // (a section heading has no continue mode and no flag: C and F are for the cues selected with it)
       const cues = st.sel.map((id) => byId.get(id)).filter(Boolean).map((x) => x!.cue).filter((c) => c.type !== 'section');
       if (key === 'c' && cues.length) { const next = NEXT_CONTINUE[cues[0].continue || 'none']; setCue(cues.map((c) => c.id), { continue: next }, 'continue'); return; }
@@ -816,7 +817,7 @@ function App() {
         if (cue.type === 'audio') ec.app({ op: 'pick-sound' }).then((r) => { if (r && r.file) setCue(one, { file: r.file }, 'file'); });
         else if (cue.type === 'video') ec.app({ op: 'pick-picture' }).then((r) => { if (r && r.file) setCue(one, { file: r.file }, 'file'); });
         else if (info!.types[cue.type].fields.some((f) => f.key === 'target')) setFocus({ key: 'target', n: Date.now() });
-        else say('This cue has no target');
+        else say(t('This cue has no target'));
         return;
       }
     };
@@ -838,14 +839,14 @@ function App() {
   // the title bar's ⋯: what is used now and then (each keeps its key, and is in the app's menus too)
   const moreMenu = async () => {
     const r = await ec.app({ op: 'cue-menu', items: [
-      { id: 'versions', label: keys('Versions (⇧⌘V)'), checked: drawer === 'versions' },
-      { id: 'lights', label: keys(lightsSetUp ? 'Light Dashboard (⇧⌘D)' : 'Light Dashboard… (⇧⌘D)'), checked: drawer === 'lights' },
-      { id: 'mics', label: keys('Mics (⌥⌘M)'), checked: drawer === 'mics' },
-      { id: 'monitor', label: keys('Network and MIDI Monitor (⇧⌘N)'), checked: drawer === 'monitor' },
-      { id: 'log', label: keys('Show Log (⌥⌘L)'), checked: drawer === 'log' },
-      { id: 'side-network', label: 'Network in the Side Panel', checked: sideNet },
+      { id: 'versions', label: keys(t('Versions (⇧⌘V)')), checked: drawer === 'versions' },
+      { id: 'lights', label: keys(lightsSetUp ? t('Light Dashboard (⇧⌘D)') : t('Light Dashboard… (⇧⌘D)')), checked: drawer === 'lights' },
+      { id: 'mics', label: keys(t('Mics (⌥⌘M)')), checked: drawer === 'mics' },
+      { id: 'monitor', label: keys(t('Network and MIDI Monitor (⇧⌘N)')), checked: drawer === 'monitor' },
+      { id: 'log', label: keys(t('Show Log (⌥⌘L)')), checked: drawer === 'log' },
+      { id: 'side-network', label: t('Network in the Side Panel'), checked: sideNet },
       { sep: true },
-      { id: 'report', label: 'Report a Problem…' },
+      { id: 'report', label: t('Report a Problem…') },
     ] });
     const p = r && r.picked;
     if (p === 'versions' || p === 'lights' || p === 'mics' || p === 'monitor' || p === 'log') setDrawer((d) => (d === p ? null : p));
@@ -853,7 +854,7 @@ function App() {
     else if (p === 'report') report.open();
   };
   // a cue of this type, from the add-cue bar or its "+": a sound is chosen from the disk first
-  const addOfType = (t: string) => (t === 'audio' ? ec.app(cart ? { op: 'import', list: list!.id, cell: spot && cellsOf(cart).some((c) => c.cell === spot && !c.id) ? spot : null } : { op: 'import', after: sel[sel.length - 1] || null }) : addCue(t));
+  const addOfType = (ty: string) => (ty === 'audio' ? ec.app(cart ? { op: 'import', list: list!.id, cell: spot && cellsOf(cart).some((c) => c.cell === spot && !c.id) ? spot : null } : { op: 'import', after: sel[sel.length - 1] || null }) : addCue(ty));
   const errors = s.problems.filter((p) => p.level === 'error'), warns = s.problems.filter((p) => p.level !== 'error');
   const empty = !s.doc.lists.some((l) => l.cues.length);
   let cueCount = 0; for (const x of byId.values()) if (x.cue.type !== 'section') cueCount++;     // (a heading is not a cue)
@@ -879,13 +880,13 @@ function App() {
     const gone = OWN_LIST && !list;
     return html`<div class=${cx('app own', !editMode && 'show-mode', info.platform === 'darwin' && 'mac')}>
       <div class="wash"></div>
-      <div class="titlebar"><div class="title"><span class="name">${OWN_INSPECTOR ? 'Inspector' : gone ? 'List' : list!.name}</span><span class="chip">${s.show.title}</span></div>
+      <div class="titlebar"><div class="title"><span class="name">${OWN_INSPECTOR ? t('Inspector') : gone ? t('List') : list!.name}</span><span class="chip">${s.show.title}</span></div>
         <div class="grow" style="-webkit-app-region:drag;align-self:stretch"></div>
-        ${!editMode && html`<span class="chip warn">Show mode</span>`}</div>
+        ${!editMode && html`<span class="chip warn">${t('Show mode')}</span>`}</div>
       <div class="work own-work"><div class="centre">
-        ${OWN_INSPECTOR ? html`<div></div><div class="own-inspector">${!editMode ? html`<div class="empty"><div><b>Show mode</b>Editing is locked.</div></div>` : selected.length ? html`<${Inspector} s=${s} info=${info} selected=${selected} byId=${byId} pending=${pending} focus=${focus} reveal=${reveal} say=${say} openSettings=${setSettings} />` : html`<div class="empty"><div><b>Nothing selected</b></div></div>`}</div>`
-          : gone ? html`<div></div><div class="list"><div class="empty"><div><b>This list is gone</b></div></div></div>`
-          : html`${editMode ? html`<div class="toolbar">${info.typeOrder.map((t) => html`<button class="tool" title=${info.types[t].summary} onClick=${() => (t === 'audio' ? ec.app({ op: 'import', list: list!.id, cell: cart && spot && cellsOf(cart).some((c) => c.cell === spot && !c.id) ? spot : null }) : addCue(t))}><span class="g">${info.types[t].glyph}</span>${info.types[t].label}</button>`)}</div>` : html`<div></div>`}
+        ${OWN_INSPECTOR ? html`<div></div><div class="own-inspector">${!editMode ? html`<div class="empty"><div><b>${t('Show mode')}</b>${t('Editing is locked.')}</div></div>` : selected.length ? html`<${Inspector} s=${s} info=${info} selected=${selected} byId=${byId} pending=${pending} focus=${focus} reveal=${reveal} say=${say} openSettings=${setSettings} />` : html`<div class="empty"><div><b>${t('Nothing selected')}</b></div></div>`}</div>`
+          : gone ? html`<div></div><div class="list"><div class="empty"><div><b>${t('This list is gone')}</b></div></div></div>`
+          : html`${editMode ? html`<div class="toolbar">${info.typeOrder.map((ty) => html`<button class="tool" title=${t(info.types[ty].summary)} onClick=${() => (ty === 'audio' ? ec.app({ op: 'import', list: list!.id, cell: cart && spot && cellsOf(cart).some((c) => c.cell === spot && !c.id) ? spot : null }) : addCue(ty))}><span class="g">${info.types[ty].glyph}</span>${t(info.types[ty].label)}</button>`)}</div>` : html`<div></div>`}
             ${cart ? html`<${Cart} s=${s} list=${list} layout=${cart} byId=${byId} sel=${sel} setSel=${setSel} spot=${spot} setSpot=${setSpot} editMode=${editMode} info=${info} onMenu=${rowMenu} />`
               : html`<${CueList} lockPlayhead=${locked(s)} revealed=${revealed} rowSize=${(info.view || {}).rowSize} addCue=${addCue} say=${say} onMenu=${rowMenu} s=${s} list=${list} rows=${rows} byId=${byId} sel=${sel} select=${select} setSel=${setSel} collapsed=${shut} setCollapsed=${setFolded} secs=${secs}
                   editMode=${editMode} editing=${editing} setEditing=${setEditing} info=${info} pending=${pending} />`}
@@ -900,39 +901,39 @@ function App() {
     <div class="wash"></div>
     <div class="titlebar">
       <div class="title"><span class="name">${s.show.title}</span>
-        ${s.show.untitled ? html`<span class="chip">not saved to a folder</span>` : null}</div>
+        ${s.show.untitled ? html`<span class="chip">${t('not saved to a folder')}</span>` : null}</div>
       <${Tabs} tab=${tab} editMode=${editMode} rig=${rigDot(s)} goTab=${goTab} />
-      ${s.doc.lists.length > 1 && html`<select class="listpick" style="width:auto;height:24px" value=${list ? list.name : s.engine.listName} title="The list on screen"
+      ${s.doc.lists.length > 1 && html`<select class="listpick" style="width:auto;height:24px" value=${list ? list.name : s.engine.listName} title=${t('The list on screen')}
         onChange=${(e: Event) => { const l = s.doc.lists.find((x) => x.name === (e.target as HTMLSelectElement).value); setView('cues'); setSel([]); setSpot(null); if (l && l.cart) setCartId(l.id); else { setCartId(null); cmd({ op: 'list', name: (e.target as HTMLSelectElement).value }); } }}>${s.doc.lists.map((l) => html`<option value=${l.name}>${l.cart ? `▦ ${l.name}` : l.name}${(s.engine.lists.find((x) => x.name === l.name) || {}).live && l.name !== s.engine.listName ? ' ▶' : ''}</option>`)}</select>`}
-      ${cart && engineList && !engineList.cart && html`<button class="chip" onClick=${() => { setCartId(null); setSel([]); }} title="Back to the list GO runs">GO runs ${engineList.name}</button>`}
+      ${cart && engineList && !engineList.cart && html`<button class="chip" onClick=${() => { setCartId(null); setSel([]); }} title=${t('Back to the list GO runs')}>${t('GO runs {list}', { list: engineList.name })}</button>`}
       <div class="grow" style="-webkit-app-region:drag;align-self:stretch"></div>
       <${UpdateLine} u=${update} s=${s} say=${say} />
-      ${s.away && html`<span class="away-line" data-away title="Until then nothing listens on the network, nothing is sent to equipment, and no clock, OSC, MIDI or timecode trigger starts a cue."><span>This show came from another computer. Its network features are off until you turn them on.</span>
-        <button class="btn small" data-turn-on onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => cmd({ op: 'turn-on' }).then((r) => { if (r && r.error) say(r.error, true); })}>Turn on</button></span>`}
+      ${s.away && html`<span class="away-line" data-away title=${t('Until then nothing listens on the network, nothing is sent to equipment, and no clock, OSC, MIDI or timecode trigger starts a cue.')}><span>${t('This show came from another computer. Its network features are off until you turn them on.')}</span>
+        <button class="btn small" data-turn-on onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => cmd({ op: 'turn-on' }).then((r) => { if (r && r.error) say(r.error, true); })}>${t('Turn on')}</button></span>`}
       ${running.map((m) => html`<button class=${cx('chip', m.status && !m.status.ok && 'bad')} onClick=${() => setSettings('modules')} title=${m.status ? m.status.text : ''}><span class=${cx('dot', m.status && m.status.ok ? 'go' : 'danger')}></span>${m.name}</button>`)}
-      ${s.light.blackout && html`<button class="chip bad loud" onClick=${() => setDrawer('lights')} title="The lights are blacked out">LIGHTS BLACKOUT</button>`}
+      ${s.light.blackout && html`<button class="chip bad loud" onClick=${() => setDrawer('lights')} title=${t('The lights are blacked out')}>${t('LIGHTS BLACKOUT')}</button>`}
       ${(() => {
         // outputs held back for a rehearsal: one red chip that names them all (a chip each would push the bar out of the window)
         const held = (s.overrides || []).filter((o) => o.on);
         if (!held.length) return null;
         const names = held.map((o) => o.label.replace(/ out$/i, '').toUpperCase());
-        return html`<button class="chip bad held loud" onClick=${() => { for (const o of held) cmd({ op: 'override', what: o.id, on: false }); }} title=${`Held back: nothing is sent by ${held.map((o) => o.label).join(', ')}. Click to send again.`}>${held.length === 1 ? `${held[0].label.toUpperCase()} HELD BACK` : `HELD BACK: ${names.join(' · ')}`}</button>`;
+        return html`<button class="chip bad held loud" onClick=${() => { for (const o of held) cmd({ op: 'override', what: o.id, on: false }); }} title=${t('Held back: nothing is sent by {names}. Click to send again.', { names: held.map((o) => o.label).join(', ') })}>${held.length === 1 ? t('{name} HELD BACK', { name: held[0].label.toUpperCase() }) : t('HELD BACK: {names}', { names: names.join(' · ') })}</button>`;
       })()}
-      ${!s.mixer.deviceOk && html`<button class="chip bad" onClick=${() => setSettings('audio')}>Audio output problem</button>`}
-      ${s.stage && s.stage.blackout && html`<button class="chip warn loud" onClick=${() => cmd({ op: 'stage-blackout', on: false })} title="The stage is blacked out. Click to bring it back.">STAGE BLACKOUT</button>`}
-      ${s.stage && s.stage.waiting && html`<button class="chip bad" onClick=${() => setSettings('video')} title="The stage’s display is not connected">Stage display gone</button>`}
-      ${editMode && html`<button class="btn ghost small" data-undo disabled=${!s.show.canUndo} onClick=${() => cmd({ op: 'undo' })} title=${keys(`Undo ${s.show.undoLabel} (⌘Z)`)}>↶</button>
-        <button class="btn ghost small" disabled=${!s.show.canRedo} onClick=${() => cmd({ op: 'redo' })} title=${keys('Redo (⇧⌘Z)')}>↷</button>`}
+      ${!s.mixer.deviceOk && html`<button class="chip bad" onClick=${() => setSettings('audio')}>${t('Audio output problem')}</button>`}
+      ${s.stage && s.stage.blackout && html`<button class="chip warn loud" onClick=${() => cmd({ op: 'stage-blackout', on: false })} title=${t('The stage is blacked out. Click to bring it back.')}>${t('STAGE BLACKOUT')}</button>`}
+      ${s.stage && s.stage.waiting && html`<button class="chip bad" onClick=${() => setSettings('video')} title=${t('The stage’s display is not connected')}>${t('Stage display gone')}</button>`}
+      ${editMode && html`<button class="btn ghost small" data-undo disabled=${!s.show.canUndo} onClick=${() => cmd({ op: 'undo' })} title=${keys(t('Undo {what} (⌘Z)', { what: s.show.undoLabel }))}>↶</button>
+        <button class="btn ghost small" disabled=${!s.show.canRedo} onClick=${() => cmd({ op: 'redo' })} title=${keys(t('Redo (⇧⌘Z)'))}>↷</button>`}
       ${(() => {
         // Save carries the count of what is not kept yet ("Save · 28"), and lists it when hovered; clean, it says Saved
-        const unsaved = s.show.dirty ? `Not kept until you save:\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => f.label.toLowerCase()).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
-        return html`<button class=${cx('btn small save', s.show.dirty && 'standby')} data-save disabled=${!s.show.dirty && !s.show.untitled} onClick=${() => saveVersion()} title=${unsaved + keys('Save the show and record a version (⌘S)')}>${s.show.dirty ? `Save · ${pending.count}` : s.show.untitled ? 'Save' : 'Saved'}</button>`;
+        const unsaved = s.show.dirty ? `${t('Not kept until you save:')}\n${s.show.unsaved.slice(0, 12).map((c) => `· ${c.label}${c.fields.length ? `: ${c.fields.map((f: PendingField) => t(f.label).toLowerCase()).join(', ')}` : c.kind === 'setting' ? '' : ` (${c.kind})`}`).join('\n')}${pending.count > 12 ? '\n…' : ''}\n\n` : '';
+        return html`<button class=${cx('btn small save', s.show.dirty && 'standby')} data-save disabled=${!s.show.dirty && !s.show.untitled} onClick=${() => saveVersion()} title=${unsaved + keys(t('Save the show and record a version (⌘S)'))}>${s.show.dirty ? t('Save · {n}', { n: pending.count }) : s.show.untitled ? t('Save') : t('Saved')}</button>`;
       })()}
-      ${micsOn ? html`<button class=${cx('btn ghost small', drawer === 'mics' && 'on')} onClick=${() => setDrawer(drawer === 'mics' ? null : 'mics')} data-mics-button title=${keys(micsLost ? 'Mics (⌥⌘M): the input has gone' : 'Mics (⌥⌘M)')}>Mics${micsLost ? html` <span class="dot danger"></span>` : ''}</button>` : null}
-      ${lightsSetUp ? html`<button class=${cx('btn ghost small', drawer === 'lights' && 'on')} onClick=${() => setDrawer(drawer === 'lights' ? null : 'lights')} data-lights-button title=${keys('Light Dashboard (⇧⌘D)')}>Lights</button>` : null}
-      <button class=${cx('btn ghost small icon', ['versions', 'lights', 'mics', 'monitor', 'log'].includes(drawer!) && 'on')} data-more-menu onClick=${moreMenu} title="Versions, lights, network, the show log, report a problem">⋯</button>
-      ${s.mode !== 'show' ? html`<button class=${cx('btn ghost small', drawer === 'assistant' && 'on')} onClick=${() => setDrawer(drawer === 'assistant' ? null : 'assistant')} data-assistant-button title=${keys('Assistant (⌘K)')}><${QirxSign} state=${qirxState(s).state} /> Assistant${s.proposal ? html` <span class="dot standby"></span>` : ''}</button>` : null}
-      <button class="btn ghost small icon" data-settings-button onClick=${() => setSettings('show')} title=${keys('Settings (⌘,)')}>⚙</button>
+      ${micsOn ? html`<button class=${cx('btn ghost small', drawer === 'mics' && 'on')} onClick=${() => setDrawer(drawer === 'mics' ? null : 'mics')} data-mics-button title=${keys(micsLost ? t('Mics (⌥⌘M): the input has gone') : t('Mics (⌥⌘M)'))}>${t('Mics')}${micsLost ? html` <span class="dot danger"></span>` : ''}</button>` : null}
+      ${lightsSetUp ? html`<button class=${cx('btn ghost small', drawer === 'lights' && 'on')} onClick=${() => setDrawer(drawer === 'lights' ? null : 'lights')} data-lights-button title=${keys(t('Light Dashboard (⇧⌘D)'))}>${t('Lights')}</button>` : null}
+      <button class=${cx('btn ghost small icon', ['versions', 'lights', 'mics', 'monitor', 'log'].includes(drawer!) && 'on')} data-more-menu onClick=${moreMenu} title=${t('Versions, lights, network, the show log, report a problem')}>⋯</button>
+      ${s.mode !== 'show' ? html`<button class=${cx('btn ghost small', drawer === 'assistant' && 'on')} onClick=${() => setDrawer(drawer === 'assistant' ? null : 'assistant')} data-assistant-button title=${keys(t('Assistant (⌘K)'))}><${QirxSign} state=${qirxState(s).state} /> ${t('Assistant')}${s.proposal ? html` <span class="dot standby"></span>` : ''}</button>` : null}
+      <button class="btn ghost small icon" data-settings-button onClick=${() => setSettings('show')} title=${keys(t('Settings (⌘,)'))}>⚙</button>
     </div>
 
     <${Masthead} s=${s} byId=${byId} onGo=${go} flash=${flash} blocked=${blocked} editMode=${editMode} />
@@ -944,11 +945,11 @@ function App() {
       </div>
       <${Sidebar} s=${s} byId=${byId} openSettings=${setSettings} openMonitor=${() => setDrawer('monitor')} pending=${pending} resident=${resident} network=${sideNet} />` : html`<div class="centre">
         ${tool ? html`<${ToolStrip} key=${tool} tool=${tool} s=${s} sel=${sel} rows=${rows} close=${() => setTool(null)} say=${say} select=${select} byId=${byId} reveal=${reveal} />` : editMode ? html`<div class="toolbar" data-add-bar>
-          ${info.typeOrder.filter((t) => COMMON_TOOLS.includes(t)).map((t) => { const i = info.typeOrder.indexOf(t); return html`<button class="tool" data-add-type=${t} draggable=${t !== 'audio'} onDragStart=${(ev: DragEvent) => { ev.dataTransfer!.effectAllowed = 'copy'; ev.dataTransfer!.setData('application/x-ec-type', t); }} title=${keys(`${info.types[t].summary}${i < 10 ? `  (⌘${(i + 1) % 10})` : ''}`)} onClick=${() => addOfType(t)}><span class="g">${info.types[t].glyph}</span>${info.types[t].label}</button>`; })}
+          ${info.typeOrder.filter((ty) => COMMON_TOOLS.includes(ty)).map((ty) => { const i = info.typeOrder.indexOf(ty); return html`<button class="tool" data-add-type=${ty} draggable=${ty !== 'audio'} onDragStart=${(ev: DragEvent) => { ev.dataTransfer!.effectAllowed = 'copy'; ev.dataTransfer!.setData('application/x-ec-type', ty); }} title=${keys(`${t(info.types[ty].summary)}${i < 10 ? `  (⌘${(i + 1) % 10})` : ''}`)} onClick=${() => addOfType(ty)}><span class="g">${info.types[ty].glyph}</span>${t(info.types[ty].label)}</button>`; })}
           <${AddMore} info=${info} shown=${COMMON_TOOLS} add=${addOfType} />
           ${sel.length > 1 || sel.some((id) => byId.get(id) && byId.get(id)!.cue.type === 'group') ? html`<span class="sep"></span>` : null}
-          ${sel.length > 1 ? html`<button class="tool" onClick=${groupSel} title=${keys('Group the selected cues (⌘G)')}>Group selection</button>` : null}
-          ${sel.some((id) => byId.get(id) && byId.get(id)!.cue.type === 'group') ? html`<button class="tool" onClick=${ungroupSel} title=${keys('Ungroup: its cues stay in its place (⇧⌘G)')}>Ungroup</button>` : null}
+          ${sel.length > 1 ? html`<button class="tool" onClick=${groupSel} title=${keys(t('Group the selected cues (⌘G)'))}>${t('Group selection')}</button>` : null}
+          ${sel.some((id) => byId.get(id) && byId.get(id)!.cue.type === 'group') ? html`<button class="tool" onClick=${ungroupSel} title=${keys(t('Ungroup: its cues stay in its place (⇧⌘G)'))}>${t('Ungroup')}</button>` : null}
         </div>` : html`<div></div>`}
         ${cart ? null : html`<${SectionStrip} secs=${secs} s=${s} shut=${shut} go=${goSection} />`}
         ${!cart && s.proposal ? html`<${ProposalBar} s=${s} say=${say} onReview=${() => setDrawer('assistant')} />` : null}
@@ -970,27 +971,27 @@ function App() {
     </div>
 
     <div class="footer">
-      <span>${cueCount} cue${cueCount === 1 ? '' : 's'}</span>
-      ${editMode && html`<button data-check onClick=${() => setChecks(!checks)} title=${keys('Check the show without playing it (⇧⌘F)')}>Check</button>`}
-      ${errors.length > 0 && html`<button class="bads" onClick=${() => setChecks(!checks)} title=${errors.map((p) => `${s.labels[p.id] || p.id}: ${p.why}`).join('\n')}>✕ ${errors.length} broken</button>`}
-      ${warns.length > 0 && html`<button class="warns" onClick=${() => setChecks(!checks)} title=${warns.map((p) => `${s.labels[p.id] || p.id}: ${p.why}`).join('\n')}>▲ ${warns.length} warning${warns.length === 1 ? '' : 's'}</button>`}
-      ${flaggedCount > 0 && html`<button class="flags" onClick=${() => setChecks(!checks)} title=${keys('The flagged cues, listed (⇧⌘F)')}>⚑ ${flaggedCount} flagged</button>`}
-      ${!editMode && html`<span style="color:var(--standby)">SHOW MODE — editing is locked</span>`}
+      <span>${tn(cueCount, '{n} cue', '{n} cues')}</span>
+      ${editMode && html`<button data-check onClick=${() => setChecks(!checks)} title=${keys(t('Check the show without playing it (⇧⌘F)'))}>${t('Check')}</button>`}
+      ${errors.length > 0 && html`<button class="bads" onClick=${() => setChecks(!checks)} title=${errors.map((p) => `${s.labels[p.id] || p.id}: ${p.why}`).join('\n')}>✕ ${tn(errors.length, '{n} broken', '{n} broken')}</button>`}
+      ${warns.length > 0 && html`<button class="warns" onClick=${() => setChecks(!checks)} title=${warns.map((p) => `${s.labels[p.id] || p.id}: ${p.why}`).join('\n')}>▲ ${tn(warns.length, '{n} warning', '{n} warnings')}</button>`}
+      ${flaggedCount > 0 && html`<button class="flags" onClick=${() => setChecks(!checks)} title=${keys(t('The flagged cues, listed (⇧⌘F)'))}>⚑ ${tn(flaggedCount, '{n} flagged', '{n} flagged')}</button>`}
+      ${!editMode && html`<span style="color:var(--standby)">${t('SHOW MODE — editing is locked')}</span>`}
       ${issue ? (editMode
-        ? html`<span class="issue" data-issue title=${issue.line}>Something went wrong. Report it?
-            <button class="btn small" data-issue-report onClick=${() => { report.open({ issue: issue.line }); ec.app({ op: 'issue-dismiss' }); setIssue(null); }}>Report</button>
-            <button class="x" data-issue-dismiss onClick=${() => { ec.app({ op: 'issue-dismiss' }); setIssue(null); }} title="Dismiss">×</button></span>`
+        ? html`<span class="issue" data-issue title=${issue.line}>${t('Something went wrong. Report it?')}
+            <button class="btn small" data-issue-report onClick=${() => { report.open({ issue: issue.line }); ec.app({ op: 'issue-dismiss' }); setIssue(null); }}>${t('Report')}</button>
+            <button class="x" data-issue-dismiss onClick=${() => { ec.app({ op: 'issue-dismiss' }); setIssue(null); }} title=${t('Dismiss')}>×</button></span>`
         // (in Show mode it waits as a mark, takes no keys and no focus, and says itself in full back in Edit)
-        : html`<span class="issue-mark" data-issue-mark title="Something went wrong. Shown in Edit, to report."><span class="dot standby"></span></span>`) : null}
+        : html`<span class="issue-mark" data-issue-mark title=${t('Something went wrong. Shown in Edit, to report.')}><span class="dot standby"></span></span>`) : null}
       <span class="grow"></span>
-      ${s.mixer.muted && html`<span class="warns">output muted (test run)</span>`}
-      <button data-output-device onClick=${() => setSettings('audio')} title=${s.mixer.engine.failed ? `The native engine failed: ${s.mixer.engine.failed}` : 'The output, and the engine making the sound'}>${(s.mixer.devices.find((d) => d.id === s.mixer.device) || {}).label || 'System default output'}<span class="dim" data-audio-engine-used> · ${s.mixer.engine.using === 'native' ? 'Native' : 'Web Audio'}</span></button>
-      <button data-report-open onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => report.open()} title="Report a problem, or send an idea">Report</button>
-      <span>public alpha · v${info.version}</span>
+      ${s.mixer.muted && html`<span class="warns">${t('output muted (test run)')}</span>`}
+      <button data-output-device onClick=${() => setSettings('audio')} title=${s.mixer.engine.failed ? t('The native engine failed: {why}', { why: s.mixer.engine.failed }) : t('The output, and the engine making the sound')}>${(s.mixer.devices.find((d) => d.id === s.mixer.device) || {}).label || t('System default output')}<span class="dim" data-audio-engine-used> · ${s.mixer.engine.using === 'native' ? t('Native') : 'Web Audio'}</span></button>
+      <button data-report-open onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => report.open()} title=${t('Report a problem, or send an idea')}>${t('Report')}</button>
+      <span>${t('public alpha · v{version}', { version: info.version })}</span>
     </div>
     ${checks && html`<${Checks} s=${s} byId=${byId} reveal=${reveal} close=${() => setChecks(false)} openRig=${() => { setChecks(false); setView('rig'); }} />`}
-    ${pasteProps && html`<${PasteProps} clip=${pasteProps} label=${pasteProps.cue.name || pasteProps.cue.number || info.types[pasteProps.cue.type].label} typeLabel=${info.types[pasteProps.cue.type].label} count=${sel.length} last=${lastProps.current} close=${() => setPasteProps(null)}
-      onPaste=${async (ks: string[]) => { lastProps.current = ks; setPasteProps(null); const r = await cmd({ op: 'clip-props', ids: sel, keys: ks }); if (r && !r.error) say(keys(`${ks.length} propert${ks.length === 1 ? 'y' : 'ies'} pasted onto ${r.count} cue${r.count === 1 ? '' : 's'} — ⌘Z undoes it`)); }} />`}
+    ${pasteProps && html`<${PasteProps} clip=${pasteProps} label=${pasteProps.cue.name || pasteProps.cue.number || t(info.types[pasteProps.cue.type].label)} typeLabel=${t(info.types[pasteProps.cue.type].label)} count=${sel.length} last=${lastProps.current} close=${() => setPasteProps(null)}
+      onPaste=${async (ks: string[]) => { lastProps.current = ks; setPasteProps(null); const r = await cmd({ op: 'clip-props', ids: sel, keys: ks }); if (r && !r.error) say(keys(t('{properties} pasted onto {cues} — ⌘Z undoes it', { properties: tn(ks.length, '{n} property', '{n} properties'), cues: tn(r.count, '{n} cue', '{n} cues') }))); }} />`}
     ${runFrom && html`<${RunFrom} key=${runFrom.id} id=${runFrom.id} label=${runFrom.label} close=${() => setRunFrom(null)} say=${say} />`}
     ${editMode && s.added ? html`<${AddedChooser} s=${s} info=${info} byId=${byId} />` : null}
     ${notice && html`<div class=${cx('toast', toast && toast.bad && !hostLast && 'bad')}>${notice}</div>`}

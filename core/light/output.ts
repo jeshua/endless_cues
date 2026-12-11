@@ -42,6 +42,7 @@ import * as sacn from './sacn';
 import { enttecProFrame, openDmxFrame, kindOf } from './usb';
 import type { UsbKind } from './usb';
 import { sendWhy } from '../net/why';
+import { t } from '../i18n/i18n';
 
 /** A universe as the output sends it (one with an address). A USB one has a kind of interface and a port instead. */
 /** `iface`: the network a universe's broadcast (Art-Net) or multicast (sACN) leaves by, as an interface's name (en0) or its address; '': the system chooses. */
@@ -151,7 +152,7 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
       if (art !== sock) return;
       // the port is someone else's (another lighting program on this computer): send from any port instead
       if (!artBound && listen) {
-        artError = e.code === 'EADDRINUSE' ? `port ${listenPort || artPort} is in use by another program: levels are still sent, nodes cannot be listed` : e.message;
+        artError = e.code === 'EADDRINUSE' ? t('port {port} is in use by another program: levels are still sent, nodes cannot be listed', { port: listenPort || artPort }) : e.message;
         log(`art-net: ${artError}`);
         try { sock.close(); } catch { /* closed */ }
         const plain = dgram.createSocket('udp4');
@@ -229,13 +230,13 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
     last.set(u.id, Buffer.from(u.device === 'open' ? openDmxFrame(data) : enttecProFrame(data)));
     packets++; s.packets++;
     if (dryRun || held) return 1;
-    if (!usb) { fail(u, 'USB DMX needs the app: there is no serial port here'); return 1; }
+    if (!usb) { fail(u, t('USB DMX needs the app: there is no serial port here')); return 1; }
     const p = usbPorts.get(u.id);
-    const t = now();
-    if (!p || (p.state === 'failed' && t - p.askedAt >= USB_RETRY_MS)) { openUsb(u); return 1; }
+    const at = now();
+    if (!p || (p.state === 'failed' && at - p.askedAt >= USB_RETRY_MS)) { openUsb(u); return 1; }
     if (p.state !== 'open') return 1;
-    if (p.sent && t - p.sentAt < USB_REPEAT_MS && p.sent.equals(data)) return 1;
-    p.sent = Buffer.from(data); p.sentAt = t;
+    if (p.sent && at - p.sentAt < USB_REPEAT_MS && p.sent.equals(data)) return 1;
+    p.sent = Buffer.from(data); p.sentAt = at;
     try { usb.levels(u.id, p.sent); } catch (err) { fail(u, (err as Error).message); }
     return 1;
   }
@@ -282,12 +283,14 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
         } catch (err) { fail(u, (err as Error).message); continue; }
         last.set(u.id, packet);
         made++; packets++; s.packets++;
-        s.to = `${u.protocol === 'artnet' ? (u.host || 'broadcast') : (u.host || `multicast ${to[0]}`)}${local ? ` by ${u.iface}` : ''}`;
+        const dest = u.protocol === 'artnet' ? (u.host || t('broadcast')) : (u.host || t('multicast {address}', { address: to[0] }));   // i18n: where levels are sent, short
+        s.to = local ? t('{to} by {iface}', { to: dest, iface: String(u.iface) }) : dest;   // i18n: "broadcast by en0": the network interface it leaves by
+
         if (dryRun || held) continue;           // (held back for a rehearsal: every packet is made, none leaves)
         // (levels meant for the lighting network never leave by another one because it is unplugged)
-        if (local === null) { fail(u, `the network ${u.iface} is not on this computer (now): nothing is sent`); continue; }
+        if (local === null) { fail(u, t('the network {iface} is not on this computer (now): nothing is sent', { iface: String(u.iface) })); continue; }
         if (u.protocol === 'sacn') sock = acnFor(u);
-        if (!to.length) { fail(u, 'this computer is on no network to broadcast on'); continue; }
+        if (!to.length) { fail(u, t('this computer is on no network to broadcast on')); continue; }
         if (!sock) continue;
         for (const address of to) {
           try { sock.send(packet, port, address, (err: ErrnoError | null) => { if (err) fail(u, sendWhy(err, address)); else if (s.error) { s.error = ''; changed(); } }); }
@@ -303,7 +306,7 @@ function createLightOutput({ dgram = nodeDgram, dryRun = false, log = () => {}, 
       if (!p || !u) return;                       // (an answer about a universe that has since been let go)
       const s = st(id);
       if (state === 'open') { p.state = 'open'; p.name = name; p.sent = null; s.error = ''; s.to = name || 'USB'; log(`universe ${id}: USB DMX on ${name || 'a serial port'}`); }
-      else { p.state = 'failed'; p.askedAt = now(); s.to = ''; const why = detail || (state === 'lost' ? 'the USB DMX interface has gone' : 'the USB DMX interface could not be opened'); if (s.error !== why) { s.error = why; log(`universe ${id}: ${why}`); } }
+      else { p.state = 'failed'; p.askedAt = now(); s.to = ''; const why = detail || (state === 'lost' ? t('the USB DMX interface has gone') : t('the USB DMX interface could not be opened')); if (s.error !== why) { s.error = why; log(`universe ${id}: ${detail || (state === 'lost' ? 'the USB DMX interface has gone' : 'the USB DMX interface could not be opened')}`); } }   // (the log stays English: core/report/issues.ts reads it)
       changed();
     },
 

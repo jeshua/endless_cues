@@ -45,6 +45,7 @@ import { DEVICES as MODELS } from '../net/devices';
 import type { LiveState } from './liveness';
 import type { Device, Patch, ShowDoc } from '../show/types';
 import type { Op } from '../show/ops';
+import { t, tn } from '../i18n/i18n';
 
 /** What only the running app knows (any of it may be missing): see the list above. */
 export interface CheckFacts {
@@ -75,10 +76,12 @@ export interface CheckItem {
 const GROUPS: Record<string, string> = { show: 'The show', sound: 'Sound', picture: 'Picture', lights: 'Lights', equipment: 'Equipment', connections: 'Connections', held: 'Held back', before: 'Before the show' };
 const STATES = ['ready', 'look', 'problem', 'unknown'];
 
-const CANNOT = 'cannot be asked: press Try';
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const listOf = (names: unknown[], max = 4) => (names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} and ${names.length - max} more`);
-const and = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+/** The group's name as the window shows it (GROUPS stays English: it is listed in core/i18n/tables.ts). */
+const groupName = (g: string) => (GROUPS[g] ? t(GROUPS[g]) : GROUPS[g]);
+const cannot = () => t('cannot be asked: press Try');
+const notHere = () => t('it can’t be checked from here');
+const listOf = (names: unknown[], max = 4) => (names.length <= max ? names.join(', ') : t('{names} and {n} more', { names: names.slice(0, max).join(', '), n: names.length - max }));
+const and = (names: string[]) => (names.length < 2 ? names.join('') : t('{list} and {last}', { list: names.slice(0, -1).join(', '), last: names[names.length - 1] }));
 
 /** What of the show's cues uses what: counted once, so each row can ask. */
 function uses(doc: ShowDoc) {
@@ -108,18 +111,19 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   const app = facts.app !== false;
   const s = doc.settings, u = uses(doc);
   const rig = s.rig || { devices: [], checks: [], script: '' };
-  const row = (group: string, id: string, label: string, state: string, text = '', fix = '', more: Partial<CheckItem> = {}) => out.push({ id, group, groupLabel: GROUPS[group], label, state, text, fix: state === 'ready' ? '' : fix, needed: true, actions: [], ...more });
+  const row = (group: string, id: string, label: string, state: string, text = '', fix = '', more: Partial<CheckItem> = {}) => out.push({ id, group, groupLabel: groupName(group), label, state, text, fix: state === 'ready' ? '' : fix, needed: true, actions: [], ...more });
 
   // ── the show ──
   const sv = facts.saved;
-  const save: Partial<CheckItem> = { actions: [{ id: 'save', label: 'Save', cmd: { op: 'save' } }] };
-  if (!sv) row('show', 'show.saved', 'The show is saved', 'unknown', 'it can’t be checked from here');
-  else if (sv.untitled) row('show', 'show.saved', 'The show is saved', 'look', 'not in a folder yet', 'Save it to a folder (⌘S).', save);
-  else if (sv.dirty) row('show', 'show.saved', 'The show is saved', 'look', sv.changes! > 0 ? plural(sv.changes!, 'unsaved change') : 'unsaved changes', app ? 'Save (⌘S).' : 'It has unsaved changes from the app: save or revert them there.', app ? save : {});
-  else row('show', 'show.saved', 'The show is saved', 'ready');
+  const save: Partial<CheckItem> = { actions: [{ id: 'save', label: t('Save'), cmd: { op: 'save' } }] };   // i18n: verb, a button
+  const saved = t('The show is saved');
+  if (!sv) row('show', 'show.saved', saved, 'unknown', notHere());
+  else if (sv.untitled) row('show', 'show.saved', saved, 'look', t('not in a folder yet'), t('Save it to a folder (⌘S).'), save);
+  else if (sv.dirty) row('show', 'show.saved', saved, 'look', sv.changes! > 0 ? tn(sv.changes!, '1 unsaved change', '{n} unsaved changes') : t('unsaved changes'), app ? t('Save (⌘S).') : t('It has unsaved changes from the app: save or revert them there.'), app ? save : {});
+  else row('show', 'show.saved', saved, 'ready');
   const mins = Number((s.backup || {}).minutes) || 0;
-  if (mins > 0) row('show', 'show.backups', 'Backups are on', 'ready', `every ${plural(mins, 'minute')}`);
-  else row('show', 'show.backups', 'Backups are on', 'look', 'off', 'Turn them on in Settings ▸ Show.');
+  if (mins > 0) row('show', 'show.backups', t('Backups are on'), 'ready', tn(mins, 'every 1 minute', 'every {n} minutes'));
+  else row('show', 'show.backups', t('Backups are on'), 'look', t('off'), t('Turn them on in Settings ▸ Show.'));   // i18n: short: backups are off
   {
     const { byId } = show.index(doc);
     const why = new Map<string, string>();
@@ -128,72 +132,85 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     // (named in the order they are in the list, which is the order they will be met in)
     const bad = new Map<string, string>();
     show.walk(doc, (c) => { if (why.has(c.id)) bad.set(c.id, why.get(c.id)!); });
-    if (!bad.size) row('show', 'show.cues', 'Every cue can run', 'ready', plural(u.cues, 'cue'));
+    if (!bad.size) row('show', 'show.cues', t('Every cue can run'), 'ready', tn(u.cues, '1 cue', '{n} cues'));
     else {
-      const names = [...bad.keys()].map((id) => { const c = byId.get(id)!; return c.number || c.name || 'one with no number'; });
+      const names = [...bad.keys()].map((id) => { const c = byId.get(id)!; return c.number || c.name || t('one with no number'); });
       const [first, why] = [...bad][0];
-      row('show', 'show.cues', 'Every cue can run', 'problem', `${bad.size === 1 ? '1 cue is' : `${bad.size} cues are`} broken: ${listOf(names, 6)}.`, `${names[0]}: ${why}.`, { actions: [{ id: 'select', label: 'Show it', cue: first }] });
+      row('show', 'show.cues', t('Every cue can run'), 'problem', tn(bad.size, '1 cue is broken: {names}.', '{n} cues are broken: {names}.', { names: listOf(names, 6) }), t('{cue}: {why}.', { cue: names[0], why }), { actions: [{ id: 'select', label: t('Show it'), cue: first }] });
     }
   }
   if (rig.script) {
     const sc = facts.script;
-    const label = 'Every script mark has a cue';
-    if (!sc) row('show', 'show.script', label, 'unknown', `${rig.script} has not been read`);
-    else if (!sc.found) row('show', 'show.script', label, 'look', `${rig.script} cannot be read`, sc.why || `Put ${rig.script} in the show folder, or name another script.`);
-    else if ((sc.missing || []).length) row('show', 'show.script', label, 'look', `${and(sc.missing.slice(0, 6).map((m) => `${m.number} (line ${m.line})`))}${sc.missing.length > 6 ? ` and ${sc.missing.length - 6} more` : ''} ${sc.missing.length === 1 ? 'has' : 'have'} no cue.`, 'Add a cue with each number.');
-    else row('show', 'show.script', label, 'ready', sc.marks ? plural(sc.marks, 'mark') : `no @cue marks in ${rig.script}`);
+    const label = t('Every script mark has a cue');
+    const file = rig.script;
+    if (!sc) row('show', 'show.script', label, 'unknown', t('{file} has not been read', { file }));
+    else if (!sc.found) row('show', 'show.script', label, 'look', t('{file} cannot be read', { file }), sc.why || t('Put {file} in the show folder, or name another script.', { file }));
+    else if ((sc.missing || []).length) {
+      const marks = and(sc.missing.slice(0, 6).map((m) => t('{number} (line {line})', { number: m.number, line: m.line })));
+      const text = sc.missing.length > 6 ? t('{marks} and {n} more have no cue.', { marks, n: sc.missing.length - 6 }) : sc.missing.length === 1 ? t('{marks} has no cue.', { marks }) : t('{marks} have no cue.', { marks });
+      row('show', 'show.script', label, 'look', text, t('Add a cue with each number.'));
+    }
+    else row('show', 'show.script', label, 'ready', sc.marks ? tn(sc.marks, '1 mark', '{n} marks') : t('no @cue marks in {file}', { file }));
   }
 
+
   // ── sound ──
-  const sounding = ['audio', 'mic', 'video'].some((t) => u.types.has(t));
+  const sounding = ['audio', 'mic', 'video'].some((ty) => u.types.has(ty));
   const a = facts.audio;
   if (sounding && (a || app)) {
-    const name = (a && a.device) || 'this computer’s output';
-    if (!a) row('sound', 'sound.output', 'Sound goes to the chosen output', 'unknown', 'it can’t be checked from here');
-    else if (a.fallback) row('sound', 'sound.output', `Sound goes to ${a.fallback}`, 'problem', 'away: on this computer’s default output', `Plug in ${a.fallback}, or choose another in Settings ▸ Audio.`);
-    else if (a.ok === false) row('sound', 'sound.output', `Sound goes to ${name}`, 'problem', 'the output has failed', `Plug in ${name}, or choose another in Settings ▸ Audio.`);
-    else row('sound', 'sound.output', `Sound goes to ${name}`, 'ready');
+    const name = (a && a.device) || t('this computer’s output');
+    const goes = (o: string) => t('Sound goes to {output}', { output: o });
+    if (!a) row('sound', 'sound.output', t('Sound goes to the chosen output'), 'unknown', notHere());
+    else if (a.fallback) row('sound', 'sound.output', goes(a.fallback), 'problem', t('away: on this computer’s default output'), t('Plug in {output}, or choose another in Settings ▸ Audio.', { output: a.fallback }));
+    else if (a.ok === false) row('sound', 'sound.output', goes(name), 'problem', t('the output has failed'), t('Plug in {output}, or choose another in Settings ▸ Audio.', { output: name }));
+    else row('sound', 'sound.output', goes(name), 'ready');
   }
   const far = s.audio.buses.filter((b) => Number(b.out) > 1);
   if (far.length && (a || app)) {
     const lost = a && Number(a.outputs) > 0 ? far.filter((b) => Number(b.out) + 1 > a.outputs!) : [];
-    if (!a || !(Number(a.outputs) > 0)) row('sound', 'sound.buses', 'Every bus has its outputs', 'unknown', 'it can’t be checked from here');
-    else if (lost.length) row('sound', 'sound.buses', 'Every bus has its outputs', 'problem', `${and(lost.map((b) => `${b.name} (outputs ${b.out}–${Number(b.out) + 1})`))} cannot be heard: this device has ${plural(a.outputs!, 'output')}`, 'Choose a device with enough outputs in Settings ▸ Audio, or send the bus to outputs 1–2.');
-    else row('sound', 'sound.buses', 'Every bus has its outputs', 'ready', plural(a.outputs!, 'output'));
+    const label = t('Every bus has its outputs');
+    if (!a || !(Number(a.outputs) > 0)) row('sound', 'sound.buses', label, 'unknown', notHere());
+    else if (lost.length) row('sound', 'sound.buses', label, 'problem', tn(a.outputs!, '{buses} cannot be heard: this device has 1 output', '{buses} cannot be heard: this device has {n} outputs', { buses: and(lost.map((b) => t('{bus} (outputs {from}–{to})', { bus: b.name, from: Number(b.out), to: Number(b.out) + 1 }))) }), t('Choose a device with enough outputs in Settings ▸ Audio, or send the bus to outputs 1–2.'));
+    else row('sound', 'sound.buses', label, 'ready', tn(a.outputs!, '1 output', '{n} outputs'));
   }
   if (u.files.size) {
     const f = facts.files;
-    if (!f) row('sound', 'sound.files', 'Every file is found', 'unknown', 'the files have not been looked for');
-    else if ((f.missing || []).length) row('sound', 'sound.files', 'Every file is found', 'problem', `${f.missing.length === 1 ? '1 file is' : `${f.missing.length} files are`} missing: ${listOf(f.missing.map((p) => String(p).split(/[\\/]/).pop()))}`, 'Put them back, or press Find them… and choose their folder.', { actions: [{ id: 'relink', label: 'Find them…' }] });
-    else row('sound', 'sound.files', 'Every file is found', 'ready', plural(f.total != null ? f.total : u.files.size, 'file'));
+    const label = t('Every file is found');
+    if (!f) row('sound', 'sound.files', label, 'unknown', t('the files have not been looked for'));
+    else if ((f.missing || []).length) row('sound', 'sound.files', label, 'problem', tn(f.missing.length, '1 file is missing: {files}', '{n} files are missing: {files}', { files: listOf(f.missing.map((p) => String(p).split(/[\\/]/).pop())) }), t('Put them back, or press Find them… and choose their folder.'), { actions: [{ id: 'relink', label: t('Find them…') }] });
+    else row('sound', 'sound.files', label, 'ready', tn(f.total != null ? f.total : u.files.size, '1 file', '{n} files'));
   }
   if (u.types.has('mic') && (a || app)) {
     const inputs = a && Array.isArray(a.inputs) ? a.inputs : null;
     const wanted = [...u.inputs].filter(Boolean);
     const away = inputs ? wanted.filter((w) => !inputs.includes(w)) : [];
-    if (!inputs) row('sound', 'sound.mic', 'The microphone input is there', 'unknown', 'it can’t be checked from here');
-    else if (!inputs.length) row('sound', 'sound.mic', 'The microphone input is there', 'problem', 'this computer has no audio input', 'Plug in the microphone, or the interface it is on.');
-    else if (away.length) row('sound', 'sound.mic', 'The microphone input is there', 'problem', `${and(away.map((w) => `“${w}”`))} ${away.length === 1 ? 'is' : 'are'} not connected`, 'Plug it in, or choose another input on the Mic cue.');
-    else row('sound', 'sound.mic', 'The microphone input is there', 'ready', wanted.length ? and(wanted) : 'this computer’s default input');
+    const label = t('The microphone input is there');
+    if (!inputs) row('sound', 'sound.mic', label, 'unknown', notHere());
+    else if (!inputs.length) row('sound', 'sound.mic', label, 'problem', t('this computer has no audio input'), t('Plug in the microphone, or the interface it is on.'));
+    else if (away.length) row('sound', 'sound.mic', label, 'problem', tn(away.length, '{inputs} is not connected', '{inputs} are not connected', { inputs: and(away.map((w) => `“${w}”`)) }), t('Plug it in, or choose another input on the Mic cue.'));
+    else row('sound', 'sound.mic', label, 'ready', wanted.length ? and(wanted) : t('this computer’s default input'));
   }
 
   // ── picture ──
-  if (STAGE_TYPES.some((t) => u.types.has(t)) && (facts.stage || app)) {
+  if (STAGE_TYPES.some((ty) => u.types.has(ty)) && (facts.stage || app)) {
     const st = facts.stage;
-    if (!st) row('picture', 'picture.stage', 'The stage is on a display', 'unknown', 'it can’t be checked from here');
-    else if (st.waiting) row('picture', 'picture.stage', `The stage is on ${st.label || 'its display'}`, 'problem', 'its display is not connected', 'Plug the display in: the stage returns to it.');
-    else if (!st.open) row('picture', 'picture.stage', 'The stage is on a display', 'look', 'the stage is not open', 'Open it from View ▸ Stage.', { actions: [{ id: 'stage-open', label: 'Open the stage', cmd: { op: 'stage-open' } }] });
-    else row('picture', 'picture.stage', `The stage is on ${st.label || 'a window'}`, 'ready', '', '', { actions: [{ id: 'stage-pattern', label: 'Test pattern', cmd: { op: 'stage-pattern' } }] });
+    const on = (display: string) => t('The stage is on {display}', { display });
+    if (!st) row('picture', 'picture.stage', t('The stage is on a display'), 'unknown', notHere());
+    else if (st.waiting) row('picture', 'picture.stage', on(st.label || t('its display')), 'problem', t('its display is not connected'), t('Plug the display in: the stage returns to it.'));
+    else if (!st.open) row('picture', 'picture.stage', t('The stage is on a display'), 'look', t('the stage is not open'), t('Open it from View ▸ Stage.'), { actions: [{ id: 'stage-open', label: t('Open the stage'), cmd: { op: 'stage-open' } }] });
+    else row('picture', 'picture.stage', on(st.label || t('a window')), 'ready', '', '', { actions: [{ id: 'stage-pattern', label: t('Test pattern'), cmd: { op: 'stage-pattern' } }] });
   }
 
   // ── lights ──
   if (s.light && s.light.on && (s.light.instruments || []).length && (facts.light || app)) {
     const l = facts.light;
-    if (!l) row('lights', 'lights.dmx', 'DMX is going out', 'unknown', 'it can’t be checked from here');
-    else if (l.error) row('lights', 'lights.dmx', 'DMX is going out', 'problem', String(l.error), 'Check the lights’ network and Settings ▸ Integrations ▸ Light.');
-    else if (l.held) row('lights', 'lights.dmx', 'DMX is going out', 'look', 'held back: nothing reaches the lights', 'Let DMX out go (Tools ▸ Hold Back).', { actions: [{ id: 'let-go-dmx', label: 'Let it go', cmd: { op: 'override', what: 'dmx', on: false } }] });
-    else row('lights', 'lights.dmx', 'DMX is going out', 'ready');
+    const label = t('DMX is going out');
+    if (!l) row('lights', 'lights.dmx', label, 'unknown', notHere());
+    else if (l.error) row('lights', 'lights.dmx', label, 'problem', String(l.error), t('Check the lights’ network and Settings ▸ Integrations ▸ Light.'));
+    else if (l.held) row('lights', 'lights.dmx', label, 'look', t('held back: nothing reaches the lights'), t('Let DMX out go (Tools ▸ Hold Back).'), { actions: [{ id: 'let-go-dmx', label: t('Let it go'), cmd: { op: 'override', what: 'dmx', on: false } }] });
+    else row('lights', 'lights.dmx', label, 'ready');
   }
+
 
   // ── equipment: each device, each patch a cue uses, the input port, the MIDI output ──
   const live = facts.liveness || null;
@@ -205,25 +222,26 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
     const used = u.devices.has(d.id) || u.patches.has(d.id);
     const needed = d.needed !== false && used;
     const actions: CheckAction[] = [];
-    if (how === 'ask') actions.push({ id: 'ask', label: 'Ask again', cmd: { op: 'device-ask', device: d.id } });
+    if (how === 'ask') actions.push({ id: 'ask', label: t('Ask again'), cmd: { op: 'device-ask', device: d.id } });
     const test = d.test && d.commands.find((c) => c.id === d.test);
-    if (test) actions.push({ id: 'try', label: `Try: ${test.label}`, cmd: { op: 'device-try', device: d.id, command: test.id } });
+    if (test) actions.push({ id: 'try', label: t('Try: {command}', { command: test.label }), cmd: { op: 'device-try', device: d.id, command: test.id } });
     const more: Partial<CheckItem> = { needed, actions, device: d.id };
     const id = `device.${d.id}`;
-    if (net && (!d.host || !(Number(d.port) > 0))) { row('equipment', id, label, 'look', 'no address yet', 'Give it an address.', { ...more, actions: [] }); continue; }
+    if (net && (!d.host || !(Number(d.port) > 0))) { row('equipment', id, label, 'look', t('no address yet'), t('Give it an address.'), { ...more, actions: [] }); continue; }
     const l = live && live[d.id];
-    if (!l) { row('equipment', id, label, 'unknown', how === 'ask' ? (app ? 'not asked yet' : 'not asked: ec check --ask asks it') : how === 'heartbeat' ? 'heard only while the app runs' : CANNOT, '', more); continue; }
-    const fix = l.held ? 'Let OSC out go in Tools ▸ Hold Back: until then nothing is asked.'
-      : how === 'ask' ? 'Check its power, and that it is on the show’s network.'
-      : how === 'heartbeat' ? 'Check its power, and that it is on the show’s network.'
-      : net ? 'Check that it is switched on, and its address.' : 'Connect a MIDI output (Settings ▸ Integrations ▸ Network).';
+    if (!l) { row('equipment', id, label, 'unknown', how === 'ask' ? (app ? t('not asked yet') : t('not asked: ec check --ask asks it')) : how === 'heartbeat' ? t('heard only while the app runs') : cannot(), '', more); continue; }
+    const fix = l.held ? t('Let OSC out go in Tools ▸ Hold Back: until then nothing is asked.')
+      : how === 'ask' ? t('Check its power, and that it is on the show’s network.')
+      : how === 'heartbeat' ? t('Check its power, and that it is on the show’s network.')
+      : net ? t('Check that it is switched on, and its address.') : t('Connect a MIDI output (Settings ▸ Integrations ▸ Network).');
     // a fault on a thing the show does not need (no cue uses it, or it is marked so) is something to look at, never a problem
     let state = l.state === 'problem' && !needed ? 'look' : l.state;
-    let text = how === 'none' && state === 'unknown' ? CANNOT : l.text || '';
+    let text = how === 'none' && state === 'unknown' ? cannot() : l.text || '';
     let why = fix;
     const warns = (l.reports || []).filter((r) => r.warn);
-    if (state === 'ready' && warns.length) { state = 'look'; text = `${text} · ${warns.map((r) => `${r.label} ${r.value}${r.unit ? ` ${r.unit}` : ''}`).join(', ')}`; why = `${and(warns.map((r) => r.label))} out of range.`; }
-    if (l.state === 'problem' && !needed) text = `${text} · ${used ? 'not needed' : 'no cue uses it'}`;
+    if (state === 'ready' && warns.length) { state = 'look'; text = `${text} · ${warns.map((r) => `${r.label} ${r.value}${r.unit ? ` ${r.unit}` : ''}`).join(', ')}`; why = t('{what} out of range.', { what: and(warns.map((r) => r.label)) }); }
+    if (l.state === 'problem' && !needed) text = `${text} · ${used ? t('not needed') : t('no cue uses it')}`;
+
     row('equipment', id, label, STATES.includes(state) ? state : 'unknown', text, state === 'unknown' ? '' : why, more);
   }
   const net = facts.network || null;
@@ -231,56 +249,62 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
   for (const p of patches) {
     if (!p || !(u.patches.has(p.id) || (u.noPatch && patches.length === 1))) continue;
     const ops = patchToDevice(doc, p);
-    const actions: CheckAction[] = ops ? [{ id: 'make-device', label: 'Make it a device', cmd: { op: 'edit', ops, label: `${p.name} made a device` } }] : [];
+    const actions: CheckAction[] = ops ? [{ id: 'make-device', label: t('Make it a device'), cmd: { op: 'edit', ops, label: `${p.name} made a device` } }] : [];
     const st = net && net.patches ? net.patches[p.id] : null;
     const id = `patch.${p.id}`;
-    if (!st) row('equipment', id, p.name, 'unknown', 'cannot be asked', '', { actions, patch: p.id });
-    else if (st.state === 'error') row('equipment', id, p.name, 'problem', st.text || 'it cannot be sent to', 'Check it is on, and its address in Settings ▸ Integrations ▸ Network.', { actions, patch: p.id });
-    else if (st.state === 'answering') row('equipment', id, p.name, 'ready', 'answering', '', { actions, patch: p.id });
-    else row('equipment', id, p.name, 'unknown', st.state === 'connecting' ? 'connecting…' : st.state === 'connected' ? 'connected, no answer yet' : st.state === 'sent' ? 'sent; cannot be asked if it arrived' : 'nothing sent yet', '', { actions, patch: p.id });
+    if (!st) row('equipment', id, p.name, 'unknown', t('cannot be asked'), '', { actions, patch: p.id });
+    else if (st.state === 'error') row('equipment', id, p.name, 'problem', st.text || t('it cannot be sent to'), t('Check it is on, and its address in Settings ▸ Integrations ▸ Network.'), { actions, patch: p.id });
+    else if (st.state === 'answering') row('equipment', id, p.name, 'ready', t('answering'), '', { actions, patch: p.id });
+    else row('equipment', id, p.name, 'unknown', st.state === 'connecting' ? t('connecting…') : st.state === 'connected' ? t('connected, no answer yet') : st.state === 'sent' ? t('sent; cannot be asked if it arrived') : t('nothing sent yet'), '', { actions, patch: p.id });
   }
   if (net && net.input && Number(net.input.port) > 0) {
     const port = net.input.port;
-    if (net.input.error || net.input.tcpError) row('equipment', 'equipment.input', `Listening on port ${port}`, 'problem', net.input.error || net.input.tcpError!, 'Another program has it: close that, or change the port in Settings ▸ Integrations ▸ Network.');
-    else if (!net.input.listening) row('equipment', 'equipment.input', `Listening on port ${port}`, 'look', 'not listening yet', 'If it stays shut, change the port in Settings ▸ Integrations ▸ Network.');
-    else row('equipment', 'equipment.input', `Listening on port ${port}`, 'ready');
+    const label = t('Listening on port {port}', { port: port! });
+    if (net.input.error || net.input.tcpError) row('equipment', 'equipment.input', label, 'problem', net.input.error || net.input.tcpError!, t('Another program has it: close that, or change the port in Settings ▸ Integrations ▸ Network.'));
+    else if (!net.input.listening) row('equipment', 'equipment.input', label, 'look', t('not listening yet'), t('If it stays shut, change the port in Settings ▸ Integrations ▸ Network.'));
+    else row('equipment', 'equipment.input', label, 'ready');
   }
   const midiDevice = rigDevices.list(doc).some((d) => !rigDevices.isNetwork(d));
   if ((u.types.has('midi') || u.types.has('midifile') || u.mtc || midiDevice) && (facts.midi || app)) {
     const m = facts.midi, port = String((s.midi || {}).output || '');
-    const label = `MIDI goes to ${port || 'every MIDI output'}`;
-    if (!m) row('equipment', 'equipment.midi', label, 'unknown', 'it can’t be checked from here');
-    else if (!(m.outputs || []).length) row('equipment', 'equipment.midi', label, 'problem', m.error || 'no MIDI output on this computer', 'Connect the MIDI interface or the instrument.');
-    else if (port && !m.outputs!.includes(port)) row('equipment', 'equipment.midi', label, 'problem', `“${port}” is not connected`, 'Connect it, or choose another output in Settings ▸ Integrations ▸ Network.');
+    const label = port ? t('MIDI goes to {port}', { port }) : t('MIDI goes to every MIDI output');
+    if (!m) row('equipment', 'equipment.midi', label, 'unknown', notHere());
+    else if (!(m.outputs || []).length) row('equipment', 'equipment.midi', label, 'problem', m.error || t('no MIDI output on this computer'), t('Connect the MIDI interface or the instrument.'));
+    else if (port && !m.outputs!.includes(port)) row('equipment', 'equipment.midi', label, 'problem', t('“{port}” is not connected', { port }), t('Connect it, or choose another output in Settings ▸ Integrations ▸ Network.'));
     else row('equipment', 'equipment.midi', label, 'ready', port ? '' : and(m.outputs!.slice(0, 3)));
   }
 
   // ── connections: each module that is on, and timecode ──
   for (const m of facts.modules || []) {
     if (!m.enabled) continue;
-    const id = `module.${m.id}`, label = `${m.name} is running`;
-    if (!m.running) row('connections', id, label, 'look', 'switched on, not started', 'It starts with the app.');
-    else if (m.status && m.status.ok === false) row('connections', id, label, 'problem', m.status.text || 'not working', 'See Settings ▸ Integrations ▸ Modules.');
+    const id = `module.${m.id}`, label = t('{module} is running', { module: m.name });
+    if (!m.running) row('connections', id, label, 'look', t('switched on, not started'), t('It starts with the app.'));
+    else if (m.status && m.status.ok === false) row('connections', id, label, 'problem', m.status.text || t('not working'), t('See Settings ▸ Integrations ▸ Modules.'));
     else row('connections', id, label, 'ready', (m.status && m.status.text) || '');
   }
   if (s.timecode && s.timecode.source !== 'off' && (facts.timecode || app)) {
-    const t = facts.timecode;
-    if (!t) row('connections', 'connections.timecode', 'Timecode is arriving', 'unknown', 'it can’t be checked from here');
-    else if (t.arriving) row('connections', 'connections.timecode', 'Timecode is arriving', 'ready', t.text || '');
-    else row('connections', 'connections.timecode', 'Timecode is arriving', 'look', 'none has arrived yet', `Start the timecode at its source (${s.timecode.source === 'ltc' ? 'LTC on an audio input' : 'MTC on a MIDI input'}).`);
+    const tc = facts.timecode;
+    const label = t('Timecode is arriving');
+    if (!tc) row('connections', 'connections.timecode', label, 'unknown', notHere());
+    else if (tc.arriving) row('connections', 'connections.timecode', label, 'ready', tc.text || '');
+    else row('connections', 'connections.timecode', label, 'look', t('none has arrived yet'), s.timecode.source === 'ltc' ? t('Start the timecode at its source (LTC on an audio input).') : t('Start the timecode at its source (MTC on a MIDI input).'));
   }
 
   // ── held back ──
   const heldNow = (facts.overrides || []).filter((o) => o.on);
   if (heldNow.length) {
-    row('held', 'held', 'Nothing is held back', 'look', `${and(heldNow.map((o) => o.label))} ${heldNow.length === 1 ? 'is' : 'are'} held back: nothing reaches ${heldNow.some((o) => o.id === 'osc' || o.id === 'midi') ? 'the equipment' : 'what it feeds'}.`, 'Let it go after the rehearsal, in Tools ▸ Hold Back.',
-      { actions: heldNow.map((o) => ({ id: `let-go-${o.id}`, label: heldNow.length === 1 ? 'Let it go' : `Let ${o.label} go`, cmd: { op: 'override', what: o.id, on: false } })) });
+    const what = and(heldNow.map((o) => o.label)), gear = heldNow.some((o) => o.id === 'osc' || o.id === 'midi');
+    const text = heldNow.length === 1 ? (gear ? t('{what} is held back: nothing reaches the equipment.', { what }) : t('{what} is held back: nothing reaches what it feeds.', { what }))
+      : (gear ? t('{what} are held back: nothing reaches the equipment.', { what }) : t('{what} are held back: nothing reaches what it feeds.', { what }));
+    row('held', 'held', t('Nothing is held back'), 'look', text, t('Let it go after the rehearsal, in Tools ▸ Hold Back.'),
+      { actions: heldNow.map((o) => ({ id: `let-go-${o.id}`, label: heldNow.length === 1 ? t('Let it go') : t('Let {what} go', { what: o.label }), cmd: { op: 'override', what: o.id, on: false } })) });
   }
+
 
   // ── before the show: the operator's own lines, ticked per sitting (a command line has no sitting) ──
   if (app) for (const k of rig.checks || []) {
     const on = !!(facts.ticks && facts.ticks[k.id]);
-    row('before', `check.${k.id}`, k.text, on ? 'ready' : 'look', '', '', { check: k.id, actions: [{ id: 'tick', label: on ? 'Untick' : 'Tick', cmd: { op: 'rig-tick', id: k.id, on: !on } }] });
+    row('before', `check.${k.id}`, k.text, on ? 'ready' : 'look', '', '', { check: k.id, actions: [{ id: 'tick', label: on ? t('Untick') : t('Tick'), cmd: { op: 'rig-tick', id: k.id, on: !on } }] });
   }
   return out;
 }
@@ -289,8 +313,8 @@ function items(doc: ShowDoc, facts: CheckFacts = {}): CheckItem[] {
 function summary(list: { state: string }[] = [], at = Date.now()) {
   const n = (k: string) => list.filter((i) => i.state === k).length;
   const ready = n('ready'), look = n('look'), problems = n('problem'), unknown = n('unknown'), total = list.length;
-  const text = !total ? '' : ready === total ? (total === 1 ? 'The 1 is ready' : `All ${total} are ready`)
-    : [`${ready} of ${total} ready`, look ? `${look} to look at` : '', problems ? plural(problems, 'problem') : '', unknown ? `${unknown} can’t be checked from here` : ''].filter(Boolean).join(' · ');
+  const text = !total ? '' : ready === total ? (total === 1 ? t('The 1 is ready') : t('All {n} are ready', { n: total }))
+    : [t('{ready} of {total} ready', { ready, total }), look ? t('{n} to look at', { n: look }) : '', problems ? tn(problems, '1 problem', '{n} problems') : '', unknown ? t('{n} can’t be checked from here', { n: unknown }) : ''].filter(Boolean).join(' · ');
   return { ready, total, look, problems, unknown, at, text };
 }
 
@@ -309,7 +333,8 @@ function folderFacts(showDir: string | null | undefined, doc: ShowDoc): CheckFac
   show.walk(doc, (c) => { if (c.file) files.add(String(c.file)); });
   facts.files = { total: files.size, missing: [...files].filter((f) => !fs.existsSync(path.isAbsolute(f) ? f : path.join(showDir!, f))) };
   facts.broken = [];
-  show.walk(doc, (c) => { if (c.file && facts.files!.missing.includes(String(c.file))) facts.broken!.push({ id: c.id, why: 'its file is missing' }); });
+  show.walk(doc, (c) => { if (c.file && facts.files!.missing.includes(String(c.file))) facts.broken!.push({ id: c.id, why: t('its file is missing') });
+ });
   const rig = doc.settings.rig || {};
   if (rig.script) {
     const script = require('./script') as typeof import('./script');

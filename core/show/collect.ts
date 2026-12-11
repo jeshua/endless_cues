@@ -15,6 +15,7 @@ import * as path from 'path';
 import * as show from './show';
 import type { ShowDoc } from './types';
 import type { Op } from './ops';
+import { tn } from '../i18n/i18n';
 
 export interface Collected { ops: Op[]; copied: number; bytes: number; missing: string[] }
 
@@ -92,9 +93,9 @@ function collect(doc: ShowDoc, { from, to, skip = () => false }: { from: string 
 /** What Save As says it did, or '' when there is nothing to say. */
 function collectedText(r: Collected) {
   const size = r.bytes > 1e9 ? `${(r.bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(r.bytes / 1e6))} MB`;
-  const got = r.copied ? `${r.copied} file${r.copied === 1 ? '' : 's'}, ${size}, copied into the show folder. The originals are untouched.` : '';
+  const got = r.copied ? tn(r.copied, '1 file, {size}, copied into the show folder. The originals are untouched.', '{n} files, {size}, copied into the show folder. The originals are untouched.', { size }) : '';
   const names = r.missing.slice(0, 3).map((f) => path.basename(f)).join(', ');
-  const lost = r.missing.length ? `${r.missing.length} file${r.missing.length === 1 ? '' : 's'} could not be found and did not come along: ${names}${r.missing.length > 3 ? ', …' : ''}.` : '';
+  const lost = r.missing.length ? tn(r.missing.length, '1 file could not be found and did not come along: {names}.', '{n} files could not be found and did not come along: {names}.', { names: `${names}${r.missing.length > 3 ? ', …' : ''}` }) : '';      // i18n: {names} are file names
   return [got, lost].filter(Boolean).join(' ');
 }
 

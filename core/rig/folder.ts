@@ -19,6 +19,7 @@ import * as show from '../show/show';
 import { mediaKind } from '../video/stage';
 import { wavInfo } from '../engine/waveform';
 import type { ShowDoc } from '../show/types';
+import { t } from '../i18n/i18n';
 
 /** A file of the show folder, as `listing` gives it. */
 export interface FolderEntry { path: string; kind: string; bytes: number; secs?: number; usedBy: string[] }
@@ -127,32 +128,33 @@ function docxLines(buf: Buffer): string[] {
 
 /** Every line of a text file in the show folder: { ok, lines: [text] } or { ok: false, why }. */
 function readAll(showDir: string | null | undefined, rel: unknown): ReadAll {
-  if (!showDir) return { ok: false, why: NO_FOLDER };
+  if (!showDir) return { ok: false, why: t('This show is not in a folder yet.') };
   const p = String(rel || '').split('\\').join('/').replace(/^\.\//, '');
-  if (!p) return { ok: false, why: 'Which file? Give its path in the show folder.' };
+  if (!p) return { ok: false, why: t('Which file? Give its path in the show folder.') };
   const parts = p.split('/');
-  if (path.isAbsolute(p) || /^[a-zA-Z]:/.test(p) || parts.some((s) => s === '..' || s === '')) return { ok: false, why: `${rel} is outside the show folder: only files inside it can be read.` };
-  if (parts.length === 1 && OWN_FILES.includes(parts[0])) return { ok: false, why: `${p} is the show itself: it is read with the show’s own tools, not as a file.` };
-  if (OWN_DIRS.includes(parts[0])) return { ok: false, why: `${parts[0]}/ is the app’s own (versions, backups, logs, recordings): it is not read as files.` };
+  if (path.isAbsolute(p) || /^[a-zA-Z]:/.test(p) || parts.some((s) => s === '..' || s === '')) return { ok: false, why: t('{file} is outside the show folder: only files inside it can be read.', { file: String(rel) }) };
+  if (parts.length === 1 && OWN_FILES.includes(parts[0])) return { ok: false, why: t('{file} is the show itself: it is read with the show’s own tools, not as a file.', { file: p }) };
+  if (OWN_DIRS.includes(parts[0])) return { ok: false, why: t('{folder}/ is the app’s own (versions, backups, logs, recordings): it is not read as files.', { folder: parts[0] }) };
   const abs = path.join(showDir, ...parts);
   let real: string, root: string;
-  try { root = fs.realpathSync(showDir); real = fs.realpathSync(abs); } catch { return { ok: false, why: `There is no file ${p} in the show folder.` }; }
+  try { root = fs.realpathSync(showDir); real = fs.realpathSync(abs); } catch { return { ok: false, why: t('There is no file {file} in the show folder.', { file: p }) }; }
   const out = path.relative(root, real);
-  if (out.startsWith('..') || path.isAbsolute(out)) return { ok: false, why: `${p} is a link that points out of the show folder: it is not read.` };
-  let st; try { st = fs.statSync(real); } catch { return { ok: false, why: `There is no file ${p} in the show folder.` }; }
-  if (st.isDirectory()) return { ok: false, why: `${p} is a folder: list it instead.` };
+  if (out.startsWith('..') || path.isAbsolute(out)) return { ok: false, why: t('{file} is a link that points out of the show folder: it is not read.', { file: p }) };
+  let st; try { st = fs.statSync(real); } catch { return { ok: false, why: t('There is no file {file} in the show folder.', { file: p }) }; }
+  if (st.isDirectory()) return { ok: false, why: t('{file} is a folder: list it instead.', { file: p }) };
   const ext = path.extname(p).toLowerCase();
-  if (ext === '.pdf') return { ok: false, why: `${p} is a PDF, which cannot be read here. Export it as text or .docx and put that in the folder.` };
-  if (!TEXT.includes(ext)) return { ok: false, why: `${p} is not a text file this reads (it reads ${TEXT.join(', ')}).` };
-  if (st.size > MAX_BYTES) return { ok: false, why: `${p} is too big to read (${(st.size / 1048576).toFixed(1)} MB; at most 2 MB).` };
+  if (ext === '.pdf') return { ok: false, why: t('{file} is a PDF, which cannot be read here. Export it as text or .docx and put that in the folder.', { file: p }) };
+  if (!TEXT.includes(ext)) return { ok: false, why: t('{file} is not a text file this reads (it reads {kinds}).', { file: p, kinds: TEXT.join(', ') }) };
+  if (st.size > MAX_BYTES) return { ok: false, why: t('{file} is too big to read ({size} MB; at most 2 MB).', { file: p, size: (st.size / 1048576).toFixed(1) }) };
   try {
     if (ext === '.docx') return { ok: true, lines: docxLines(fs.readFileSync(real)) };
     const text = fs.readFileSync(real, 'utf8').replace(/^\uFEFF/, '');
-    if (text.includes('\0')) return { ok: false, why: `${p} is not text.` };
+    if (text.includes('\0')) return { ok: false, why: t('{file} is not text.', { file: p }) };
     const lines = text.split(/\r\n|\r|\n/);
     if (lines.length > 1 && lines[lines.length - 1] === '') lines.pop();
     return { ok: true, lines };
-  } catch (err) { return { ok: false, why: `${p} could not be read: ${(err as Error).message}.` }; }
+  } catch (err) { return { ok: false, why: t('{file} could not be read: {why}.', { file: p, why: (err as Error).message }) }; }
+
 }
 
 /** Some lines of a text file: `from` counted from 1, at most 400 a call. `to` is the last line given; `total` how many there are. */

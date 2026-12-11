@@ -23,6 +23,7 @@
  */
 import { keyOf } from './patch';
 import type { CompiledPatch } from './patch';
+import { t } from '../i18n/i18n';
 
 /** What a command sets a parameter to. */
 export type LightValue = { kind: 'home' } | { kind: 'pass' } | { kind: 'level'; v: number } | { kind: 'colour'; rgb: number[] };
@@ -44,7 +45,7 @@ function parse(text: unknown): LightCommand[] {
     const cmd: LightCommand = { line: i + 1, text: src, targets: [], param: null, value: null };
     out.push(cmd);
     const eq = src.indexOf('=');
-    if (eq < 0) { cmd.error = 'a command is “name = level”'; continue; }
+    if (eq < 0) { cmd.error = t('a command is “name = level”'); continue; }   // i18n: the = and the words around it describe what is typed
     let left = src.slice(0, eq).trim();
     const right = src.slice(eq + 1).trim().toLowerCase();
     const dot = left.lastIndexOf('.');
@@ -55,19 +56,19 @@ function parse(text: unknown): LightCommand[] {
       if (r) cmd.targets.push({ from: Number(r[1]), to: Number(r[2]) });
       else if (part) cmd.targets.push(part);
     }
-    if (!cmd.targets.length) { cmd.error = 'no instrument or group is named'; continue; }
-    if (cmd.param !== null && !/^[a-z][a-z0-9_]*$/.test(cmd.param)) { cmd.error = `“${cmd.param}” is not a parameter name`; continue; }
+    if (!cmd.targets.length) { cmd.error = t('no instrument or group is named'); continue; }
+    if (cmd.param !== null && !/^[a-z][a-z0-9_]*$/.test(cmd.param)) { cmd.error = t('“{param}” is not a parameter name', { param: cmd.param }); continue; }
     const hex = /^#([0-9a-f]{6})$/.exec(right);
     const num = /^(-?\d+(?:\.\d+)?)\s*%?$/.exec(right);
     if (right === 'home' || right === 'pass') cmd.value = { kind: right };
     else if (right === 'full') cmd.value = { kind: 'level', v: 100 };
     else if (right === 'out' || right === 'off') cmd.value = { kind: 'level', v: 0 };
     else if (hex && cmd.param === 'colour') cmd.value = { kind: 'colour', rgb: [0, 2, 4].map((k) => Math.round(parseInt(hex[1].slice(k, k + 2), 16) / 2.55 * 10) / 10) };
-    else if (hex) cmd.error = 'a colour (#rrggbb) is set on “.colour”';
-    else if (num && cmd.param === 'colour') cmd.error = '“.colour” takes a colour (#rrggbb); a single level goes on .red, .green or .blue';
+    else if (hex) cmd.error = t('a colour (#rrggbb) is set on “.colour”');   // i18n: .colour, .red, .green, .blue are typed as they are
+    else if (num && cmd.param === 'colour') cmd.error = t('“.colour” takes a colour (#rrggbb); a single level goes on .red, .green or .blue');   // i18n: .colour, .red, .green, .blue are typed as they are
     else if (num) cmd.value = { kind: 'level', v: Math.max(0, Math.min(100, Number(num[1]))) };
-    else if (/^cue\b/.test(right)) cmd.error = 'a level pulled from another cue (“= cue …”) is not read here: type the level';
-    else cmd.error = `“${src.slice(eq + 1).trim()}” is not a level (0 to 100, full, out, home, pass)`;
+    else if (/^cue\b/.test(right)) cmd.error = t('a level pulled from another cue (“= cue …”) is not read here: type the level');
+    else cmd.error = t('“{text}” is not a level (0 to 100, full, out, home, pass)', { text: src.slice(eq + 1).trim() });   // i18n: full, out, home, pass are typed as they are
   }
   return out;
 }
@@ -85,16 +86,16 @@ function evaluate(text: unknown, patch: CompiledPatch): { levels: Levels; errors
     if (cmd.error) { fail(cmd.error); continue; }
     const insts: string[] = [];
     let bad = false;
-    for (const t of cmd.targets) {
-      if (typeof t === 'object') {
-        const [a, b] = t.from <= t.to ? [t.from, t.to] : [t.to, t.from];
-        if (b - a > 2048) { fail('that range is too long'); bad = true; break; }
+    for (const tg of cmd.targets) {
+      if (typeof tg === 'object') {
+        const [a, b] = tg.from <= tg.to ? [tg.from, tg.to] : [tg.to, tg.from];
+        if (b - a > 2048) { fail(t('that range is too long')); bad = true; break; }
         let any = false;
         for (let n = a; n <= b; n++) if (patch.instruments.has(String(n))) { insts.push(String(n)); any = true; }
-        if (!any) { fail(`no instrument is numbered ${a} to ${b}`); bad = true; break; }
+        if (!any) { fail(t('no instrument is numbered {from} to {to}', { from: a, to: b })); bad = true; break; }
       } else {
-        const r = patch.resolve(t);
-        if (!r) { fail(`there is no instrument or group “${t}”`); bad = true; break; }
+        const r = patch.resolve(tg);
+        if (!r) { fail(t('there is no instrument or group “{name}”', { name: tg })); bad = true; break; }
         insts.push(...r);
       }
     }
@@ -116,7 +117,8 @@ function evaluate(text: unknown, patch: CompiledPatch): { levels: Levels; errors
         hit++;
       });
     }
-    if (!hit) fail(cmd.param === 'colour' ? 'nothing named there has red, green and blue' : `nothing named there has a parameter “${cmd.param}”`);
+    if (!hit) fail(cmd.param === 'colour' ? t('nothing named there has red, green and blue') : t('nothing named there has a parameter “{param}”', { param: String(cmd.param) }));
+
   }
   return { levels, errors };
 }

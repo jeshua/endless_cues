@@ -12,6 +12,9 @@ interface RemoteView {
 type RemoteCmd = { op: string; [field: string]: unknown };
 
 const k = new URLSearchParams(location.search).get('k') || '';
+// the words this script writes, in the app's language (web-remote.ts `words` hands them over as the page is served)
+const WORDS: Record<string, string> = (window as unknown as { ecWords?: Record<string, string> }).ecWords || {};
+const w = (text: string, vars: Record<string, string> = {}) => (WORDS[text] || text).replace(/\{(\w+)\}/g, (m, key: string) => (key in vars ? vars[key] : m));
 // (every id asked for is in remote.html)
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
@@ -24,7 +27,7 @@ function paint() {
   $('title').textContent = s.title;
   const head = s.cues.find((c) => c.id === s.playhead);
   $('sn').textContent = head ? head.number : '';
-  $('sname').textContent = head ? head.name : 'End of list';
+  $('sname').textContent = head ? head.name : w('End of list');
   $('notes').textContent = head ? head.notes : '';
   $<HTMLButtonElement>('go').disabled = !head;
   $('list').innerHTML = s.cues.map((c) => `<div class="row${c.id === s.playhead ? ' head' : ''}${c.live ? ' live' : ''}${c.disarmed ? ' off' : ''}" data-id="${esc(c.id)}"><span class="n">${esc(c.number)}</span><span class="name">${esc(c.name)}</span></div>`).join('');
@@ -59,7 +62,7 @@ function paintMix() {
   const m = state && state.mix;
   document.body.classList.toggle('mix', !!m);
   if (!m) return;
-  const rows = [...m.buses.map((b) => ({ key: `bus:${b.id}`, name: b.name, db: b.db })), { key: 'master', name: 'Master', db: m.masterDb }];
+  const rows = [...m.buses.map((b) => ({ key: `bus:${b.id}`, name: b.name, db: b.db })), { key: 'master', name: w('Master'), db: m.masterDb }];
   const box = $('faders');
   if (box.dataset.keys !== rows.map((r) => r.key + r.name).join('|')) {
     box.dataset.keys = rows.map((r) => r.key + r.name).join('|');
@@ -71,7 +74,7 @@ function paintMix() {
     if (touching !== r.key) el.value = String(r.db);
     el.nextElementSibling!.textContent = dB(Number(el.value));
   }
-  $('loaded').textContent = m.loaded && m.loaded.id === state!.playhead ? `loaded to ${clock(Math.abs(m.loaded.at))}${m.loaded.at < 0 ? ' from the end' : ''}` : '';
+  $('loaded').textContent = m.loaded && m.loaded.id === state!.playhead ? w(m.loaded.at < 0 ? 'loaded to {time} from the end' : 'loaded to {time}', { time: clock(Math.abs(m.loaded.at)) }) : '';
 }
 $('more').onclick = () => document.body.classList.toggle('open');
 $('faders').oninput = (e) => {

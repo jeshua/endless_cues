@@ -21,6 +21,7 @@ The whole app, as it is now (what changed in each version follows).
 - **macOS, Windows and Linux**; signed builds for the Mac, updates from inside the app, Report a Problem from Help.
 
 ## Unreleased
+- **In nine languages.** English, Spanish, French, German, Italian, Portuguese (Brazil), Japanese, Simplified Chinese and Korean: the window, the menus, dialogs, notices and the web remote, chosen in Settings ▸ Appearance ▸ Language (the system's language until then). A show's own words stay as written. The translations were drafted by AI from the theatre's own terms (`core/i18n/TRANSLATING.md`) and have not yet been read by a native speaker: corrections are welcome.
 - **Agents from outside the app** (off until Settings ▸ Assistant ▸ *Let coding agents work on the show*). Claude Code, Codex or your own scripts can now: edit `show.json` itself while the show is open (the app sees it, and only what changed outside arrives in the cue list for you to accept, your unsaved changes kept); use a local HTTP API (the show as it plays, a stream of events, proposals, check and dry-run, save); and run the show while you rehearse (GO, stop, pause, the playhead, levels: Edit mode only, never Show mode). Over MCP, an outside agent also gets `live_state`, `control` and `show_log`; the app's own assistant still never plays a show. Everything is in [docs/agents.md](docs/agents.md).
 
 ## 0.3.0-alpha.18 · 2026-12-09

@@ -17,6 +17,8 @@
  * downloadUpdate(token), quitAndInstall(); `token()` makes the cancellation token a download is given.
  */
 
+import { t } from '../i18n/i18n';
+
 const FEED = 'https://downloads.endlesscues.com/';
 const PAGE = 'https://endlesscues.com/';
 const TEST_FEED = `${FEED}test/`;
@@ -128,14 +130,14 @@ function due(settings: UpdateSettings, now: number) {
 /** An error from a check or a download, in plain words. */
 function said(err: any) {
   const m = String((err && (err.code || '')) + ' ' + ((err && err.message) || err || ''));
-  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_CHANGED|CONNECTION_(REFUSED|RESET|CLOSED|TIMED_OUT|FAILED)|ADDRESS_UNREACHABLE/i.test(m)) return 'There is no connection to endlesscues.com.';
-  if (/ERR_UPDATER_CHANNEL_FILE_NOT_FOUND|\b404\b/.test(m)) return 'The update server has no version for this computer yet.';
-  if (/cancel/i.test(m)) return 'The download was stopped.';
-  if (/sha512 checksum mismatch|checksum/i.test(m)) return 'The download was damaged. Try again.';
-  if (/ERR_UPDATER_INVALID_SIGNATURE|not signed by the application owner/i.test(m)) return 'Windows refused the new version: it is not signed by the same publisher as this one.';
-  if (/code signature|signature/i.test(m)) return 'macOS refused the new version: its signature did not match this one.';
-  if (/update bundle/i.test(m)) return 'macOS could not install it over this copy of the app.';
-  const first = String((err && err.message) || err || 'Something went wrong.').split('\n')[0].trim();
+  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|NETWORK_CHANGED|CONNECTION_(REFUSED|RESET|CLOSED|TIMED_OUT|FAILED)|ADDRESS_UNREACHABLE/i.test(m)) return t('There is no connection to endlesscues.com.');
+  if (/ERR_UPDATER_CHANNEL_FILE_NOT_FOUND|\b404\b/.test(m)) return t('The update server has no version for this computer yet.');
+  if (/cancel/i.test(m)) return t('The download was stopped.');
+  if (/sha512 checksum mismatch|checksum/i.test(m)) return t('The download was damaged. Try again.');
+  if (/ERR_UPDATER_INVALID_SIGNATURE|not signed by the application owner/i.test(m)) return t('Windows refused the new version: it is not signed by the same publisher as this one.');
+  if (/code signature|signature/i.test(m)) return t('macOS refused the new version: its signature did not match this one.');
+  if (/update bundle/i.test(m)) return t('macOS could not install it over this copy of the app.');
+  const first = String((err && err.message) || err || t('Something went wrong.')).split('\n')[0].trim();
   return first.length > 160 ? `${first.slice(0, 157)}…` : first;
 }
 
@@ -203,7 +205,7 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
     updater.on('update-not-available', (info?: UpdateInfo) => {
       log(`none newer than ${version}${info && info.version ? ` (the feed has ${info.version})` : ''}`);
       if (state.step === 'checking') set({ step: 'idle' });
-      if (manual) ask('You have the latest version.');
+      if (manual) ask(t('You have the latest version.'));
     });
     updater.on('download-progress', (p: { percent?: number }) => { if (state.step === 'downloading') set({ percent: Math.floor(p.percent || 0) }); });
     updater.on('update-downloaded', (info: UpdateInfo) => {
@@ -216,18 +218,18 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
       log(`error: ${(err && err.message) || err}`);
       // (on a Mac the system's installer takes the download after it is complete, and checks its signature then:
       // a refusal there means nothing will install on quit, so the line must not go on saying it will)
-      if (state.step === 'ready') { const v = state.version; set({ step: 'idle', version: '', percent: 0 }); ask(`Version ${v} cannot be installed. ${said(err)}`); }
+      if (state.step === 'ready') { const v = state.version; set({ step: 'idle', version: '', percent: 0 }); ask(t('Version {version} cannot be installed. {why}', { version: v, why: said(err) })); }
     });
   }
 
   /** Look for a newer version now. `manual`: asked for, so its answer is said (and Show mode says why not). */
   async function check({ manual: asked = false } = {}) {
-    if (!enabled) { if (asked) ask('This copy runs from source: it is updated with git, not from here.'); return { ok: false, why: 'source' }; }
+    if (!enabled) { if (asked) ask(t('This copy runs from source: it is updated with git, not from here.')); return { ok: false, why: 'source' }; }
     if (!quiet({ mode: mode(), sounding: sounding() })) {
-      if (asked) ask(mode() === 'show' ? 'Show mode: check for updates in Edit.' : 'Sound is playing: check for updates when it stops.');
+      if (asked) ask(mode() === 'show' ? t('Show mode: check for updates in Edit.') : t('Sound is playing: check for updates when it stops.'));
       return { ok: false, why: 'busy' };
     }
-    if (state.step === 'downloading' || state.step === 'ready') { if (asked) ask(state.step === 'ready' ? `Version ${state.version} will install when you quit.` : `Version ${state.version} is downloading.`); return { ok: true, step: state.step }; }
+    if (state.step === 'downloading' || state.step === 'ready') { if (asked) ask(state.step === 'ready' ? t('Version {version} will install when you quit.', { version: state.version }) : t('Version {version} is downloading.', { version: state.version })); return { ok: true, step: state.step }; }
     if (state.step === 'checking') return { ok: true, step: 'checking' };
     manual = asked;
     lastTry = now();
@@ -241,15 +243,15 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
     } catch (err: any) {
       log(`${asked ? '' : 'the daily '}check failed: ${(err && err.message) || err}`);
       set({ step: 'idle' });
-      if (asked) ask(`Could not check for updates. ${said(err)}`);
+      if (asked) ask(t('Could not check for updates. {why}', { why: said(err) }));
       return { ok: false, error: said(err) };
     } finally { manual = false; }
   }
 
   /** Download: only once it was found, and only when the person says so. */
   async function get() {
-    if (state.step !== 'available') return { error: 'There is nothing to download.' };
-    if (!quiet({ mode: mode(), sounding: sounding() })) return { error: 'Download in Edit mode, with nothing playing.' };
+    if (state.step !== 'available') return { error: t('There is nothing to download.') };
+    if (!quiet({ mode: mode(), sounding: sounding() })) return { error: t('Download in Edit mode, with nothing playing.') };
     const v = state.version;
     // a copy that cannot install over itself: the download page, in the browser; the line stays until Not now
     if (!installs) { log(`${v}: opening the download page (this copy installs from a package)`); open(page); return { ok: true, opened: page }; }
@@ -263,7 +265,7 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
       download = null;
       log(`download of ${v} ${stopped ? 'stopped' : `failed: ${(err && err.message) || err}`}`);
       if ((state.step as UpdateStep) === 'downloading') set({ step: 'available', percent: 0 });
-      if (!stopped) ask(`Version ${v} could not be downloaded. ${said(err)}`);
+      if (!stopped) ask(t('Version {version} could not be downloaded. {why}', { version: v, why: said(err) }));
       return { error: said(err) };
     }
   }
@@ -276,11 +278,11 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
 
   /** Restart now: in Edit mode with nothing playing, after the questions quitting asks. */
   async function restart() {
-    if (!installs || state.step !== 'ready') return { error: 'There is nothing to install yet.' };
-    if (!quiet({ mode: mode(), sounding: sounding() })) return { error: 'Restart in Edit mode, with nothing playing.' };
+    if (!installs || state.step !== 'ready') return { error: t('There is nothing to install yet.') };
+    if (!quiet({ mode: mode(), sounding: sounding() })) return { error: t('Restart in Edit mode, with nothing playing.') };
     if (!(await quit())) return { canceled: true };
     // (asked again: the questions may have taken a while, and a GO pressed meanwhile is a show again)
-    if (!quiet({ mode: mode(), sounding: sounding() })) return { error: 'Restart in Edit mode, with nothing playing.' };
+    if (!quiet({ mode: mode(), sounding: sounding() })) return { error: t('Restart in Edit mode, with nothing playing.') };
     log(`restarting into ${state.version}`);
     install();
     return { ok: true };
@@ -290,7 +292,7 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
   function tick() {
     if (!enabled) return;
     if (!quiet({ mode: mode(), sounding: sounding() })) {
-      if (download) { const t = download; download = null; try { t.cancel(); } catch { /* gone */ } log('download stopped: Show mode or sound playing'); set({ step: 'available', percent: 0 }); }
+      if (download) { const tk = download; download = null; try { tk.cancel(); } catch { /* gone */ } log('download stopped: Show mode or sound playing'); set({ step: 'available', percent: 0 }); }
       set({ hidden: true });
       return;
     }
@@ -306,7 +308,7 @@ function createUpdates({ updater, token = () => null, mode = () => 'edit', sound
     if ('test' in change) next.test = !!change.test;
     if ('test' in next && next.test !== was.test) {
       next.lastCheck = 0; lastTry = 0;
-      if (download) { const t = download; download = null; try { t.cancel(); } catch { /* gone */ } }
+      if (download) { const tk = download; download = null; try { tk.cancel(); } catch { /* gone */ } }
       if (state.step !== 'ready') set({ step: 'idle', version: '', percent: 0 });
     }
     keep(next);

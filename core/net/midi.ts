@@ -18,6 +18,7 @@
  *   valueOf(msg), withValue(msg, v), valueMax(msg)   the one number of a message that can fade (a controller's
  *                                                    value, a pressure, a bend), for a MIDI cue that moves it
  */
+import { t } from '../i18n/i18n';
 
 interface MidiFields {
   number?: number; value?: number; channel?: number;
@@ -34,59 +35,75 @@ const MSC_COMMANDS: Record<string, number> = { go: 0x01, stop: 0x02, resume: 0x0
 const MSC_FORMATS: Record<string, number> = { lighting: 0x01, 'moving-lights': 0x02, sound: 0x10, machinery: 0x20, video: 0x30, projection: 0x40, all: 0x7f };
 const nameOf = (table: Record<string, number>, byte: number) => Object.keys(table).find((k) => table[k] === byte);
 
+/** How a message of one kind is written. The words in <> are translated; note, note off, pc, cc and key pressure are typed as they are. */
+function usage(kind: string): string {
+  switch (kind) {
+    case 'note': return t('note <number> [velocity]');   // i18n: how the message is written: "note" is typed as it is
+    case 'noteoff': return t('note off <number>');   // i18n: how the message is written: "note off" is typed as it is
+    case 'pc': return t('pc <program>');   // i18n: how the message is written: "pc" is typed as it is
+    case 'cc': return t('cc <controller> <value>');   // i18n: how the message is written: "cc" is typed as it is
+    default: return t('key pressure <note> <value>');   // i18n: how the message is written: "key pressure" is typed as it is
+  }
+}
+
 function parseText(text: unknown): MidiMessage {
+
   const words = String(text || '').trim().toLowerCase().replace(/\bch(\d+)\b/g, 'ch $1').replace(/\bnote\s*off\b|\bnoteoff\b/, 'noteoff')
     .replace(/\b(key|poly)\s*(pressure|aftertouch)\b|\baftertouch\b/, 'kp').replace(/\b(channel\s*)?pressure\b/, 'cp').replace(/\bpitch\s*bend\b|\bpitchbend\b/, 'bend')
     .replace(/\btimed[\s-]*go\b/, 'timed-go').split(/[\s,]+/).filter(Boolean);
-  if (!words.length) throw new Error('no MIDI message');
+  if (!words.length) throw new Error(t('no MIDI message'));
   // raw bytes
   if (words[0] !== 'cc' && words.every((w) => /^(0x)?[0-9a-f]{2}$/.test(w))) {
     const bytes = words.map((w) => parseInt(w.replace(/^0x/, ''), 16));
-    if (bytes[0] < 0x80) throw new Error('raw MIDI starts with a status byte (80–FF)');
-    if (bytes[0] === 0xf0 && bytes[bytes.length - 1] !== 0xf7) throw new Error('SysEx starts with F0 and ends with F7');
+    if (bytes[0] < 0x80) throw new Error(t('raw MIDI starts with a status byte (80–FF)'));
+    if (bytes[0] === 0xf0 && bytes[bytes.length - 1] !== 0xf7) throw new Error(t('SysEx starts with F0 and ends with F7'));
     return { kind: 'raw', bytes };
   }
-  const take = (key: string, max: number, what: string) => {
+  const take = (key: string, max: number, what: () => string) => {
     const i = words.indexOf(key);
     if (i < 0) return undefined;
     const v = words[i + 1];
-    if (!/^\d+$/.test(v || '') || Number(v) > max) throw new Error(`${key} needs ${what}`);
+    if (!/^\d+$/.test(v || '') || Number(v) > max) throw new Error(t('{key} needs {what}', { key, what: what() }));   // i18n: {key} is a word of the message, as typed (ch, dev)
     words.splice(i, 2);
     return Number(v);
   };
-  const channel = take('ch', 16, 'a channel, 1 to 16');
-  if (channel === 0) throw new Error('channels are 1 to 16');
+  const channel = take('ch', 16, () => t('a channel, 1 to 16'));
+  if (channel === 0) throw new Error(t('channels are 1 to 16'));
   const kinds: Record<string, 'note' | 'noteoff' | 'pc' | 'cc' | 'kp' | 'cp' | 'bend' | 'msc'> = { note: 'note', noteoff: 'noteoff', pc: 'pc', program: 'pc', cc: 'cc', control: 'cc', kp: 'kp', cp: 'cp', bend: 'bend', pb: 'bend', msc: 'msc' };
   const kind = kinds[words.shift()!];
-  if (!kind) throw new Error('a MIDI message starts with note, note off, pc, cc, key pressure, pressure, bend or msc (or is raw bytes in hex)');
+  // i18n: note, note off, pc, cc, key pressure, pressure, bend and msc are words typed in the message: keep them in English
+  if (!kind) throw new Error(t('a MIDI message starts with note, note off, pc, cc, key pressure, pressure, bend or msc (or is raw bytes in hex)'));
   const withCh = <T extends object>(m: T) => (channel ? { ...m, channel } : m);
   if (kind === 'msc') {
-    const device = take('dev', 127, 'a device ID, 0 to 127');
+    const device = take('dev', 127, () => t('a device ID, 0 to 127'));
     const li = words.indexOf('list');
     let list: string | undefined;
-    if (li >= 0) { list = words[li + 1]; if (!/^[\d.]+$/.test(list || '')) throw new Error('list needs a number'); words.splice(li, 2); }
+    // i18n: "list" is a word typed in the message
+    if (li >= 0) { list = words[li + 1]; if (!/^[\d.]+$/.test(list || '')) throw new Error(t('list needs a number')); words.splice(li, 2); }
     const ti = words.indexOf('time');
     let time: string | undefined;
-    if (ti >= 0) { const m = /^(\d{1,2}):(\d{1,2}):(\d{1,2})[:;.](\d{1,2})$/.exec(words[ti + 1] || ''); if (!m || Number(m[1]) > 23 || Number(m[2]) > 59 || Number(m[3]) > 59 || Number(m[4]) > 29) throw new Error('time needs hours:minutes:seconds:frames (00:00:05:00)'); time = m.slice(1).map(Number).join(':'); words.splice(ti, 2); }
+    // i18n: "time" is a word typed in the message
+    if (ti >= 0) { const m = /^(\d{1,2}):(\d{1,2}):(\d{1,2})[:;.](\d{1,2})$/.exec(words[ti + 1] || ''); if (!m || Number(m[1]) > 23 || Number(m[2]) > 59 || Number(m[3]) > 59 || Number(m[4]) > 29) throw new Error(t('time needs hours:minutes:seconds:frames (00:00:05:00)')); time = m.slice(1).map(Number).join(':'); words.splice(ti, 2); }
+
     const fi = words.findIndex((w) => w in MSC_FORMATS);
     const format = fi >= 0 ? words.splice(fi, 1)[0] : undefined;
     const command = words.shift();
-    if (!((command as string) in MSC_COMMANDS)) throw new Error(`msc needs a command: ${Object.keys(MSC_COMMANDS).join(', ')}`);
+    if (!((command as string) in MSC_COMMANDS)) throw new Error(t('msc needs a command: {commands}', { commands: Object.keys(MSC_COMMANDS).join(', ') }));
     const cue = words.shift();
-    if (cue !== undefined && !/^[\d.]+$/.test(cue)) throw new Error('a show-control cue number is digits and points (12, 12.5)');
-    if (words.length) throw new Error(`not understood: ${words.join(' ')}`);
-    if (time !== undefined && command !== 'timed-go') throw new Error('only a timed go has a time');
+    if (cue !== undefined && !/^[\d.]+$/.test(cue)) throw new Error(t('a show-control cue number is digits and points (12, 12.5)'));
+    if (words.length) throw new Error(t('not understood: {words}', { words: words.join(' ') }));
+    if (time !== undefined && command !== 'timed-go') throw new Error(t('only a timed go has a time'));
     return { kind, command: command as string, ...(cue !== undefined ? { cue } : {}), ...(list !== undefined ? { list } : {}), ...(time !== undefined ? { time } : {}), ...(device !== undefined ? { device } : {}), ...(format ? { format } : {}) };
   }
   // a pitch bend is one fourteen-bit number; the whole channel's pressure is one seven-bit one
   if (kind === 'bend' || kind === 'cp') {
     const max = kind === 'bend' ? 16383 : 127;
-    if (words.length !== 1 || !/^\d+$/.test(words[0]) || Number(words[0]) > max) throw new Error(kind === 'bend' ? 'bend <0 to 16383> (8192 is no bend)' : 'pressure <0 to 127>');
+    if (words.length !== 1 || !/^\d+$/.test(words[0]) || Number(words[0]) > max) throw new Error(kind === 'bend' ? t('bend <0 to 16383> (8192 is no bend)') : t('pressure <0 to 127>'));   // i18n: how the message is written: "bend" and "pressure" are typed as they are
     return withCh({ kind, value: Number(words[0]) });
   }
   const nums = words.map((w) => (/^\d+$/.test(w) && Number(w) <= 127 ? Number(w) : NaN));
-  if (nums.some(Number.isNaN)) throw new Error('MIDI numbers are 0 to 127');
-  if (nums.length < 1 || nums.length > 2 || (kind === 'pc' && nums.length > 1)) throw new Error(({ note: 'note <number> [velocity]', noteoff: 'note off <number>', pc: 'pc <program>', cc: 'cc <controller> <value>', kp: 'key pressure <note> <value>' } as Record<string, string>)[kind]);
+  if (nums.some(Number.isNaN)) throw new Error(t('MIDI numbers are 0 to 127'));
+  if (nums.length < 1 || nums.length > 2 || (kind === 'pc' && nums.length > 1)) throw new Error(usage(kind));
   return withCh({ kind, number: nums[0], ...(nums.length > 1 ? { value: nums[1] } : {}) });
 }
 
@@ -96,8 +113,8 @@ function encode(msg: MidiMessage): number[] {
     case 'note': return [0x90 | ch, msg.number, msg.value === undefined ? 100 : msg.value];
     case 'noteoff': return [0x80 | ch, msg.number, msg.value === undefined ? 0 : msg.value];
     case 'pc': return [0xc0 | ch, msg.number];
-    case 'cc': if (msg.value === undefined) throw new Error('cc <controller> <value>'); return [0xb0 | ch, msg.number, msg.value];
-    case 'kp': if (msg.value === undefined) throw new Error('key pressure <note> <value>'); return [0xa0 | ch, msg.number, msg.value];
+    case 'cc': if (msg.value === undefined) throw new Error(usage('cc')); return [0xb0 | ch, msg.number, msg.value];
+    case 'kp': if (msg.value === undefined) throw new Error(usage('kp')); return [0xa0 | ch, msg.number, msg.value];
     case 'cp': return [0xd0 | ch, msg.value];
     case 'bend': return [0xe0 | ch, msg.value & 0x7f, (msg.value >> 7) & 0x7f];      // the low seven bits go first
     case 'msc': {
@@ -109,7 +126,7 @@ function encode(msg: MidiMessage): number[] {
       return [0xf0, 0x7f, msg.device === undefined ? 0x7f : msg.device, 0x02, MSC_FORMATS[msg.format || 'lighting'], MSC_COMMANDS[msg.command], ...data, 0xf7];
     }
     case 'raw': return [...msg.bytes];
-    default: throw new Error('not a MIDI message');
+    default: throw new Error(t('not a MIDI message'));
   }
 }
 

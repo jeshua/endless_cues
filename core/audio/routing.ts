@@ -92,6 +92,7 @@ function describe(matrix: MatrixRow[] | null | undefined) {
 
 /** A cue's eq as the show keeps it (four bands now: core/audio/chain.ts, which the sound window loads too). */
 import { cleanEq } from './chain';
+import { t, tn } from '../i18n/i18n';
 
 const FX_DEFAULTS = {
   reverb: { secs: 1.8, db: -6, out: 1 },                    // how long the room rings, the return's level, the pair it comes back on
@@ -156,14 +157,15 @@ function lost(doc: ShowDoc, have: unknown) {
   const walk = (cues: Cue[] | undefined) => {
     for (const c of cues || []) {
       const gone = outputsOf(c.outputs).filter((o) => o > top);
-      if (gone.length) out.push({ id: c.id, level: 'warning', why: `it is sent to output${gone.length === 1 ? '' : 's'} ${gone.join(', ')}, and this device has ${n}: it is silent there` });
+      if (gone.length) out.push({ id: c.id, level: 'warning', why: tn(gone.length, 'it is sent to output {outputs}, and this device has {have}: it is silent there', 'it is sent to outputs {outputs}, and this device has {have}: it is silent there', { outputs: gone.join(', '), have: n }) });
       if (c.children) walk(c.children);
     }
   };
   for (const l of doc.lists || []) walk(l.cues);
   const s = settingsOf(doc.settings && doc.settings.audio);
-  if (s.audition && s.audition + 1 > top) out.push({ id: null, level: 'warning', why: `Audition (V) is sent to outputs ${s.audition}–${s.audition + 1}, and this device has ${n}: an auditioned cue is silent` });
-  for (const k of ['reverb', 'delay'] as const) if (Object.values(s.sends).some((x) => x[k] != null) && s.fx[k].out + 1 > top) out.push({ id: null, level: 'warning', why: `The ${k} comes back on outputs ${s.fx[k].out}–${s.fx[k].out + 1}, and this device has ${n}: it is silent` });
+  if (s.audition && s.audition + 1 > top) out.push({ id: null, level: 'warning', why: t('Audition (V) is sent to outputs {from}–{to}, and this device has {have}: an auditioned cue is silent', { from: s.audition, to: s.audition + 1, have: n }) });
+  for (const k of ['reverb', 'delay'] as const) if (Object.values(s.sends).some((x) => x[k] != null) && s.fx[k].out + 1 > top) out.push({ id: null, level: 'warning', why: (k === 'reverb' ? t('The reverb comes back on outputs {from}–{to}, and this device has {have}: it is silent', { from: s.fx[k].out, to: s.fx[k].out + 1, have: n }) : t('The delay comes back on outputs {from}–{to}, and this device has {have}: it is silent', { from: s.fx[k].out, to: s.fx[k].out + 1, have: n })) });
+
   return out;
 }
 

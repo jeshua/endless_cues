@@ -11,6 +11,7 @@
  * A prefix forces the type when a device is particular: i:1  f:1  d:1  s:1  s:"two words".
  * OSC 1.1's arguments with no value are written as QLab writes them: \T true, \F false, \I impulse, \N null.
  */
+import { t } from '../i18n/i18n';
 
 /** An argument with its OSC type tag: { type: 'i', value: 1 } (T, F, I and N have no value). */
 export interface OscTyped { type: string; value?: unknown }
@@ -26,14 +27,15 @@ const str = (s: unknown) => pad(Buffer.from(String(s), 'utf8'));
 function parseText(text: unknown): { address: string; args: OscTyped[] } {
   const parts = String(text).trim().match(/(?:[ifsd]:)?"[^"]*"|\S+/g) || [];
   const address = parts.shift();
-  if (!address || !address.startsWith('/')) throw new Error(`not an OSC address: ${text}`);
+  if (!address || !address.startsWith('/')) throw new Error(t('not an OSC address: {text}', { text: String(text) }));
   const unquote = (p: string) => (p.startsWith('"') && p.endsWith('"') && p.length > 1 ? p.slice(1, -1) : p);
   const args = parts.map((p): OscTyped => {
     const forced = p.match(/^([ifsd]):([\s\S]*)$/);
     if (forced) {
       if (forced[1] === 's') return { type: 's', value: unquote(forced[2]) };
       const n = Number(forced[2]);
-      if (!Number.isFinite(n)) throw new Error(`${p}: not a number`);
+      if (!Number.isFinite(n)) throw new Error(t('{text}: not a number', { text: p }));
+
       return { type: forced[1], value: forced[1] === 'i' ? Math.round(n) : n };
     }
     if (/^\\[TFIN]$/.test(p)) return { type: p[1] };

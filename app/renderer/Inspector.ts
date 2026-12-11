@@ -1,6 +1,6 @@
 // The inspector: the selected cue's settings, drawn from the cue-type table (core/show/cue-types.ts), so a
 // new field or cue type appears here without this file changing.
-import { html, useState, useEffect, useLayoutEffect, useRef, ec, cmd, edit, setCue, clock, db, cx, mod, keys, parseTime } from './lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef, ec, cmd, edit, setCue, clock, db, cx, mod, keys, parseTime, t, tn } from './lib.js';
 import * as Tidy from './tidy.js';
 import { Waveform, Was, usePin, PinControls } from './Sidebar.js';
 import { Matrix, EqBands } from './Routing.js';
@@ -59,15 +59,24 @@ function CommandPicker({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) 
     setCue(cue.id, props, 'network command');
   };
   return html`<div class="cmdpick">
-    <div><label>${device.label.split(' (')[0]} command</label><select style="width:210px" value=${cmdId} onChange=${(e: Event) => { setCmdId((e.target as HTMLSelectElement).value); setVals({}); setFade(false); }}>
-      <option value="">Choose a command…</option>${device.commands.map((x) => html`<option value=${x.id}>${x.label}</option>`)}</select></div>
-    ${c ? c.params.map((p) => html`<div title=${p.help || ''}><label>${fade && c.fade === p.key ? `${p.label}: fade to` : p.label}</label><input type="text" class="mono" style="width:120px" value=${vals[p.key] ?? ''} placeholder=${String(p.default)} onInput=${(e: InputEvent) => setVals({ ...vals, [p.key]: (e.target as HTMLInputElement).value })} /></div>`) : null}
-    ${c && c.fade ? html`<div title="Fade the value over a time"><label>Fade it</label><button class=${cx('switch', fade && 'on')} onClick=${() => setFade(!fade)}></button></div>` : null}
-    ${c ? html`<button class="btn primary" onClick=${use} title=${compose()}>Write the message</button>` : null}
+    <div><label>${t('{device} command', { device: device.label.split(' (')[0] })}</label><select style="width:210px" value=${cmdId} onChange=${(e: Event) => { setCmdId((e.target as HTMLSelectElement).value); setVals({}); setFade(false); }}>
+      <option value="">${t('Choose a command…')}</option>${device.commands.map((x) => html`<option value=${x.id}>${x.label}</option>`)}</select></div>
+    ${c ? c.params.map((p) => html`<div title=${p.help || ''}><label>${fade && c.fade === p.key ? t('{setting}: fade to', { setting: p.label }) : p.label}</label><input type="text" class="mono" style="width:120px" value=${vals[p.key] ?? ''} placeholder=${String(p.default)} onInput=${(e: InputEvent) => setVals({ ...vals, [p.key]: (e.target as HTMLInputElement).value })} /></div>`) : null}
+    ${c && c.fade ? html`<div title=${t('Fade the value over a time')}><label>${t('Fade it')}</label><button class=${cx('switch', fade && 'on')} onClick=${() => setFade(!fade)}></button></div>` : null}
+    ${c ? html`<button class="btn primary" onClick=${use} title=${compose()}>${t('Write the message')}</button>` : null}
   </div>`;
 }
 
-const TRIGGER_KIND: Record<string, string> = { hotkey: 'The hotkey', osc: 'The OSC trigger', midi: 'The MIDI trigger', clock: 'The clock trigger', timecode: 'The timecode trigger' };
+/** A trigger's kind in words, at the start of a sentence (a function: the language is read when it is drawn). */
+const triggerKind = (k: string) => (({ hotkey: t('The hotkey'), osc: t('The OSC trigger'), midi: t('The MIDI trigger'), clock: t('The clock trigger'), timecode: t('The timecode trigger') } as Record<string, string>)[k] || k);
+
+/** Another cue set off by the same trigger, in a sentence: "The hotkey G is also cue 3’s: one press starts them all." */
+function clashText(x: TriggerRow) {
+  const v = { trigger: triggerKind(x.kind), text: x.text, others: x.clash[0] };
+  if (x.clash.length === 1) return x.kind === 'hotkey' ? t('{trigger} {text} is also {others}’s: one press starts them all.', v) : x.kind === 'clock' || x.kind === 'timecode' ? t('{trigger} {text} is also {others}’s: one moment starts them all.', v) : t('{trigger} {text} is also {others}’s: one message starts them all.', v);
+  const all = { ...v, others: x.clash.join(t(', and ')) };   // i18n: between the names of several cues: "cue 3, and cue 4"
+  return x.kind === 'hotkey' ? t('{trigger} {text} is also {others}: one press starts them all.', all) : x.kind === 'clock' || x.kind === 'timecode' ? t('{trigger} {text} is also {others}: one moment starts them all.', all) : t('{trigger} {text} is also {others}: one message starts them all.', all);
+}
 
 function LearnTrigger({ cue, s, midi }: { cue: Cue; s: State; midi: boolean }) {
   const [waiting, setWaiting] = useState(false);
@@ -80,11 +89,13 @@ function LearnTrigger({ cue, s, midi }: { cue: Cue; s: State; midi: boolean }) {
     if (r && r.learned) setCue(cue.id, midi ? { midiTrigger: r.learned.text } : { oscTrigger: r.learned.text || r.learned.address }, midi ? 'MIDI trigger' : 'OSC trigger');   // with its arguments: a sensor's 1 fires it, its 0 does not
     else if (r && r.error && midi) setWhy(r.error);
   };
-  return html`<button class=${cx('btn small', waiting && 'standby')} onClick=${learn} title=${why || (midi ? 'Then send it from the MIDI device' : `Then send it to UDP port ${s.network.inputPort}`)}>${waiting ? (midi ? 'Waiting for MIDI… (cancel)' : `Waiting on ${s.network.inputPort}… (cancel)`) : why ? 'Nothing came · Learn' : 'Learn'}</button>`;
+  return html`<button class=${cx('btn small', waiting && 'standby')} onClick=${learn} title=${why || (midi ? t('Then send it from the MIDI device') : t('Then send it to UDP port {port}', { port: s.network.inputPort }))}>${waiting ? (midi ? t('Waiting for MIDI… (cancel)') : t('Waiting on {port}… (cancel)', { port: s.network.inputPort })) : why ? t('Nothing came · Learn') : t('Learn')}</button>`;   // i18n: Learn is a verb, a button: listen for the trigger
 }
 
 /** A colour: the six (none, red, orange, yellow, green, blue), and "…" for any other, on the system's colour wheel.
  *  A colour from the wheel is kept as '#rrggbb'; one of the other names (teal, purple…) shows on "…" as it is. */
+/** A colour's name, for its swatch's tooltip (one the palette does not name is shown as it is kept). */
+const colourName = (o: string) => (({ none: t('none'), red: t('red'), orange: t('orange'), yellow: t('yellow'), green: t('green'), blue: t('blue') } as Record<string, string>)[o] || o);   // i18n: a cue's colour, a swatch's tooltip
 function Colours({ f, cur, palette, set }: { f: FieldDef; cur: string; palette: readonly string[]; set: (v: string) => void }) {
   const other = !!cur && cur !== 'none' && !palette.includes(cur);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -97,8 +108,8 @@ function Colours({ f, cur, palette, set }: { f: FieldDef; cur: string; palette: 
     return /^#[0-9a-f]{6}$/i.test(probe) ? probe : '#808080';
   })();
   return html`<div class="swatches" data-swatches=${f.key}>
-    ${palette.map((o) => html`<button class=${cx(cur === o && 'on', o === 'none' && 'none')} style=${o === 'none' ? '' : `background:var(--c-${o})`} title=${o} onClick=${() => set(o)}></button>`)}
-    <label class=${cx('any', other && 'on')} data-colour-any title=${other ? `${cur}. Click for any colour` : 'Any colour'} style=${other ? `background:${Tidy.colorCss(cur)}` : ''}>${other ? '' : '…'}
+    ${palette.map((o) => html`<button class=${cx(cur === o && 'on', o === 'none' && 'none')} style=${o === 'none' ? '' : `background:var(--c-${o})`} title=${colourName(o)} onClick=${() => set(o)}></button>`)}
+    <label class=${cx('any', other && 'on')} data-colour-any title=${other ? t('{colour}. Click for any colour', { colour: cur }) : t('Any colour')} style=${other ? `background:${Tidy.colorCss(cur)}` : ''}>${other ? '' : '…'}
       <input type="color" value=${hex} onInput=${(ev: InputEvent) => picked((ev.target as HTMLInputElement).value)} onChange=${(ev: Event) => picked((ev.target as HTMLInputElement).value, true)} /></label>
   </div>`;
 }
@@ -131,21 +142,21 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
     case 'enum': {
       const cur = value === undefined ? (f.default ?? '') : value;
       control = f.options!.length <= 4
-        ? html`<div class="seg">${f.options!.map((o) => html`<button class=${cx(cur === o && 'on')} onClick=${() => set(o)}>${(f.labels && f.labels[o]) || o || 'none'}</button>`)}</div>`
+        ? html`<div class="seg">${f.options!.map((o) => html`<button class=${cx(cur === o && 'on')} onClick=${() => set(o)}>${(f.labels && f.labels[o] && t(f.labels[o])) || (o ? t(o) : t('none'))}</button>`)}</div>`
         : f.key === 'color' || f.key === 'color2'
           ? html`<${Colours} f=${f} cur=${cur} palette=${info.palette || f.options} set=${set} />`
-          : html`<select value=${cur} onChange=${(ev: Event) => set((ev.target as HTMLSelectElement).value)}>${f.options!.map((o) => html`<option value=${o}>${(f.labels && f.labels[o]) || o || 'none'}</option>`)}</select>`;
+          : html`<select value=${cur} onChange=${(ev: Event) => set((ev.target as HTMLSelectElement).value)}>${f.options!.map((o) => html`<option value=${o}>${(f.labels && f.labels[o] && t(f.labels[o])) || (o ? t(o) : t('none'))}</option>`)}</select>`;
       break;
     }
     case 'cue': {
       const options: Cue[] = [];
       for (const [id, x] of byId) if (!ids.includes(id) && (!f.targets || f.targets.includes(x.cue.type))) options.push(x.cue);
       control = html`<div class="with-unit"><select value=${value || ''} onChange=${(ev: Event) => set((ev.target as HTMLSelectElement).value)}>
-        <option value="">${mixed ? '(mixed)' : '— choose —'}</option>
-        ${value && !byId.has(value) && !(f.lists && s.doc.lists.some((l) => l.id === value)) ? html`<option value=${value}>(missing)</option>` : null}
-        ${f.lists ? s.doc.lists.map((l) => html`<option value=${l.id}>The list “${l.name}”</option>`) : null}
+        <option value="">${mixed ? t('(mixed)') : t('— choose —')}</option>
+        ${value && !byId.has(value) && !(f.lists && s.doc.lists.some((l) => l.id === value)) ? html`<option value=${value}>${t('(missing)')}</option>` : null}
+        ${f.lists ? s.doc.lists.map((l) => html`<option value=${l.id}>${t('The list “{name}”', { name: l.name })}</option>`) : null}
         ${options.map((c) => html`<option value=${c.id}>${c.number ? c.number + ' · ' : ''}${s.labels[c.id]}</option>`)}</select>
-        ${reveal ? html`<button class="btn small" disabled=${!value || !byId.has(value)} onClick=${() => reveal(value)} title=${keys('Select its target (⌘E)')}>Go to</button>` : null}</div>`;
+        ${reveal ? html`<button class="btn small" disabled=${!value || !byId.has(value)} onClick=${() => reveal(value)} title=${keys(t('Select its target (⌘E)'))}>${t('Go to')}</button>` : null}</div>`;
       break;
     }
     case 'bus':
@@ -153,18 +164,18 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
       break;
     case 'input':
       control = html`<select value=${value || ''} onChange=${(ev: Event) => set((ev.target as HTMLSelectElement).value)}>
-        <option value="">This computer’s default input</option>
-        ${value && !(s.mixer.inputs || []).includes(value) ? html`<option value=${value}>${value} (not connected)</option>` : null}
+        <option value="">${t('This computer’s default input')}</option>
+        ${value && !(s.mixer.inputs || []).includes(value) ? html`<option value=${value}>${t('{name} (not connected)', { name: value })}</option>` : null}
         ${(s.mixer.inputs || []).map((n) => html`<option value=${n}>${n}</option>`)}</select>`;
       break;
     case 'camera': {
       // the cameras are known once the stage has been open on this computer; until then (or for one not here) the name is typed
       const known = (s.stage && s.stage.cameras) || [];
       control = known.length ? html`<select value=${value || ''} onChange=${(ev: Event) => set((ev.target as HTMLSelectElement).value)}>
-        <option value="">This computer’s default camera</option>
-        ${value && !known.includes(value) ? html`<option value=${value}>${value} (not connected)</option>` : null}
+        <option value="">${t('This computer’s default camera')}</option>
+        ${value && !known.includes(value) ? html`<option value=${value}>${t('{name} (not connected)', { name: value })}</option>` : null}
         ${known.map((n) => html`<option value=${n}>${n}</option>`)}</select>`
-        : html`<${TextBox} value=${value} placeholder=${mixed ? '(mixed)' : 'the default camera'} onCommit=${set} />`;
+        : html`<${TextBox} value=${value} placeholder=${mixed ? t('(mixed)') : t('the default camera')} onCommit=${set} />`;
       break;
     }
     case 'patch': {
@@ -172,29 +183,29 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
       // (the patches, then the show's devices: a message typed by hand may go to a device too)
       const devs: Device[] = devicesOf(s).filter((d: Device) => d.via !== 'midi');
       control = html`<select value=${value || ''} onChange=${(ev: Event) => set((ev.target as HTMLSelectElement).value)}>
-        <option value="">${patches.length === 1 ? `${patches[0].name} (the only patch)` : patches.length || devs.length ? '— choose —' : 'No patches yet: Settings ▸ Integrations ▸ Network'}</option>
+        <option value="">${patches.length === 1 ? t('{name} (the only patch)', { name: patches[0].name }) : patches.length || devs.length ? t('— choose —') : t('No patches yet: Settings ▸ Integrations ▸ Network')}</option>
         ${patches.map((p) => html`<option value=${p.id}>${p.name} — ${p.host}:${p.port}</option>`)}
-        ${devs.length ? html`<optgroup label="Devices (the Rig)">${devs.map((d) => html`<option value=${d.id}>${d.name}${d.host && d.port ? ` — ${d.host}:${d.port}` : ' — no address yet'}</option>`)}</optgroup>` : null}</select>`;
+        ${devs.length ? html`<optgroup label=${t('Devices (the Rig)')}>${devs.map((d) => html`<option value=${d.id}>${d.name}${d.host && d.port ? ` — ${d.host}:${d.port}` : ` — ${t('no address yet')}`}</option>`)}</optgroup>` : null}</select>`;
       break;
     }
     case 'file':
-      control = html`<div class="with-unit"><${TextBox} mono value=${value} placeholder=${mixed ? '(mixed)' : f.media === 'picture' ? 'media/film.mp4' : f.placeholder || 'media/sound.wav'} onCommit=${set} />
-        <button class="btn small" onClick=${async () => { const r = await ec.app(f.media === 'picture' ? { op: 'pick-picture' } : { op: 'pick-sound', accept: f.accept || '' }); if (r && r.file) set(r.file); }}>Choose…</button></div>`;
+      control = html`<div class="with-unit"><${TextBox} mono value=${value} placeholder=${mixed ? t('(mixed)') : f.media === 'picture' ? 'media/film.mp4' : f.placeholder ? t(f.placeholder) : 'media/sound.wav'} onCommit=${set} />
+        <button class="btn small" onClick=${async () => { const r = await ec.app(f.media === 'picture' ? { op: 'pick-picture' } : { op: 'pick-sound', accept: f.accept || '' }); if (r && r.file) set(r.file); }}>${t('Choose…')}</button></div>`;
       break;
     case 'levels': {
       const lv: Record<string, number> = value || {};
       control = html`<div style="display:grid;gap:4px">${s.doc.settings.audio.buses.map((b) => html`<div class="with-unit"><span class="unit" style="width:70px">${b.name}</span>
-        <${TextBox} mono value=${lv[b.id] ?? ''} placeholder="leave" onCommit=${(v: string) => { const n = { ...lv }; if (v === '') delete n[b.id]; else n[b.id] = Number(v); set(n); }} /><span class="unit">dB</span></div>`)}</div>`;
+        <${TextBox} mono value=${lv[b.id] ?? ''} placeholder=${t('leave')} onCommit=${(v: string) => { const n = { ...lv }; if (v === '') delete n[b.id]; else n[b.id] = Number(v); set(n); }} /><span class="unit">dB</span></div>`)}</div>`;
       break;
     }
     case 'micChanges':
       control = html`<${MicChangesField} value=${value} s=${s} onCommit=${set} />`;
       break;
     case 'longtext':
-      control = html`<${TextBox} area mono=${f.mono} value=${value} placeholder=${mixed ? '(mixed)' : f.placeholder || ''} onCommit=${set} />`;
+      control = html`<${TextBox} area mono=${f.mono} value=${value} placeholder=${mixed ? t('(mixed)') : f.placeholder ? t(f.placeholder) : ''} onCommit=${set} />`;
       break;
     case 'seconds': case 'db': case 'number':
-      control = html`<div class="with-unit"><${TextBox} mono value=${shownValue(f, value)} placeholder=${mixed ? '(mixed)' : f.default !== undefined ? shownValue(f, f.default) : ''} onCommit=${set} />
+      control = html`<div class="with-unit"><${TextBox} mono value=${shownValue(f, value)} placeholder=${mixed ? t('(mixed)') : f.default !== undefined ? shownValue(f, f.default) : ''} onCommit=${set} />
         <span class="unit">${f.kind === 'db' ? 'dB' : f.kind === 'seconds' ? 's' : ''}</span></div>`;
       break;
     case 'matrix':
@@ -216,16 +227,16 @@ function Field({ f, cues, s, byId, info, pending, reveal }: FieldProps) {
       return null;                                  // edited on the Time & Loops tab
     default:
       control = (f.key === 'oscTrigger' || f.key === 'midiTrigger') && cues.length === 1
-        ? html`<div class="with-unit"><${TextBox} mono value=${value} placeholder=${f.key === 'midiTrigger' ? 'note 60' : '/address'} onCommit=${set} /><${LearnTrigger} cue=${first} s=${s} midi=${f.key === 'midiTrigger'} /></div>`
+        ? html`<div class="with-unit"><${TextBox} mono value=${value} placeholder=${f.key === 'midiTrigger' ? t('note 60') : t('/address')} onCommit=${set} /><${LearnTrigger} cue=${first} s=${s} midi=${f.key === 'midiTrigger'} /></div>`
         : f.key === 'number' && cues.length > 1
-          ? html`<input type="text" disabled placeholder=${keys(`${cues.length} cues: use Tools ▸ Renumber (⌘R)`)} />`
-          : html`<${TextBox} mono=${f.mono} value=${value} placeholder=${mixed ? '(mixed)' : f.placeholder || ''} onCommit=${set} />`;
+          ? html`<input type="text" disabled placeholder=${keys(t('{n} cues: use Tools ▸ Renumber (⌘R)', { n: cues.length }))} />`
+          : html`<${TextBox} mono=${f.mono} value=${value} placeholder=${mixed ? t('(mixed)') : f.placeholder ? t(f.placeholder) : ''} onCommit=${set} />`;
   }
   const wide = f.kind === 'shape' || f.tab === 'triggers' || f.kind === 'longtext' || f.key === 'message' || f.key === 'file' || f.kind === 'camera' || f.key === 'color' || f.key === 'color2' || f.kind === 'levels' || f.kind === 'micChanges' || f.kind === 'matrix' || f.kind === 'eq' || f.kind === 'sweep' || f.key === 'oscTrigger' || f.key === 'midiTrigger' || f.key === 'midi' || f.key === 'mode';
   // pending: this field differs from the saved show on at least one of the selected cues
   const changed = cues.map((c) => [c, pending.cues.get(c.id) && pending.cues.get(c.id)!.fields.get(f.key)] as const).filter((x): x is readonly [Cue, PendingFieldOf] => !!x[1]);
   const back = () => edit(changed.map(([c, p]) => ({ op: 'cue.set', id: c.id, props: { [f.key]: p.rawFrom } })), 'put back');
-  return html`<div data-field=${f.key} class=${cx('field', changed.length && 'pending', wide && 'wide', (f.key === 'name' || f.key === 'continue') && 'two', (f.kind === 'longtext' || f.kind === 'levels' || f.kind === 'matrix' || f.kind === 'sweep') && 'top')} ><label>${f.label}${f.tip ? html`<${Info} text=${f.tip} />` : null}${changed.length ? html`<${Was} was=${changed.length === 1 ? changed[0][1].from : 'several values'} onBack=${back} />` : null}</label>${control}</div>`;
+  return html`<div data-field=${f.key} class=${cx('field', changed.length && 'pending', wide && 'wide', (f.key === 'name' || f.key === 'continue') && 'two', (f.kind === 'longtext' || f.kind === 'levels' || f.kind === 'matrix' || f.kind === 'sweep') && 'top')} ><label>${t(f.label)}${f.tip ? html`<${Info} text=${t(f.tip)} />` : null}${changed.length ? html`<${Was} was=${changed.length === 1 ? changed[0][1].from : t('several values')} onBack=${back} />` : null}</label>${control}</div>`;
 }
 
 /** An audio cue's own tab opens on its waveform: the Volume line (and the menu of its other lines) and the markers,
@@ -236,7 +247,7 @@ function AudioWave({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
   const pin = usePin(a);
   if (!cue.file) return null;
   return html`<div class="field wide audio-wave" data-audio-wave>
-    <${WaveEdit} cue=${cue} duration=${dur} active=${a} pin=${pin.t} locked=${s.mode === 'show'} tools=${(info && info.sound && info.sound.tools) || []} onPick=${(t: number) => { if (a) pin.place(t); }} />
+    <${WaveEdit} cue=${cue} duration=${dur} active=${a} pin=${pin.t} locked=${s.mode === 'show'} tools=${(info && info.sound && info.sound.tools) || []} onPick=${(at: number) => { if (a) pin.place(at); }} />
     ${a ? html`<${PinControls} a=${a} pin=${pin} />` : null}
   </div>`;
 }
@@ -262,7 +273,7 @@ function TimeAndLoops({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
     setFinding(true);
     const r = await cmd({ op: 'tempo-find', ids: [cue.id], again: !!cue.tempo });
     setFinding(false);
-    setTempoSaid(!r || r.error ? '' : r.found ? '' : 'No steady tempo found.');
+    setTempoSaid(!r || r.error ? '' : r.found ? '' : t('No steady tempo found.'));
   };
   // Find loops: the stretches of this sound that go round cleanly, added as regions (one edit; Undo takes them away)
   const [looking, setLooking] = useState(false);
@@ -272,52 +283,52 @@ function TimeAndLoops({ cue, s, info }: { cue: Cue; s: State; info: AppInfo }) {
     setLooking(true); setLoopsSaid('');
     const r = await cmd({ op: 'loops-find', id: cue.id });
     setLooking(false);
-    setLoopsSaid(!r || r.error ? (r && r.error) || '' : r.found ? '' : 'No clean loops found.');
+    setLoopsSaid(!r || r.error ? (r && r.error) || '' : r.found ? '' : t('No clean loops found.'));
   };
   const where = typed !== null && Number.isFinite(typed) && typed >= 0 ? typed : (pin.t ?? pos ?? 0);
   const addMarker = () => { setCue(cue.id, { markers: [...markers, { at: r2(where), name: name.trim() || `Marker ${markers.length + 1}` }] }, 'add marker'); setName(''); setAt(''); };
   // a region's count: a number goes round that many times; ∞ goes round until let go; empty waits for L
-  const setCount = (i: number, v: string) => { const t = String(v).trim().toLowerCase(), n = Math.round(Number(t)); const hold = ['∞', 'inf', 'hold', 'forever', '0'].includes(t);
+  const setCount = (i: number, v: string) => { const typed = String(v).trim().toLowerCase(), n = Math.round(Number(typed)); const hold = ['∞', 'inf', 'hold', 'forever', '0'].includes(typed);
     setCue(cue.id, { loops: loops.map((x: Region, k: number) => { if (k !== i) return x; const { count, hold: _h, ...rest } = x; return { ...rest, ...(hold ? { hold: true } : n > 1 ? { count: n } : {}) }; }) }, 'loop count'); };
   return html`<div style="display:grid;gap:10px">
-    <${WaveEdit} cue=${cue} duration=${dur} active=${a} pin=${pin.t} locked=${s.mode === 'show'} tools=${(info && info.sound && info.sound.tools) || []} onPick=${(t: number) => (a ? pin.place(t) : setAt(clock(r2(t), 2)))} />
+    <${WaveEdit} cue=${cue} duration=${dur} active=${a} pin=${pin.t} locked=${s.mode === 'show'} tools=${(info && info.sound && info.sound.tools) || []} onPick=${(at: number) => (a ? pin.place(at) : setAt(clock(r2(at), 2)))} />
     ${a ? html`<${PinControls} a=${a} pin=${pin} />` : null}
-    ${a || cue.hasGrid ? html`<div class="dim" style="font-size:12px">${a ? 'Click a loop to hold it; again to let go.' : ''}${cue.hasGrid ? ' Has a beat grid.' : ''}${a && a.rate && a.rate !== 1 ? ` Rate ×${Math.round(a.rate * 100) / 100}.` : ''}</div>` : null}
+    ${a || cue.hasGrid ? html`<div class="dim" style="font-size:12px">${[a ? t('Click a loop to hold it; again to let go.') : '', cue.hasGrid ? t('Has a beat grid.') : '', a && a.rate && a.rate !== 1 ? t('Rate ×{rate}.', { rate: Math.round(a.rate * 100) / 100 }) : ''].filter(Boolean).join(' ')}</div>` : null}
     <div class="form">
-      <div class="field wide"><label>Start · End</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+      <div class="field wide"><label>${t('Start · End')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
         <${TextBox} mono style="width:76px" value=${cue.from ? clock(cue.from, 2) : ''} placeholder="0:00.00" onCommit=${(v: string) => setCue(cue.id, { from: v === '' ? null : v }, 'start at')} />
-        <span class="dim">to</span>
-        <${TextBox} mono style="width:76px" value=${cue.cutAt ? clock(cue.cutAt, 2) : ''} placeholder=${dur ? clock(dur, 2) : 'the end'} onCommit=${(v: string) => setCue(cue.id, { cutAt: v === '' ? null : v }, 'end at')} /></div></div>
-      <div class="field wide" data-tempo><label>Tempo</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-        ${cue.tempo ? html`<span class="chip">${(Math.round(cue.tempo.bpm * 100) / 100).toFixed(2)} bpm${cue.tempo.sections && cue.tempo.sections.length ? ` · ${cue.tempo.sections.length} change${cue.tempo.sections.length === 1 ? '' : 's'}` : ''}</span>` : null}
-        <button class="btn small" data-find-tempo disabled=${finding || !cue.file || s.mode === 'show'} onClick=${findTempo} title="Listen for this sound’s beat">${finding ? 'Listening…' : cue.tempo ? 'Find again' : 'Find the tempo'}</button>
-        ${cue.tempo ? html`<button class="btn ghost small" disabled=${s.mode === 'show'} onClick=${() => setCue(cue.id, { tempo: null }, 'tempo removed')} title="Forget its tempo">Remove</button>` : null}
-        <span class="dim">${tempoSaid || (cue.tempo ? '' : 'Only needed to move on the beat.')}</span></div>
+        <span class="dim">${t('to')}</span>
+        <${TextBox} mono style="width:76px" value=${cue.cutAt ? clock(cue.cutAt, 2) : ''} placeholder=${dur ? clock(dur, 2) : t('the end')} onCommit=${(v: string) => setCue(cue.id, { cutAt: v === '' ? null : v }, 'end at')} /></div></div>
+      <div class="field wide" data-tempo><label>${t('Tempo')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        ${cue.tempo ? html`<span class="chip">${(Math.round(cue.tempo.bpm * 100) / 100).toFixed(2)} bpm${cue.tempo.sections && cue.tempo.sections.length ? ` · ${tn(cue.tempo.sections.length, '{n} change', '{n} changes')}` : ''}</span>` : null}
+        <button class="btn small" data-find-tempo disabled=${finding || !cue.file || s.mode === 'show'} onClick=${findTempo} title=${t('Listen for this sound’s beat')}>${finding ? t('Listening…') : cue.tempo ? t('Find again') : t('Find the tempo')}</button>
+        ${cue.tempo ? html`<button class="btn ghost small" disabled=${s.mode === 'show'} onClick=${() => setCue(cue.id, { tempo: null }, 'tempo removed')} title=${t('Forget its tempo')}>${t('Remove')}</button>` : null}
+        <span class="dim">${tempoSaid || (cue.tempo ? '' : t('Only needed to move on the beat.'))}</span></div>
         ${cue.tempo ? html`<div style="margin-top:6px"><${TempoFix} cue=${cue} at=${where} playing=${!!a} locked=${s.mode === 'show'} /></div>` : null}</div>
-      <div class="field wide"><label>Markers</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-        <input type="text" style="width:130px" placeholder="marker name" value=${name} onInput=${(e: InputEvent) => setName((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addMarker(); }} />
-        <span class="dim">at</span>
-        <input type="text" class="mono" data-marker-at style="width:76px" title="Empty: where it is now" placeholder=${clock(pin.t ?? pos ?? 0, 2)} value=${at} onInput=${(e: InputEvent) => setAt((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addMarker(); }} />
-        <button class="btn small" onClick=${addMarker}>Add marker</button>
-        ${!a && typed != null && Number.isFinite(typed) ? html`<button class="btn small" onClick=${() => { setCue(cue.id, { from: r2(typed) }, 'start at'); setAt(''); }}>Start here</button><button class="btn small" onClick=${() => { setCue(cue.id, { cutAt: r2(typed) }, 'end at'); setAt(''); }}>End here</button>` : null}</div>
-        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px">${markers.length > 1 && s.mode !== 'show' ? html`<button class="btn ghost small" data-markers-clear onClick=${() => setCue(cue.id, { markers: [] }, 'remove all markers')}>Remove all</button>` : null}${markers.map((m, i) => html`<span class="chip">${clock(m.at, 2)} ${m.name}<button class="btn ghost small icon" style="width:16px;height:16px" onClick=${() => setCue(cue.id, { markers: markers.filter((_, j) => j !== i) }, 'remove marker')}>×</button></span>`)}</div></div>
-      <div class="field wide"><label>Loop regions</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-        ${loops.length ? loops.map((g, i) => html`<span class="chip" style="height:26px">${g.name || `Loop ${i + 1}`} · ${clock(g.start, 2)}–${clock(g.end, 2)} · round
-          <${TextBox} mono style="width:44px;height:20px;padding:0 4px;text-align:center" placeholder="on L" value=${g.hold ? '∞' : g.count || ''} onCommit=${(v: string) => setCount(i, v)} />
+      <div class="field wide"><label>${t('Markers')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        <input type="text" style="width:130px" placeholder=${t('marker name')} value=${name} onInput=${(e: InputEvent) => setName((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addMarker(); }} />
+        <span class="dim">${t('at')}</span>
+        <input type="text" class="mono" data-marker-at style="width:76px" title=${t('Empty: where it is now')} placeholder=${clock(pin.t ?? pos ?? 0, 2)} value=${at} onInput=${(e: InputEvent) => setAt((e.target as HTMLInputElement).value)} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addMarker(); }} />
+        <button class="btn small" onClick=${addMarker}>${t('Add marker')}</button>
+        ${!a && typed != null && Number.isFinite(typed) ? html`<button class="btn small" onClick=${() => { setCue(cue.id, { from: r2(typed) }, 'start at'); setAt(''); }}>${t('Start here')}</button><button class="btn small" onClick=${() => { setCue(cue.id, { cutAt: r2(typed) }, 'end at'); setAt(''); }}>${t('End here')}</button>` : null}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px">${markers.length > 1 && s.mode !== 'show' ? html`<button class="btn ghost small" data-markers-clear onClick=${() => setCue(cue.id, { markers: [] }, 'remove all markers')}>${t('Remove all')}</button>` : null}${markers.map((m, i) => html`<span class="chip">${clock(m.at, 2)} ${m.name}<button class="btn ghost small icon" style="width:16px;height:16px" onClick=${() => setCue(cue.id, { markers: markers.filter((_, j) => j !== i) }, 'remove marker')}>×</button></span>`)}</div></div>
+      <div class="field wide"><label>${t('Loop regions')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+        ${loops.length ? loops.map((g, i) => html`<span class="chip" style="height:26px">${g.name || t('Loop {n}', { n: i + 1 })} · ${clock(g.start, 2)}–${clock(g.end, 2)} · ${t('round')}
+          <${TextBox} mono style="width:44px;height:20px;padding:0 4px;text-align:center" placeholder=${t('on L')} value=${g.hold ? '∞' : g.count || ''} onCommit=${(v: string) => setCount(i, v)} />
           <button class="btn ghost small icon" style="width:16px;height:16px" onClick=${() => setCue(cue.id, { loops: loops.filter((_, j) => j !== i) }, 'remove loop')}>×</button></span>`)
-          : html`<span class="dim">None.</span>`}
-        <span class="dim">from</span><input type="text" class="mono" data-region-from style="width:70px" placeholder="0:30" value=${reg.from} onInput=${(e: InputEvent) => setReg({ ...reg, from: (e.target as HTMLInputElement).value })} />
-        <span class="dim">to</span><input type="text" class="mono" data-region-to style="width:70px" placeholder="0:38" value=${reg.to} onInput=${(e: InputEvent) => setReg({ ...reg, to: (e.target as HTMLInputElement).value })} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addRegion(); }} />
-        <button class="btn small" disabled=${!(parseTime(reg.to) > parseTime(reg.from) && parseTime(reg.from) >= 0)} onClick=${addRegion}>Add region</button>
-        <button class="btn small" data-find-loops disabled=${looking || !cue.file || s.mode === 'show'} onClick=${findLoops} title="Listen for stretches of this sound that go round cleanly, and add them as loop regions">${looking ? 'Listening…' : 'Find loops'}</button>
+          : html`<span class="dim">${t('None.')}</span>`}
+        <span class="dim">${t('from')}</span><input type="text" class="mono" data-region-from style="width:70px" placeholder="0:30" value=${reg.from} onInput=${(e: InputEvent) => setReg({ ...reg, from: (e.target as HTMLInputElement).value })} />
+        <span class="dim">${t('to')}</span><input type="text" class="mono" data-region-to style="width:70px" placeholder="0:38" value=${reg.to} onInput=${(e: InputEvent) => setReg({ ...reg, to: (e.target as HTMLInputElement).value })} onKeyDown=${(e: KeyboardEvent) => { if (e.key === 'Enter') addRegion(); }} />
+        <button class="btn small" disabled=${!(parseTime(reg.to) > parseTime(reg.from) && parseTime(reg.from) >= 0)} onClick=${addRegion}>${t('Add region')}</button>
+        <button class="btn small" data-find-loops disabled=${looking || !cue.file || s.mode === 'show'} onClick=${findLoops} title=${t('Listen for stretches of this sound that go round cleanly, and add them as loop regions')}>${looking ? t('Listening…') : t('Find loops')}</button>
         ${loopsSaid ? html`<span class="dim">${loopsSaid}</span>` : null}
-        ${markers.length >= 2 && html`<button class="btn small" title="One region between each pair of markers" onClick=${() => setCue(cue.id, { loops: markers.slice(0, -1).map((m, i) => ({ start: m.at, end: markers[i + 1].at, name: m.name })) }, 'loops from markers')}>Make from markers</button>`}
+        ${markers.length >= 2 && html`<button class="btn small" title=${t('One region between each pair of markers')} onClick=${() => setCue(cue.id, { loops: markers.slice(0, -1).map((m, i) => ({ start: m.at, end: markers[i + 1].at, name: m.name })) }, 'loops from markers')}>${t('Make from markers')}</button>`}
       </div></div>
-      ${loops.length ? html`<div class="field wide"><label></label><span class="dim"><b>Round:</b> a number, <b>∞</b> until let go (L), or empty: only on L.</span></div>` : null}
-      <div class="field wide"><label>Whole sound</label><div style="display:flex;gap:8px;align-items:center">
-        <button class=${cx('switch', cue.loop && 'on')} onClick=${() => setCue(cue.id, { loop: !cue.loop }, 'loop')}></button><span class="dim">Loops Start to End.</span></div></div>
-      ${cue.loop ? null : html`<div class="field wide"><label>Play count</label><div style="display:flex;gap:8px;align-items:center">
-        <${TextBox} mono style="width:44px" placeholder="1" value=${cue.plays! > 1 ? cue.plays : ''} onCommit=${(v: string) => { const n = Math.round(Number(v)); setCue(cue.id, { plays: n > 1 ? n : null }, 'play count'); }} /><span class="dim">times, then stops</span></div></div>`}
+      ${loops.length ? html`<div class="field wide"><label></label><span class="dim"><b>${t('Round:')}</b> ${t('a number, ∞ until let go (L), or empty: only on L.')}</span></div>` : null}
+      <div class="field wide"><label>${t('Whole sound')}</label><div style="display:flex;gap:8px;align-items:center">
+        <button class=${cx('switch', cue.loop && 'on')} onClick=${() => setCue(cue.id, { loop: !cue.loop }, 'loop')}></button><span class="dim">${t('Loops Start to End.')}</span></div></div>
+      ${cue.loop ? null : html`<div class="field wide"><label>${t('Play count')}</label><div style="display:flex;gap:8px;align-items:center">
+        <${TextBox} mono style="width:44px" placeholder="1" value=${cue.plays! > 1 ? cue.plays : ''} onCommit=${(v: string) => { const n = Math.round(Number(v)); setCue(cue.id, { plays: n > 1 ? n : null }, 'play count'); }} /><span class="dim">${t('times, then stops')}</span></div></div>`}
     </div>
   </div>`;
 }
@@ -327,11 +338,11 @@ function FadeTools({ cue, s }: { cue: Cue; s: State }) {
   const [said, setSaid] = useState('');
   useEffect(() => setSaid(''), [cue.id]);
   const playing = s.engine.active.some((x) => x.kind === 'audio' && (x.id === cue.target || x.parent === cue.target));
-  const fromTarget = async () => { const r = await cmd({ op: 'fade-from-target', id: cue.id }); if (r && !r.error) setSaid(`Level set to ${db(Math.round(r.db * 10) / 10)}: ${r.playing ? 'where its target is now' : 'its target’s own level'}.`); };
-  const revert = async () => { const r = await cmd({ op: 'revert-fade', id: cue.id }); if (r && r.reverted) setSaid(`Put back: ${r.reverted === 1 ? 'its target is' : `${r.reverted} sounds are`} as before this fade.`); };
-  return html`<div class="field wide" data-fadetools><label>Actions</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
-    <button class="btn small" disabled=${!cue.target} onClick=${fromTarget} title=${playing ? 'To level: where the target is now' : 'To level: the target’s own level'}>Set level from target</button>
-    <button class="btn small" disabled=${!cue.target} onClick=${revert} title="Put back what it last faded, over 0.5 s. Not a stopped sound.">Revert fade</button>
+  const fromTarget = async () => { const r = await cmd({ op: 'fade-from-target', id: cue.id }); if (r && !r.error) setSaid(r.playing ? t('Level set to {level}: where its target is now.', { level: db(Math.round(r.db * 10) / 10) }) : t('Level set to {level}: its target’s own level.', { level: db(Math.round(r.db * 10) / 10) })); };
+  const revert = async () => { const r = await cmd({ op: 'revert-fade', id: cue.id }); if (r && r.reverted) setSaid(tn(r.reverted, 'Put back: its target is as before this fade.', 'Put back: {n} sounds are as before this fade.')); };
+  return html`<div class="field wide" data-fadetools><label>${t('Actions')}</label><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+    <button class="btn small" disabled=${!cue.target} onClick=${fromTarget} title=${playing ? t('To level: where the target is now') : t('To level: the target’s own level')}>${t('Set level from target')}</button>
+    <button class="btn small" disabled=${!cue.target} onClick=${revert} title=${t('Put back what it last faded, over 0.5 s. Not a stopped sound.')}>${t('Revert fade')}</button>
     ${said ? html`<span class="dim">${said}</span>` : null}</div></div>`;
 }
 
@@ -350,7 +361,7 @@ export function Info({ text }: { text: string }) {
     window.addEventListener('pointerdown', away, true); window.addEventListener('keydown', esc, true);
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', esc, true); };
   }, [open]);
-  return html`<span class="info" ref=${me}><button type="button" class=${cx('info-btn', open && 'on')} data-info aria-label="What is this?" aria-expanded=${!!open}
+  return html`<span class="info" ref=${me}><button type="button" class=${cx('info-btn', open && 'on')} data-info aria-label=${t('What is this?')} aria-expanded=${!!open}
       onClick=${(e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); setOpen(open ? null : place(e.currentTarget as HTMLElement)); }}>i</button>
     ${open ? html`<span class="info-pop" role="note" style=${open}>${text}</span>` : null}</span>`;
 }
@@ -368,8 +379,8 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
   // a key asked for a field (O: notes, T: target): its tab comes forward and the field takes the keyboard
   useEffect(() => {
     if (!focus || !selected.length) return;
-    const t: TypeDef | null = selected.every((c) => c.type === selected[0].type) ? info.types[selected[0].type] : null;
-    const inType = t && t.fields.find((f) => f.key === focus.key);
+    const ty: TypeDef | null = selected.every((c) => c.type === selected[0].type) ? info.types[selected[0].type] : null;
+    const inType = ty && ty.fields.find((f) => f.key === focus.key);
     const f: FieldDef | undefined = inType || info.common.find((x: FieldDef) => x.key === focus.key);
     if (!f) return;
     setTab(inType ? 'type' : f.tab || 'basics');
@@ -390,18 +401,18 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
   }, []);
   const type = selected.length && selected.every((c) => c.type === selected[0].type) ? selected[0].type : null;
   const def: TypeDef | null = type ? info.types[type] : null;
-  const tabs: [string, string][] = [['basics', 'Basics']];
-  if (def && def.fields.some((f) => !f.hidden && !['markers', 'regions'].includes(f.kind))) tabs.push(['type', def.label]);
-  if (type === 'audio' && selected.length === 1) tabs.push(['time', 'Time & Loops']);
+  const tabs: [string, string][] = [['basics', t('Basics')]];
+  if (def && def.fields.some((f) => !f.hidden && !['markers', 'regions'].includes(f.kind))) tabs.push(['type', t(def.label)]);
+  if (type === 'audio' && selected.length === 1) tabs.push(['time', t('Time & Loops')]);
   // what one sound is played through (its chain of tools and its eq) has a tab of its own; it says how many are in
-  if (def && selected.length === 1 && def.fields.some((f) => f.kind === 'chain')) { const n = chainCount(selected[0]); tabs.push(['design', `Sound design${selected[0].chain && selected[0].chain.bypass ? ' (bypassed)' : n ? ` (${n})` : ''}`]); }
+  if (def && selected.length === 1 && def.fields.some((f) => f.kind === 'chain')) { const n = chainCount(selected[0]); tabs.push(['design', selected[0].chain && selected[0].chain.bypass ? t('Sound design (bypassed)') : n ? t('Sound design ({n})', { n }) : t('Sound design')]); }
   // what starts a cue besides GO has a tab of its own; it says how many the selection has
   const trigFields: FieldDef[] = info.common.filter((f: FieldDef) => f.tab === 'triggers');
   const trigCount = trigFields.filter((f) => f.key !== 'secondTrigger' && f.key !== 'secondOnRelease').filter((f) => selected.some((c) => c[f.key] !== undefined && c[f.key] !== '')).length;
   // (a section heading never plays: nothing can start it)
-  if (!(def && def.heading)) tabs.push(['triggers', `Triggers${trigCount ? ` (${trigCount})` : ''}`]);
-  const cur = tabs.some((t) => t[0] === tab) ? tab : 'basics';
-  if (!selected.length) return html`<div class="inspector" data-inspector><div class="tabs"><button class="on">Inspector</button></div><div class="nothing">Select a cue.</div></div>`;
+  if (!(def && def.heading)) tabs.push(['triggers', trigCount ? t('Triggers ({n})', { n: trigCount }) : t('Triggers')]);
+  const cur = tabs.some((x) => x[0] === tab) ? tab : 'basics';
+  if (!selected.length) return html`<div class="inspector" data-inspector><div class="tabs"><button class="on">${t('Inspector')}</button></div><div class="nothing">${t('Select a cue.')}</div></div>`;
   const probs: { id: string; level: string; why: string }[] = s.problems.filter((p: { id: string }) => selected.some((c) => c.id === p.id));
   // (a field with a `when` shows only while the field it depends on has one of those values: a playlist's settings)
   const shows = (f: FieldDef) => !f.when || Object.entries(f.when).every(([k, vals]) => selected.every((c) => vals.includes(c[k] === undefined ? (def!.fields.find((x) => x.key === k) || { default: undefined }).default : c[k])));
@@ -409,7 +420,7 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
   const aimed = (f: FieldDef) => !f.whenTarget || selected.every((c) => c.target && byId.has(c.target) && f.whenTarget!.includes(byId.get(c.target)!.cue.type));
   const fields: FieldDef[] = cur === 'triggers' ? trigFields : cur === 'basics' ? info.common.filter((f: FieldDef) => !f.tab && !f.hidden && !(def && def.fields.some((x) => x.key === f.key)) && !(def && def.common && !def.common.includes(f.key))) : def!.fields.filter((f) => !f.hidden && !f.tab && shows(f) && aimed(f));
   // on the Triggers tab: whatever else in the show the same key or message would set off
-  const clashes: TriggerRow[] = cur === 'triggers' ? (s.triggers || []).filter((t: TriggerRow) => t.clash.length && selected.some((c) => c.id === t.id)) : [];
+  const clashes: TriggerRow[] = cur === 'triggers' ? (s.triggers || []).filter((x: TriggerRow) => x.clash.length && selected.some((c) => c.id === x.id)) : [];
   // Pre-wait and Post-wait are on Basics only once one is set (a post-wait also with auto-continue, the only time it
   // matters); otherwise they wait under More
   const anySet = (k: 'preWait' | 'postWait') => selected.some((c) => Number(c[k]) > 0);
@@ -417,24 +428,25 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
   const advanced = (f: FieldDef) => (cur === 'basics' && LIFT[f.key] ? !LIFT[f.key]() : f.advanced);
   const basic = fields.filter((f: FieldDef) => !advanced(f)), adv: FieldDef[] = fields.filter(advanced);
   const one = selected.length === 1 ? selected[0] : null;
+  const audition = t('Audition');   // i18n: a verb, a button: play the cue once to check it
   return html`<div class="inspector" data-inspector>
     <div class="tabs">
       ${tabs.map(([id, label]) => html`<button class=${cx(cur === id && 'on')} data-insp-tab=${id} onClick=${() => setTab(id)}>${label}</button>`)}
-      <div class="what">${one ? html`<span>${info.types[one.type].glyph} ${info.types[one.type].summary}</span>` : `${selected.length} cues selected`}
-        ${one && !info.types[one.type].heading && html`<button class="btn small" data-audition onClick=${() => cmd({ op: 'fire', id: one.id })} title="Fire it; the playhead stays (V)">Audition</button>`}</div>
+      <div class="what">${one ? html`<span>${info.types[one.type].glyph} ${t(info.types[one.type].summary)}</span>` : tn(selected.length, '{n} cue selected', '{n} cues selected')}
+        ${one && !info.types[one.type].heading && html`<button class="btn small" data-audition onClick=${() => cmd({ op: 'fire', id: one.id })} title=${t('Fire it; the playhead stays (V)')}>${audition}</button>`}</div>
     </div>
     <div class="insp-body" key=${selected.map((c) => c.id).join()} ref=${body}>
       ${cur === 'design' ? html`<${SoundDesign} cue=${one} s=${s} info=${info} pending=${pending} />` : cur === 'time' ? html`<${TimeAndLoops} cue=${one} s=${s} info=${info} />` : html`<div class="form">
         ${probs.map((p) => html`<div class=${cx('problem', p.level !== 'error' && 'warning')}>${selected.length > 1 ? `${s.labels[p.id]}: ` : ''}${p.why.charAt(0).toUpperCase() + p.why.slice(1)}.</div>`)}
         ${cur === 'type' && type === 'audio' && one ? html`<${AudioWave} cue=${one} s=${s} info=${info} />` : null}
         ${cur === 'type' && type === 'network' && one ? html`<${CommandPicker} cue=${one} s=${s} info=${info} />` : null}
-        ${cur === 'triggers' ? html`<div class="field wide"><label></label><span class="dim">Each fires it; the playhead stays. <button class="btn ghost small" data-all-triggers onClick=${() => openSettings && openSettings('triggers')}>All triggers…</button></span></div>` : null}
+        ${cur === 'triggers' ? html`<div class="field wide"><label></label><span class="dim">${t('Each fires it; the playhead stays.')} <button class="btn ghost small" data-all-triggers onClick=${() => openSettings && openSettings('triggers')}>${t('All triggers…')}</button></span></div>` : null}
         ${basic.map((f) => html`<${Field} key=${f.key} f=${f} cues=${selected} s=${s} byId=${byId} info=${info} pending=${pending} reveal=${reveal} />`)}
-        ${clashes.map((t) => html`<div class="problem warning" key=${t.kind + t.id}>${selected.length > 1 ? `${s.labels[t.id!]}: ` : ''}${TRIGGER_KIND[t.kind]} ${t.text} is also ${t.clash.join(', and ')}${t.clash.length === 1 ? '’s' : ''}: one ${t.kind === 'hotkey' ? 'press' : t.kind === 'clock' || t.kind === 'timecode' ? 'moment' : 'message'} starts them all.</div>`)}
+        ${clashes.map((x) => html`<div class="problem warning" key=${x.kind + x.id}>${selected.length > 1 ? `${s.labels[x.id!]}: ` : ''}${clashText(x)}</div>`)}
         ${cur === 'type' && type === 'fade' && one ? html`<${FadeTools} cue=${one} s=${s} />` : null}
-        ${adv.length > 0 && html`<button class="more" onClick=${() => setMore(!more)}>${more ? '▾' : '▸'} More (${adv.length})</button>`}
+        ${adv.length > 0 && html`<button class="more" onClick=${() => setMore(!more)}>${more ? '▾' : '▸'} ${t('More ({n})', { n: adv.length })}</button>`}
         ${more && adv.map((f) => html`<${Field} key=${f.key} f=${f} cues=${selected} s=${s} byId=${byId} info=${info} pending=${pending} reveal=${reveal} />`)}
-        ${one && !(def && def.heading) && (cur === 'type' || !tabs.some((t) => t[0] === 'type')) ? html`<${Template} cue=${one} s=${s} info=${info} say=${say} />` : null}
+        ${one && !(def && def.heading) && (cur === 'type' || !tabs.some((x) => x[0] === 'type')) ? html`<${Template} cue=${one} s=${s} info=${info} say=${say} />` : null}
       </div>`}
     </div>
   </div>`;
@@ -442,10 +454,10 @@ export function Inspector({ s, info, selected, byId, pending, focus, reveal, say
 
 /** Cue templates: "new Fade cues start like this one". Kept in the show (Settings ▸ Show lists them). */
 function Template({ cue, s, info, say }: { cue: Cue; s: State; info: AppInfo; say?: (text: string) => void }) {
-  const label = info.types[cue.type].label;
+  const label = t(info.types[cue.type].label);
   const has = !!((s.doc.settings.templates || {})[cue.type]);
-  return html`<div class="template"><span class="dim">New ${label} cues${has ? ': from a template' : ''}</span>
-    <button class="btn small" title="All but number, name, notes, target and file"
-      onClick=${async () => { const r = await cmd({ op: 'template', id: cue.id }); if (r && !r.error && say) say(`New ${label} cues will start like this one`); }}>${has ? 'Start like this one instead' : 'Start like this one'}</button>
-    ${has ? html`<button class="btn small" onClick=${async () => { const r = await cmd({ op: 'template', type: cue.type, clear: true }); if (r && !r.error && say) say(`New ${label} cues start plain again`); }}>Clear template</button>` : null}</div>`;
+  return html`<div class="template"><span class="dim">${has ? t('New {type} cues: from a template', { type: label }) : t('New {type} cues', { type: label })}</span>
+    <button class="btn small" title=${t('All but number, name, notes, target and file')}
+      onClick=${async () => { const r = await cmd({ op: 'template', id: cue.id }); if (r && !r.error && say) say(t('New {type} cues will start like this one', { type: label })); }}>${has ? t('Start like this one instead') : t('Start like this one')}</button>
+    ${has ? html`<button class="btn small" onClick=${async () => { const r = await cmd({ op: 'template', type: cue.type, clear: true }); if (r && !r.error && say) say(t('New {type} cues start plain again', { type: label })); }}>${t('Clear template')}</button>` : null}</div>`;
 }

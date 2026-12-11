@@ -22,6 +22,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { t } from '../i18n/i18n';
 
 /** A board the steps know by name: its usual pin, its highest, and the pins to keep off (and why). */
 export interface KitBoard { label: string; name: string; fqbn: string; pin: number; top: number; avoid: Record<number, string>; note?: string }
@@ -84,7 +85,7 @@ const body = (text: string) => text.slice(text.search(/^#define/m));
 
 /** The options as they will be used: defaults filled in, each one checked. */
 function settle(device: KitDevice | null | undefined, options: Record<string, unknown> | null = {}): KitSettings {
-  if (!device || !ID.test(String(device.id || ''))) refuse('firmware is written for a device of the show: it has none with that id');
+  if (!device || !ID.test(String(device.id || ''))) refuse(t('firmware is written for a device of the show: it has none with that id'));
   const o: Record<string, any> = {};
   for (const k of Object.keys(options || {})) if (!OPTIONS.some((f) => f.key === k)) refuse(`there is no option “${k}” (the options: ${OPTIONS.map((f) => f.key).join(', ')})`);
   for (const f of OPTIONS) o[f.key] = options![f.key] === undefined || options![f.key] === null || options![f.key] === '' ? f.default : options![f.key];
@@ -93,13 +94,15 @@ function settle(device: KitDevice | null | undefined, options: Record<string, un
   for (const f of OPTIONS.filter((x) => x.kind === 'enum')) if (!f.options!.includes(o[f.key])) refuse(`${f.key} is one of ${f.options!.join(', ')} (it was given ${JSON.stringify(o[f.key])})`);
   const board = BOARDS[o.board];
   if (o.pin === null) o.pin = board.pin;
-  if (!Number.isInteger(o.pin) || o.pin < 0 || o.pin > board.top) refuse(`pin is a GPIO number, 0 to ${board.top} on this board (it was given ${JSON.stringify(o.pin)})`);
-  if (board.avoid[o.pin]) refuse(`pin ${o.pin} cannot be used on ${board.label}: ${board.avoid[o.pin]}. Use another (${board.pin} is the usual one).`);
-  if (!Number.isInteger(o.count) || o.count < 1 || o.count > 1000) refuse(`count is how many LEDs, 1 to 1000 (it was given ${JSON.stringify(o.count)})`);
-  if (typeof o.ssid !== 'string' || o.ssid.length > 32 || /[\r\n\0]/.test(o.ssid)) refuse('ssid is the network’s name: at most 32 characters, on one line');
+  if (!Number.isInteger(o.pin) || o.pin < 0 || o.pin > board.top) refuse(t('pin is a GPIO number, 0 to {top} on this board (it was given {given})', { top: board.top, given: JSON.stringify(o.pin) }));
+  // (why a pin is refused: the boards' tables, read whole by core/i18n/tables.ts)
+  if (board.avoid[o.pin]) refuse(t('pin {pin} cannot be used on {board}: {why}. Use another ({usual} is the usual one).', { pin: o.pin, board: board.label, why: t(board.avoid[o.pin]), usual: board.pin }));
+  if (!Number.isInteger(o.count) || o.count < 1 || o.count > 1000) refuse(t('count is how many LEDs, 1 to 1000 (it was given {given})', { given: JSON.stringify(o.count) }));
+  if (typeof o.ssid !== 'string' || o.ssid.length > 32 || /[\r\n\0]/.test(o.ssid)) refuse(t('ssid is the network’s name: at most 32 characters, on one line'));
   if (o.address) {
     const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(o.address).trim());
-    if (!m || m.slice(1).some((n) => Number(n) > 255) || Number(m[4]) === 0 || Number(m[4]) === 255) refuse(`address is a fixed address on the show’s network, such as 10.0.0.42 (it was given ${JSON.stringify(o.address)})`);
+    if (!m || m.slice(1).some((n) => Number(n) > 255) || Number(m[4]) === 0 || Number(m[4]) === 255) refuse(t('address is a fixed address on the show’s network, such as 10.0.0.42 (it was given {given})', { given: JSON.stringify(o.address) }));
+
     o.address = m!.slice(1).map(Number).join('.');
   }
   const look: Record<string, any> = { ...OWN_LOOK, ...(o.look && typeof o.look === 'object' ? o.look : {}) };

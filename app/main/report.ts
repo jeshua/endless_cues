@@ -15,6 +15,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import * as R from '../../core/report/report';
 import { createOutbox } from '../../core/report/outbox';
+import { t, tn } from '../../core/i18n/i18n';
 import type { App, BrowserWindow } from 'electron';
 import type { Host } from './host';
 import type { AppConfig } from './main';
@@ -61,7 +62,7 @@ function createReports({ app, mainWindow, host, getConfig, saveConfig, log, logL
     dir: path.join(app.getPath('userData'), 'reports'),
     sendOptions: () => ({ url: url ?? undefined, fetch: fetchImpl, userAgent: `EndlessCues/${version} (${osText})` }),
     log,
-    told: (out) => notice(out.sent.length === 1 ? 'The report kept from before has been sent. Thank you.' : `${out.sent.length} reports kept from before have been sent. Thank you.`, 6000),
+    told: (out) => notice(tn(out.sent.length, 'The report kept from before has been sent. Thank you.', '{n} reports kept from before have been sent. Thank you.'), 6000),
   });
 
   function contextNow(about: { view?: string; selected?: R.About['selected']; issue?: string | null }) {
@@ -80,7 +81,7 @@ function createReports({ app, mainWindow, host, getConfig, saveConfig, log, logL
 
   async function capture(c: Extract<ReportCommand, { op: 'report-capture' }>) {
     const win = mainWindow();
-    if (!win || win.isDestroyed()) return { error: 'No window to take a picture of.' };
+    if (!win || win.isDestroyed()) return { error: t('No window to take a picture of.') };
     let png: Buffer | null = null, size: Electron.Size | null = null;
     // (a window that has not been drawn for a while can give an empty picture, or Chromium's compositor an error
     // while it is busy: it is asked to draw, and asked again)
@@ -114,7 +115,7 @@ function createReports({ app, mainWindow, host, getConfig, saveConfig, log, logL
       capturedAt: taken ? taken.at : new Date().toISOString(), context,
       screenshot: c.picture ? c.screenshot : null, thumbnail: c.picture ? c.thumbnail : null,
     });
-    if ('error' in built) return { refused: built.error, message: built.why ? `Not sent: ${built.why}.` : '' };
+    if ('error' in built) return { refused: built.error, message: built.why ? t('Not sent: {why}.', { why: built.why }) : '' };
     return outbox.submit(built);
   }
 

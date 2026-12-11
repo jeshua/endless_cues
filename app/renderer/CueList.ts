@@ -1,8 +1,8 @@
 // The cue list: QLab's table. Status, type, number, name, target, pre-wait, duration, post-wait, continue.
-import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, ec, cmd, edit, setCue, clock, cx, mod, keys } from './lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, ec, cmd, edit, setCue, clock, cx, mod, keys, t, tn } from './lib.js';
 import * as Tidy from './tidy.js';
 import { SectionRow, foldLike } from './Sections.js';
-import { LV, chainLine, RowLive, useListZoom, LINK_SAYS } from './ListTools.js';
+import { LV, chainLine, RowLive, useListZoom, linkSays } from './ListTools.js';
 import type { ListZoom } from './ListTools.js';
 import type { State, Info, Cue, CueList as List, CueIndex, Row, Active, sectionsIn } from './lib.js';
 import type { Problem } from './Sections.js';
@@ -38,7 +38,7 @@ interface CueListProps {
 /** Where a drag would land on a row. */
 interface Drop { id: string; where: 'before' | 'after' | 'into' | 'target' | 'file' }
 
-const CONTINUE: Record<string, [string, string]> = { 'auto-continue': ['↓', 'Auto-continue: the next fires as this starts'], 'auto-follow': ['⤓', 'Auto-follow: the next fires as this ends'] };
+const CONTINUE: Record<string, [string, () => string]> = { 'auto-continue': ['↓', () => t('Auto-continue: the next fires as this starts')], 'auto-follow': ['⤓', () => t('Auto-follow: the next fires as this ends')] };
 const TIME_LABEL: Record<TimeField, string> = { preWait: 'pre-wait', postWait: 'post-wait', duration: 'duration' };
 /** The cue types whose duration is a field of their own (a sound's is its file's). */
 export const HAS_DURATION = ['fade', 'wait', 'mix', 'network', 'device', 'midi', 'timecode'];
@@ -74,9 +74,9 @@ function proposalAround(changes: PChange[], rows: Row[], listId: string | null, 
 }
 /** The words of a change on its line: the fields old → new, where a cue moves, that it goes. */
 function changeWords(c: PChange) {
-  if (c.kind === 'changed') return (c.fields || []).map((f) => html`<span class="pf">${f.label} <del>${f.from}</del> → <ins>${f.to}</ins></span>`);
-  if (c.kind === 'removed') return html`<span class="pf">Removed${c.count ? ` with the ${c.count} cue${c.count === 1 ? '' : 's'} inside` : ''}</span>`;
-  if (c.kind === 'moved') return html`<span class="pf">Moves ${(c as { to?: string }).to}</span>`;
+  if (c.kind === 'changed') return (c.fields || []).map((f) => html`<span class="pf">${t(f.label)} <del>${f.from}</del> → <ins>${f.to}</ins></span>`);
+  if (c.kind === 'removed') return html`<span class="pf">${c.count ? tn(c.count, 'Removed with the {n} cue inside', 'Removed with the {n} cues inside') : t('Removed')}</span>`;
+  if (c.kind === 'moved') return html`<span class="pf">${t('Moves {to}', { to: (c as { to?: string }).to || '' })}</span>`;
   return null;
 }
 
@@ -99,14 +99,14 @@ export function ProposalBar({ s, say, onReview }: { s: State; say: (text: string
     return p ? p.changes.map((c) => ({ c, id: anchor(c) })).filter((x): x is { c: PChange; id: string } => !!x.id && pos.has(x.id)).sort((a, b) => pos.get(a.id)! - pos.get(b.id)!) : [];
   })();
   const step = (by: number) => {
-    if (!steps.length) { say('Its changes are not in the cue list: see the assistant', true); onReview(); return; }
+    if (!steps.length) { say(t('Its changes are not in the cue list: see the assistant'), true); onReview(); return; }
     const i = ((at + by) % steps.length + steps.length) % steps.length;
     setAt(i);
     const { c, id } = steps[i];
     if (listScroll.toRow) listScroll.toRow(id, 'center');
     const find = () => document.querySelector<HTMLElement>(`.list [data-change="${CSS.escape(c.key || '')}"]`) || document.querySelector<HTMLElement>(`.list tr[data-cue="${CSS.escape(id)}"]`);
     const focus = (el: HTMLElement | null) => {
-      if (!el) { say('That change is in another list or a folded group: see the assistant', true); return; }
+      if (!el) { say(t('That change is in another list or a folded group: see the assistant'), true); return; }
       el.scrollIntoView({ block: 'center' });
       el.classList.remove('pfocus'); void el.offsetWidth; el.classList.add('pfocus');
     };
@@ -122,17 +122,17 @@ export function ProposalBar({ s, say, onReview }: { s: State; say: (text: string
     if (yes && files) { onReview(); return; }
     const r = await cmd({ op: yes ? 'accept' : 'reject', id: p.id });
     if (r && r.error) say(String(r.error), true);
-    else say(keys(yes ? 'Accepted — ⌘Z undoes it' : 'Turned down'));
+    else say(keys(yes ? t('Accepted — ⌘Z undoes it') : t('Turned down')));
   };
   return html`<div class="pbar" data-proposal-bar>
-    <span class="k">Proposed</span>
+    <span class="k">${t('Proposed')}</span>
     <span class="s" title=${p.summary}>${p.summary}</span>
-    <span class="dim">${n} change${n === 1 ? '' : 's'}${files ? ` · ${files} file${files === 1 ? '' : 's'}` : ''}</span>
-    <button class="btn small ghost" data-proposal-prev title="The change before" onClick=${() => step(-1)}>‹</button>
-    <button class="btn small ghost" data-proposal-next title="The next change in the list" onClick=${() => step(1)}>›</button>
-    <button class="btn small ghost" onClick=${onReview} title="The whole proposal, in the assistant">Review</button>
-    <button class="btn small" data-proposal-reject onClick=${() => all(false)}>${n > 1 ? 'Reject all' : 'Reject'}</button>
-    <button class="btn small go" data-proposal-accept disabled=${locked} title=${locked ? 'Show mode: nothing is accepted' : files ? 'It writes files: accepted in the assistant, where they can be read' : ''} onClick=${() => all(true)}>${n > 1 ? 'Accept all' : 'Accept'}</button>
+    <span class="dim">${tn(n, '{n} change', '{n} changes')}${files ? ` · ${tn(files, '{n} file', '{n} files')}` : ''}</span>
+    <button class="btn small ghost" data-proposal-prev title=${t('The change before')} onClick=${() => step(-1)}>‹</button>
+    <button class="btn small ghost" data-proposal-next title=${t('The next change in the list')} onClick=${() => step(1)}>›</button>
+    <button class="btn small ghost" onClick=${onReview} title=${t('The whole proposal, in the assistant')}>${t('Review')}</button>
+    <button class="btn small" data-proposal-reject onClick=${() => all(false)}>${n > 1 ? t('Reject all') : t('Reject')}</button>
+    <button class="btn small go" data-proposal-accept disabled=${locked} title=${locked ? t('Show mode: nothing is accepted') : files ? t('It writes files: accepted in the assistant, where they can be read') : ''} onClick=${() => all(true)}>${n > 1 ? t('Accept all') : t('Accept')}</button>
   </div>`;
 }
 
@@ -346,7 +346,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
       // a QLab workspace dropped on the window is imported as a new show
       const qlab = paths.find((p) => /\.qlab[45](backup)?$/i.test(p));
       if (qlab) { ec.app({ op: 'import-qlab', path: qlab }); return; }
-      if (d && d.where === 'file' && paths.length === 1) { const r = await cmd({ op: 'retarget', id: d.id, path: paths[0] }); if (r && !r.error) { setSel([d.id]); if (say) say(`${s.labels[d.id]} now plays ${paths[0].split(/[\\/]/).pop()}`); } return; }
+      if (d && d.where === 'file' && paths.length === 1) { const r = await cmd({ op: 'retarget', id: d.id, path: paths[0] }); if (r && !r.error) { setSel([d.id]); if (say) say(t('{cue} now plays {file}', { cue: s.labels[d.id], file: paths[0].split(/[\\/]/).pop() || '' })); } return; }
       let after = d ? d.id : null;
       if (d && d.where === 'before') { const i = rows.findIndex((r) => r.cue.id === d.id); after = i > 0 && rows[i - 1].depth === rows[i].depth ? rows[i - 1].cue.id : null; }
       const r = await cmd({ op: 'import', paths, after });
@@ -358,7 +358,7 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
     if (newType && !dragged.current) { if (addCue && info.types[newType]) addCue(newType, d && d.where !== 'into' ? { [d.where === 'before' ? 'before' : 'after']: d.id } : null); return; }
     const id = dragged.current; dragged.current = null;
     if (!id || !d) return;
-    if (d.where === 'target') { const r = await setCue(d.id, { target: id }, 'target'); if (r && !r.error && say) say(`${s.labels[d.id] || 'The cue'} now targets ${byId.get(id)!.cue.number ? byId.get(id)!.cue.number + ' · ' : ''}${s.labels[id]}`); return; }
+    if (d.where === 'target') { const r = await setCue(d.id, { target: id }, 'target'); if (r && !r.error && say) say(t('{cue} now targets {target}', { cue: s.labels[d.id] || t('The cue'), target: `${byId.get(id)!.cue.number ? byId.get(id)!.cue.number + ' · ' : ''}${s.labels[id]}` })); return; }
     // (a section heading dragged alone takes the cues under it along: the scene moves, not only its title)
     const sec = !sel.includes(id) || sel.length === 1 ? secs.find((x) => x.cue.id === id) : null;
     const ids = sec ? [id, ...list!.cues.filter((c) => sec.ids.has(c.id)).map((c) => c.id)] : sel.includes(id) ? rows.filter((r) => sel.includes(r.cue.id) && !(r.parent && sel.includes(r.parent.id))).map((r) => r.cue.id) : [id];
@@ -376,18 +376,18 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
   const answer = (c: PChange, yes: boolean) => { if (s.proposal) answerChange(s.proposal as { id: string; changes: PChange[] }, c, yes, say || (() => {})); };
   const pname = (k: string) => { const c = pchanges.find((x) => x.key === k); return c ? changeName(c) : ''; };
   const acts = (c: PChange) => (c.alone ? html`<span class="acts">
-      ${c.with && c.with.length ? html`<span class="pwith" title="It cannot land without them">with ${c.with.map(pname).filter(Boolean).join(', ')}</span>` : null}
-      <button class="btn small ghost" data-change-reject title="Turn this change down; the rest still waits" onClick=${(ev: MouseEvent) => { ev.stopPropagation(); answer(c, false); }}>Reject</button>
-      <button class="btn small" data-change-accept disabled=${plocked} title=${plocked ? 'Show mode: nothing is accepted' : 'Accept this change alone; the rest still waits'} onClick=${(ev: MouseEvent) => { ev.stopPropagation(); answer(c, true); }}>Accept</button>
-    </span>` : html`<span class="acts dim">with the whole proposal</span>`);
+      ${c.with && c.with.length ? html`<span class="pwith" title=${t('It cannot land without them')}>${t('with {changes}', { changes: c.with.map(pname).filter(Boolean).join(', ') })}</span>` : null}
+      <button class="btn small ghost" data-change-reject title=${t('Turn this change down; the rest still waits')} onClick=${(ev: MouseEvent) => { ev.stopPropagation(); answer(c, false); }}>${t('Reject')}</button>
+      <button class="btn small" data-change-accept disabled=${plocked} title=${plocked ? t('Show mode: nothing is accepted') : t('Accept this change alone; the rest still waits')} onClick=${(ev: MouseEvent) => { ev.stopPropagation(); answer(c, true); }}>${t('Accept')}</button>
+    </span>` : html`<span class="acts dim">${t('with the whole proposal')}</span>`);
   const stop = (ev: MouseEvent) => ev.stopPropagation();
   const added = (c: PChange) => {
-    const r = c.row!, t = info.types[r.type];
+    const r = c.row!, ty = info.types[r.type];
     return html`<tr key=${`p:${pid}:${c.key}`} class="proposed-add ghost" data-ghost=${c.key} data-change=${c.key} onClick=${stop}>
       <td class="c-status"><span class="psign">+</span></td>
-      <td class="c-type" title=${t ? t.label : r.type}>${t ? t.glyph : ''}</td>
+      <td class="c-type" title=${ty ? t(ty.label) : r.type}>${ty ? ty.glyph : ''}</td>
       <td class="c-num">${r.number}</td>
-      <td class="c-name"><span class="indent" style=${`width:${r.depth * 18}px`}></span><span>${r.name}</span>${c.kind === 'added' && c.count ? html`<span class="tag">${c.count} inside</span>` : null}</td>
+      <td class="c-name"><span class="indent" style=${`width:${r.depth * 18}px`}></span><span>${r.name}</span>${c.kind === 'added' && c.count ? html`<span class="tag">${t('{n} inside', { n: c.count })}</span>` : null}</td>
       <td class="c-target">${r.target}</td>
       <td class="c-time c-pre"></td><td class="c-time c-dur"></td><td class="c-time c-post"></td><td class="c-cont">${acts(c)}</td>
     </tr>`;
@@ -408,9 +408,9 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
       onClick=${(ev: MouseEvent) => { if (ev.target === wrap.current || (ev.target as HTMLElement).tagName === 'TABLE') setSel([]); }}>
     <table>
       <thead><tr>
-        <th class="c-status"></th><th class="c-type"></th><th class="c-num">Number</th><th>Name</th><th class="c-target">Target</th>
-        <th class="c-time c-pre r">Pre-wait</th><th class="c-time c-dur r">Duration</th><th class="c-time c-post r">Post-wait</th><th class="c-cont" title="Continue"><button class="zoom-btn" data-list-zoom tabindex="-1" onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => zoom.toggle()}
-          title=${keys(zoom.zoomed ? 'Back to normal size (⌘=, or pinch)' : 'The whole show (⌘−, or pinch)')}>${zoom.zoomed ? '+' : '−'}</button></th>
+        <th class="c-status"></th><th class="c-type"></th><th class="c-num">${t('Number')}</th><th>${t('Name')}</th><th class="c-target">${t('Target')}</th>
+        <th class="c-time c-pre r">${t('Pre-wait')}</th><th class="c-time c-dur r">${t('Duration')}</th><th class="c-time c-post r">${t('Post-wait')}</th><th class="c-cont" title=${t('Continue')}><button class="zoom-btn" data-list-zoom tabindex="-1" onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => zoom.toggle()}
+          title=${keys(zoom.zoomed ? t('Back to normal size (⌘=, or pinch)') : t('The whole show (⌘−, or pinch)'))}>${zoom.zoomed ? '+' : '−'}</button></th>
       </tr></thead>
       <tbody>
         ${padTop > 0 ? html`<tr key="pad-top" class="pad" aria-hidden="true" style=${`height:${padTop}px`}><td colspan=${span}></td></tr>` : null}
@@ -450,36 +450,36 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
               onDragStart=${(ev: DragEvent) => { dragged.current = id; ev.dataTransfer!.effectAllowed = 'move'; ev.dataTransfer!.setData('text/plain', id); }}
               onDragEnd=${() => { dragged.current = null; setDrop(null); }}
               onDragOver=${(ev: DragEvent) => over(ev, row)}>
-            <td class="c-status" title=${marks.has(id) && marks.get(id)!.down ? `Linked: ${LINK_SAYS[marks.get(id)!.down!]}` : lockPlayhead ? '' : 'Stand by on this cue'} onClick=${lockPlayhead || zoom.overview ? null : (ev: MouseEvent) => { ev.stopPropagation(); let t: { cue: Cue; parent?: Cue | null } = row; while (t.parent) t = { cue: t.parent, parent: (byId.get(t.parent.id) || {}).parent }; cmd({ op: 'playhead', id: t.cue.id }); }}>
+            <td class="c-status" title=${marks.has(id) && marks.get(id)!.down ? t('Linked: {what}', { what: linkSays(marks.get(id)!.down!) }) : lockPlayhead ? '' : t('Stand by on this cue')} onClick=${lockPlayhead || zoom.overview ? null : (ev: MouseEvent) => { ev.stopPropagation(); let up: { cue: Cue; parent?: Cue | null } = row; while (up.parent) up = { cue: up.parent, parent: (byId.get(up.parent.id) || {}).parent }; cmd({ op: 'playhead', id: up.cue.id }); }}>
               ${chainLine(marks.get(id))}
               ${(() => { const col = c.color2 && c.color2 !== 'none' && played.has(id) ? c.color2 : c.color; return Tidy.colorCss(col) ? html`<span class=${cx('swatch', col !== c.color && 'played')} style=${`background:${Tidy.colorCss(col)}`}></span>` : null; })()}
               <span class="st">
                 ${p ? html`<span class=${p.level === 'error' ? 'x' : 'flag'} title=${p.why}>${p.level === 'error' ? '✕' : '▲'}</span>`
                   : paused ? html`<span class="pause">❙❙</span>` : live ? html`<span class="play">▶</span>` : e.playhead === id ? html`<span class="ph">➤</span>` : null}
-                ${c.flagged ? html`<span class="flag" title="Flagged">⚑</span>` : c.children && collapsed.has(id) && holdsFlag(c) ? html`<span class="flag hollow" title="A cue inside this group is flagged">⚐</span>` : null}
-                ${related.has(id) ? html`<span class="rel" title=${related.get(id) === 'target' ? 'The selected cue’s target' : 'Aimed at the selected cue'}>${related.get(id) === 'target' ? '◎' : '↗'}</span>` : null}
-                ${pending.cues.has(id) ? html`<span class="unsaved-dot" title=${`Not saved yet (${[...pending.cues.get(id)!.kinds].join(', ')})`}></span>` : null}
+                ${c.flagged ? html`<span class="flag" title=${t('Flagged')}>⚑</span>` : c.children && collapsed.has(id) && holdsFlag(c) ? html`<span class="flag hollow" title=${t('A cue inside this group is flagged')}>⚐</span>` : null}
+                ${related.has(id) ? html`<span class="rel" title=${related.get(id) === 'target' ? t('The selected cue’s target') : t('Aimed at the selected cue')}>${related.get(id) === 'target' ? '◎' : '↗'}</span>` : null}
+                ${pending.cues.has(id) ? html`<span class="unsaved-dot" title=${t('Not saved yet ({what})', { what: [...pending.cues.get(id)!.kinds].join(', ') })}></span>` : null}
               </span></td>
-            <td class="c-type" title=${info.types[c.type].label}>${info.types[c.type].glyph}</td>
+            <td class="c-type" title=${t(info.types[c.type].label)}>${info.types[c.type].glyph}</td>
             <td class="c-num" onDblClick=${() => editMode && setEditing({ id, field: 'number' })}>${isEditing('number') ? html`<${Inline} mono value=${c.number || ''} onDone=${(v: string | null) => commit(id, 'number', v)} />` : c.number || ''}</td>
             <td class="c-name" onDblClick=${() => editMode && setEditing({ id, field: 'name' })}>
               <span class="indent" style=${`width:${row.depth * 18}px`}></span>
-              ${c.children ? html`<span class="caret" title="⌥: every group beside it" onClick=${(ev: MouseEvent) => { if (ev.altKey) { ev.stopPropagation(); setCollapsed(foldLike(row, rows, list!, byId, collapsed)); } else toggle(ev, id); }}>${collapsed.has(id) ? '▶' : '▼'}</span>` : row.depth ? html`<span class="caret"></span>` : null}
+              ${c.children ? html`<span class="caret" title=${t('⌥: every group beside it')} onClick=${(ev: MouseEvent) => { if (ev.altKey) { ev.stopPropagation(); setCollapsed(foldLike(row, rows, list!, byId, collapsed)); } else toggle(ev, id); }}>${collapsed.has(id) ? '▶' : '▼'}</span>` : row.depth ? html`<span class="caret"></span>` : null}
               ${isEditing('name') ? html`<${Inline} value=${c.name || (c.type === 'audio' ? s.labels[id] : '')} onDone=${(v: string | null) => commit(id, 'name', v === s.labels[id] && !c.name ? null : v)} />`
                 : html`<span class=${c.name ? '' : 'auto'}>${s.labels[id]}</span>`}
-              ${drop && drop.id === id && (drop.where === 'target' || drop.where === 'file') ? html`<span class="tag drophint">${drop.where === 'target' ? 'drop: make it the target' : 'drop: play this file'}</span>` : null}
-              ${c.type === 'light' ? html`<span class="tag">LIGHTS</span>` : null}
-              ${c.loop ? html`<span class="tag">loop</span>` : null}
+              ${drop && drop.id === id && (drop.where === 'target' || drop.where === 'file') ? html`<span class="tag drophint">${drop.where === 'target' ? t('drop: make it the target') : t('drop: play this file')}</span>` : null}
+              ${c.type === 'light' ? html`<span class="tag">${t('LIGHTS')}</span>` : null}
+              ${c.loop ? html`<span class="tag">${t('loop')}</span>` : null}
               ${c.children && collapsed.has(id) ? html`<span class="tag">${c.children.length}</span>` : null}
-              ${c.fadeOthers! > 0 ? html`<span class="tag">fade others ${c.fadeOthers}s</span>` : null}
-              ${c.onBeat && c.onBeat !== 'now' ? html`<span class="tag">on the ${c.onBeat}</span>` : null}
+              ${c.fadeOthers! > 0 ? html`<span class="tag">${t('fade others {n}s', { n: c.fadeOthers! })}</span>` : null}
+              ${c.onBeat && c.onBeat !== 'now' ? html`<span class="tag">${c.onBeat === 'bar' ? t('on the bar') : c.onBeat === 'beat' ? t('on the beat') : t('on the {beat}', { beat: c.onBeat })}</span>` : null}
               ${live ? html`<${RowLive} id=${id} c=${c} s=${s} a=${a} sounding=${!!(a && a.kind === 'audio')} show=${!editMode} />` : null}
             </td>
-            <td class="c-target">${target ? `${target.cue.number ? target.cue.number + ' · ' : ''}${s.labels[c.target!]}` : c.target && s.doc.lists.some((l) => l.id === c.target) ? `the list ${s.doc.lists.find((l) => l.id === c.target)!.name}` : c.type === 'audio' || c.type === 'video' ? html`<span title=${`${c.file || ''}${c.bus ? `  ·  bus: ${c.bus}` : ''}`}>${c.name && c.file ? String(c.file).split(/[\\/]/).pop() : c.bus || ''}</span>` : c.type === 'network' ? c.message : ''}</td>
+            <td class="c-target">${target ? `${target.cue.number ? target.cue.number + ' · ' : ''}${s.labels[c.target!]}` : c.target && s.doc.lists.some((l) => l.id === c.target) ? t('the list {name}', { name: s.doc.lists.find((l) => l.id === c.target)!.name }) : c.type === 'audio' || c.type === 'video' ? html`<span title=${`${c.file || ''}${c.bus ? `  ·  ${t('bus: {bus}', { bus: c.bus })}` : ''}`}>${c.name && c.file ? String(c.file).split(/[\\/]/).pop() : c.bus || ''}</span>` : c.type === 'network' ? c.message : ''}</td>
             <td class="c-time c-pre r num" onDblClick=${() => editMode && setEditing({ id, field: 'preWait' })}>${timeCell(c, 'preWait', c.preWait ? clock(c.preWait) : '')}</td>
             <td class="c-time c-dur r num" onDblClick=${() => editMode && HAS_DURATION.includes(c.type) && setEditing({ id, field: 'duration' })}>${timeCell(c, 'duration', a && a.kind === 'audio' && live ? html`<span style="color:var(--go)">−${clock(Math.max(0, (a.end || a.total) - a.elapsed))}</span>` : duration(c))}</td>
             <td class="c-time c-post r num" onDblClick=${() => editMode && setEditing({ id, field: 'postWait' })}>${timeCell(c, 'postWait', c.postWait ? clock(c.postWait) : '')}</td>
-            <td class="c-cont" title=${cont ? cont[1] : editMode ? 'Continue mode' : ''}
+            <td class="c-cont" title=${cont ? cont[1]() : editMode ? t('Continue mode') : ''}
                 onClick=${(ev: MouseEvent) => { if (!editMode) return; ev.stopPropagation(); setCue(id, { continue: NEXT_CONTINUE[c.continue || 'none'] }, 'continue'); }}>${cont ? cont[0] : ''}
               ${pct > 0 ? html`<span class=${cx('progress', a!.kind === 'wait' && 'wait')} style=${`width:${pct}%`}></span>` : null}</td>
           </tr>`;
@@ -487,6 +487,6 @@ export function CueList({ secs = [], lockPlayhead = true, revealed = 0, zoomRef 
         ${padBottom > 0 ? html`<tr key="pad-bottom" class="pad" aria-hidden="true" style=${`height:${padBottom}px`}><td colspan=${span}></td></tr>` : null}
       </tbody>
     </table>
-    ${rows.length === 0 && html`<div class="empty"><div><b>No cues yet</b>${editMode ? 'Drop sound files here.' : 'Switch to Edit to add some.'}</div></div>`}
+    ${rows.length === 0 && html`<div class="empty"><div><b>${t('No cues yet')}</b>${editMode ? t('Drop sound files here.') : t('Switch to Edit to add some.')}</div></div>`}
   </div>`;
 }

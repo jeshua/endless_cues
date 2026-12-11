@@ -21,6 +21,7 @@
  */
 import { promises as fsp } from 'fs';
 import * as path from 'path';
+import { english } from '../i18n/i18n';
 
 const KINDS = ['go', 'cue', 'trigger', 'ignored', 'warning', 'error', 'show'] as const;
 export type LogKind = typeof KINDS[number];
@@ -94,7 +95,7 @@ class ShowLog {
 
   add(kind: string, text: unknown, more: { cue?: string | number | null } = {}): LogEntry {
     if (!(KINDS as readonly string[]).includes(kind)) kind = 'show';
-    const e: LogEntry = { n: ++this.n, at: this.now(), kind: kind as LogKind, text: clean(text) };
+    const e: LogEntry = { n: ++this.n, at: this.now(), kind: kind as LogKind, text: clean(typeof text === 'string' ? english(text) : text) };     // (in English, whatever the window says)
     if (more.cue != null && more.cue !== '') e.cue = String(more.cue);
     this.lines.push(e);
     if (this.lines.length > this.max) this.lines.splice(0, this.lines.length - this.max);

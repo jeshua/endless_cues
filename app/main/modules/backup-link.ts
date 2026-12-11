@@ -17,6 +17,7 @@
 import { mirror, MIRRORED } from '../../../core/net/mirror';
 import type { MirroredCmd, MirroredResult } from '../../../core/net/mirror';
 import type { HostCommand, HostResult, ModuleContext, ModuleField, Playhead } from '../host';
+import { t } from '../../../core/i18n/i18n';
 
 interface Config { role: string; patch?: string; passcode?: string }
 
@@ -31,7 +32,7 @@ export const summary = 'A second computer follows this one in step (GO, the play
 export const needsInput = true;
 export const details = 'Both computers open the same saved show. On the main: role “main”, and a network patch that is the backup’s address and its OSC input port (53000). On the backup: role “backup”, the OSC control module on (with the same passcode, if it has one), and its outputs held back (Tools ▸ Hold Back OSC Out, MIDI Out) with its sound muted or not patched, so the equipment hears one computer. To take over: let the outputs go and bring its sound up. Edits, the mixer and cues fired by OSC, MIDI or clock triggers are not mirrored.';
 export const fields: ModuleField[] = [
-    { key: 'role', label: 'This computer is', kind: 'enum', options: ['main', 'backup'] },
+    { key: 'role', label: 'This computer is', kind: 'enum', options: ['main', 'backup'], labels: { main: 'main', backup: 'backup' } },
     { key: 'patch', label: 'The backup (on the main)', kind: 'patch' },
     { key: 'passcode', label: 'The backup’s OSC passcode', kind: 'text', placeholder: 'none' },
   ];
@@ -50,7 +51,7 @@ export function create({ host, net, log = () => {}, changed = () => {}, now = Da
           // everything the main says arrives on the input port; this only notes that it did (OSC control obeys it)
           if (net) off = net.onMessage(() => { heardAt = now(); heard++; if (lost) { lost = false; log('the main is being heard again'); } return false; });
           timer = every(() => {
-            if (heardAt && !lost && now() - heardAt > QUIET_MS) { lost = true; log('the main has gone quiet'); if (host.notice) host.notice('The main computer has gone quiet. This backup is where the show was. To take over: let the outputs go (Tools ▸ Hold Back) and bring the sound up.', 20000); }
+            if (heardAt && !lost && now() - heardAt > QUIET_MS) { lost = true; log('the main has gone quiet'); if (host.notice) host.notice(t('The main computer has gone quiet. This backup is where the show was. To take over: let the outputs go (Tools ▸ Hold Back) and bring the sound up.'), 20000); }
             changed();
           }, THUMP_MS);
         }
@@ -63,14 +64,14 @@ export function create({ host, net, log = () => {}, changed = () => {}, now = Da
       },
       status() {
         if (cfg!.role === 'main') {
-          if (!cfg!.patch) return { ok: false, text: 'choose the patch that is the backup' };
+          if (!cfg!.patch) return { ok: false, text: t('choose the patch that is the backup') };
           const p = net ? (net.status().patches[cfg!.patch] || null) : null;
-          if (!p) return { ok: false, text: 'its patch is gone' };
-          return p.state === 'answering' ? { ok: true, text: `the backup is answering · ${sent} sent` } : { ok: false, text: p.state === 'error' ? p.text : `no answer from the backup · ${sent} sent` };
+          if (!p) return { ok: false, text: t('its patch is gone') };
+          return p.state === 'answering' ? { ok: true, text: t('the backup is answering · {n} sent', { n: sent }) } : { ok: false, text: p.state === 'error' ? p.text : t('no answer from the backup · {n} sent', { n: sent }) };
         }
-        if (!heardAt) return { ok: false, text: 'waiting to hear the main' };
+        if (!heardAt) return { ok: false, text: t('waiting to hear the main') };
         const quiet = now() - heardAt;
-        return quiet > QUIET_MS ? { ok: false, text: `the main has not been heard for ${Math.round(quiet / 1000)} s` } : { ok: true, text: `following the main · ${heard} heard` };
+        return quiet > QUIET_MS ? { ok: false, text: t('the main has not been heard for {secs} s', { secs: Math.round(quiet / 1000) }) } : { ok: true, text: t('following the main · {n} heard', { n: heard }) };
       },
     };
   }

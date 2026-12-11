@@ -1,7 +1,7 @@
 // The cue list's own tools for running a show: the line down a chain of continues, a playing row's level and its
 // stop, and the list zoomed out to the whole show. The arithmetic is list-view.ts (`ListView`, loaded as a
 // plain script by index.html); nothing here holds show state, and nothing here moves the playhead.
-import { html, useState, useEffect, useLayoutEffect, useRef, useCallback, ec, cmd, cx } from './lib.js';
+import { html, useState, useEffect, useLayoutEffect, useRef, useCallback, ec, cmd, cx, t } from './lib.js';
 import type { Cue, ShowDoc, State, Row, Active } from './lib.js';
 import type { RefObject } from 'preact';
 import * as ListView from './list-view.js';
@@ -19,35 +19,36 @@ const X0 = 7, STEP = 5;              // where the list's line runs, and how far 
 export function chainLine(m: ChainMark | null | undefined) {
   if (!m) return null;
   const at = (d: number) => `left:${X0 + d * STEP}px`;
-  return html`${m.through.map((t) => html`<span class=${`cline thru k-${t.kind}`} style=${at(t.depth)}></span>`)}${m.up ? html`<span class=${`cline up k-${m.up}`} style=${at(m.depth)}></span>` : null}${m.down ? html`<span class=${`cline down k-${m.down}`} style=${at(m.depth)}></span>` : null}${m.tick ? html`<span class="cline tick" style=${at(m.depth)}></span>` : null}`;
+  return html`${m.through.map((x) => html`<span class=${`cline thru k-${x.kind}`} style=${at(x.depth)}></span>`)}${m.up ? html`<span class=${`cline up k-${m.up}`} style=${at(m.depth)}></span>` : null}${m.down ? html`<span class=${`cline down k-${m.down}`} style=${at(m.depth)}></span>` : null}${m.tick ? html`<span class="cline tick" style=${at(m.depth)}></span>` : null}`;
 }
 
 /** A chain's words, for a title: what the cue does to the next. */
-export const LINK_SAYS: Record<string, string> = { 'auto-continue': 'starts the next with it', 'auto-follow': 'starts the next when it ends' };
+export const linkSays = (kind: string) => (kind === 'auto-continue' ? t('starts the next with it') : kind === 'auto-follow' ? t('starts the next when it ends') : '');
 
 // ── where a playing sound goes, and whether that is anywhere ──
 /** { text, ok, why }: its bus (and that bus's pair) or its own outputs, and the output device; `ok` false when the
  *  device or the outputs it needs are not there (the row says so in danger). */
 export function routeOf(c: Cue, s: State): { text: string; ok: boolean; why: string } {
   const m = s.mixer || {}, buses: MixerBus[] = m.buses || [];
-  const device = ((m.devices || []).find((d: { id: string }) => d.id === m.device) || {}).label || 'System default output';
-  let text: string, missing = false;
+  const device = ((m.devices || []).find((d: { id: string }) => d.id === m.device) || {}).label || t('System default output');
+  let text: string, where: string, missing = false;
   const own = Array.isArray(c.outputs) && c.outputs.some((r) => r && Object.keys(r).length);
   if (own) {
     const outs = [...new Set(c.outputs!.flatMap((r) => Object.keys(r || {}).map(Number)))].sort((a, b) => a - b);
-    text = outs.length === 1 ? `output ${outs[0]}` : `outputs ${outs.join(', ')}`;
+    text = where = outs.length === 1 ? t('output {n}', { n: outs[0] }) : t('outputs {list}', { list: outs.join(', ') });
     missing = m.outputs > 0 && outs.some((o) => o > m.outputs);
   } else {
     // (a cue with no bus, or one that is gone, plays where the engine puts it: Live.ts `busOf`)
     const b = buses.find((x) => x.id === c.bus) || buses[buses.length > 1 ? 1 : 0];
     const out = b ? Number(b.out) || 1 : 1;
-    text = `${b ? b.name : 'bus'} → outputs ${out}–${out + 1}`;
+    where = t('outputs {from}–{to}', { from: out, to: out + 1 });
+    text = t('{bus} → {outputs}', { bus: b ? b.name : t('bus'), outputs: where });
     missing = !!(b && b.noOutput);
   }
   const gone = m.deviceOk === false || !!m.fallback;
   const ok = !missing && !gone;
-  const why = gone ? (m.fallback ? `${m.fallback.label} is not connected` : 'the output device failed') : missing ? `${device} has no ${text.replace(/^.*→ /, '')}` : '';
-  return { text: `${text} · ${m.fallback ? `${m.fallback.label} (not connected)` : device}`, ok, why };
+  const why = gone ? (m.fallback ? t('{device} is not connected', { device: m.fallback.label }) : t('the output device failed')) : missing ? t('{device} has no {outputs}', { device, outputs: where }) : '';
+  return { text: `${text} · ${m.fallback ? t('{device} (not connected)', { device: m.fallback.label }) : device}`, ok, why };
 }
 
 /** A playing row's level and its stop. The first click fades it out over the panic time; a second click while it
@@ -66,9 +67,9 @@ export function RowLive({ id, c, s, a, sounding, show }: { id: string; c: Cue; s
   const r = sounding && a && !a.picture ? routeOf(c.type === 'audio' || c.type === 'mic' ? c : ((s.doc && kids[0] && findCue(s.doc, kids[0].id)) || c), s) : null;
   return html`<span class=${cx('row-live', show && 'big')} onClick=${(ev: MouseEvent) => ev.stopPropagation()} onDblClick=${(ev: MouseEvent) => ev.stopPropagation()}>
     ${r ? html`<span class="row-meter" data-row-meter title=${r.ok ? r.text : `${r.text}\n${r.why}`}><i style=${`width:${Math.max(0, Math.min(100, ((peak + 60) / 60) * 100))}%`}></i></span>` : null}
-    ${r && !r.ok ? html`<span class="row-nout" data-row-nout title=${r.why}>no output</span>` : null}
+    ${r && !r.ok ? html`<span class="row-nout" data-row-nout title=${r.why}>${t('no output')}</span>` : null}
     <button class=${cx('row-stop', fading && 'fading')} data-row-stop tabindex="-1" onMouseDown=${(ev: MouseEvent) => { ev.preventDefault(); ev.stopPropagation(); }} onClick=${stop}
-      title=${fading ? 'Fading out. Click: stop dead' : 'Stop: fades out · again or ⌥: stop dead'}>■</button>
+      title=${fading ? t('Fading out. Click: stop dead') : t('Stop: fades out · again or ⌥: stop dead')}>■</button>
   </span>`;
 }
 function findCue(doc: ShowDoc, id: string) {

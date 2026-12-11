@@ -32,6 +32,7 @@
  * left out of the steps, and show.ts lists it among the cue's problems.
  */
 import { parseSmart } from './cue-types';
+import { t } from '../i18n/i18n';
 
 /** One step of a script: what the engine is asked to do, from which line. */
 export interface Step { line: number; do: string; secs?: number; step?: number; number?: string; id?: string }
@@ -46,15 +47,16 @@ const ALL: Record<string, string> = { '/go': 'go', '/panic': 'panic', '/pause': 
 function parse(text: unknown): { steps: Step[]; errors: ScriptError[] } {
   const steps: Step[] = [], errors: ScriptError[] = [];
   const lines = String(text || '').split(/\r?\n/);
+  let full = false;                 // (the line saying a script is too long, said once)
   lines.forEach((raw, i) => {
     const line = i + 1, s = raw.trim();
     if (!s || s.startsWith('#')) return;
     const bad = (why: string) => errors.push({ line, why });
-    if (steps.length >= MAX_LINES) { if (steps.length === MAX_LINES && !errors.some((e) => /at most/.test(e.why))) bad(`a script has at most ${MAX_LINES} steps`); return; }
+    if (steps.length >= MAX_LINES) { if (steps.length === MAX_LINES && !full) { full = true; bad(t('a script has at most {max} steps', { max: MAX_LINES })); } return; }
     const w = /^wait\s+(\S+)\s*(?:s|secs?|seconds?)?$/i.exec(s);
-    if (w) { const secs = parseSmart('seconds', w[1]); if (Number.isFinite(secs) && secs >= 0) steps.push({ line, do: 'wait', secs }); else bad(`“${w[1]}” is not a time (wait 2, wait 1.5, wait 1:30)`); return; }
-    if (!s.startsWith('/')) { bad(`“${s.split(/\s+/)[0]}” is not a command: a line is "wait <seconds>" or an address such as /cue/12/start`); return; }
-    if (/\s/.test(s)) { bad('a command takes no arguments here: write the cue’s number in the address (/cue/12/start)'); return; }
+    if (w) { const secs = parseSmart('seconds', w[1]); if (Number.isFinite(secs) && secs >= 0) steps.push({ line, do: 'wait', secs }); else bad(t('“{text}” is not a time (wait 2, wait 1.5, wait 1:30)', { text: w[1] })); return; }      // i18n: “wait” is typed as is, in English
+    if (!s.startsWith('/')) { bad(t('“{text}” is not a command: a line is "wait <seconds>" or an address such as /cue/12/start', { text: s.split(/\s+/)[0] })); return; }      // i18n: “wait” is typed as is, in English
+    if (/\s/.test(s)) { bad(t('a command takes no arguments here: write the cue’s number in the address (/cue/12/start)')); return; }
     if (ALL[s]) { steps.push({ line, do: ALL[s] }); return; }
     const parts = s.split('/').slice(1).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
     if (parts[0] === 'playhead' && parts.length === 2 && parts[1]) {
@@ -64,11 +66,11 @@ function parse(text: unknown): { steps: Step[]; errors: ScriptError[] } {
     }
     if ((parts[0] === 'cue' || parts[0] === 'cue_id') && parts.length === 3 && parts[1]) {
       const verb = VERBS[parts[2]];
-      if (!verb) { bad(`“${parts[2]}” is not something a script can do to a cue (${Object.keys(VERBS).join(', ')})`); return; }
+      if (!verb) { bad(t('“{verb}” is not something a script can do to a cue ({verbs})', { verb: parts[2], verbs: Object.keys(VERBS).join(', ') })); return; }
       steps.push({ line, do: verb, ...(parts[0] === 'cue' ? { number: parts[1] } : { id: parts[1] }) });
       return;
     }
-    bad(`${s} is not a command a script can run (/go, /panic, /pause, /resume, /playhead/<number>, /cue/<number>/start …, wait <seconds>)`);
+    bad(t('{text} is not a command a script can run (/go, /panic, /pause, /resume, /playhead/<number>, /cue/<number>/start …, wait <seconds>)', { text: s }));
   });
   return { steps, errors };
 }

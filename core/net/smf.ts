@@ -10,22 +10,23 @@
  * is kept: channel messages and SysEx. What is not sent anywhere: the file's text, lyrics, markers and time
  * signatures. Written from the Standard MIDI Files 1.0 specification.
  */
+import { t } from '../i18n/i18n';
 
 /** One message of a file, at the second it falls on. */
 export interface MidiFileEvent { at: number; bytes: number[] }
 
 function parse(buffer: Buffer | ArrayLike<number> | null | undefined) {
   const b = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || []);
-  if (b.length < 14 || b.toString('latin1', 0, 4) !== 'MThd') throw new Error('not a MIDI file (it does not start with MThd)');
+  if (b.length < 14 || b.toString('latin1', 0, 4) !== 'MThd') throw new Error(t('not a MIDI file (it does not start with MThd)'));
   const headLen = b.readUInt32BE(4), format = b.readUInt16BE(8), ntrks = b.readUInt16BE(10), division = b.readUInt16BE(12);
-  if (format > 2) throw new Error(`a MIDI file of a format this does not know (${format})`);
+  if (format > 2) throw new Error(t('a MIDI file of a format this does not know ({format})', { format }));
   // timed in frames (the top bit set): −frames a second, and ticks in a frame; otherwise ticks in a quarter note
   const smpte = division & 0x8000 ? { fps: 256 - (division >> 8), ticks: division & 0xff } : null;
   const ppq = smpte ? 0 : division;
-  if (!smpte && !ppq) throw new Error('a MIDI file with no time division');
+  if (!smpte && !ppq) throw new Error(t('a MIDI file with no time division'));
   const raw: { tick: number; bytes: number[]; order: number }[] = [], tempoMap: { tick: number; us: number; order: number }[] = [];
   let at = 8 + headLen, order = 0, name = '', lastTick = 0, tracks = 0;
-  for (let t = 0; t < ntrks && at + 8 <= b.length; t++) {
+  for (let k = 0; k < ntrks && at + 8 <= b.length; k++) {
     const id = b.toString('latin1', at, at + 4), len = b.readUInt32BE(at + 4), end = Math.min(b.length, at + 8 + len);
     let p = at + 8;
     at = end;
@@ -55,7 +56,7 @@ function parse(buffer: Buffer | ArrayLike<number> | null | undefined) {
         continue;
       }
       if (s & 0x80) { status = s; p++; } else s = status;      // running status: the last status byte again
-      if (!(s & 0x80)) throw new Error('a MIDI file that is damaged (data with no status before it)');
+      if (!(s & 0x80)) throw new Error(t('a MIDI file that is damaged (data with no status before it)'));
       const n = (s & 0xf0) === 0xc0 || (s & 0xf0) === 0xd0 ? 1 : 2;
       if (p + n > end) break;
       raw.push({ tick, bytes: [s, ...b.subarray(p, p + n)], order: order++ });
@@ -63,7 +64,8 @@ function parse(buffer: Buffer | ArrayLike<number> | null | undefined) {
     }
     lastTick = Math.max(lastTick, tick);
   }
-  if (!tracks) throw new Error('a MIDI file with no tracks in it');
+  if (!tracks) throw new Error(t('a MIDI file with no tracks in it'));
+
   // ticks → seconds: by the frame for a file timed in frames, else through the tempo changes
   tempoMap.sort((x, y) => x.tick - y.tick || x.order - y.order);
   const marks = [{ tick: 0, at: 0, us: 500000 }];

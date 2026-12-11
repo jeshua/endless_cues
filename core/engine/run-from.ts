@@ -31,9 +31,9 @@ import type { Cue, ShowDoc } from '../show/types';
 import * as midi from '../net/midi';
 import { cleanLimits } from '../audio/curves';
 import * as mics from '../audio/mics';
+import { t, tn } from '../i18n/i18n';
 
 const STOP = Symbol('reached');
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** A sound brought back: at what level, how far into it (from its Start at), and why. */
 export interface RunSound { id: string; number: string; name: string; db: number; at: number; why: string; kind: 'mic' | 'picture' | 'sound' }
@@ -41,18 +41,19 @@ export interface RunSound { id: string; number: string; name: string; db: number
 export interface RunSend { id: string; number: string; name: string; kind: string }
 /** `mics`: the mic rig as the Mics cues before it leave it (core/audio/mics.ts Live), each strip's last word on each thing. */
 export interface RunPlan { error?: undefined; from: string; list: string; sounds: RunSound[]; sends: RunSend[]; left: string[]; reachedByContinue: boolean; text: string; mics: mics.Live }
+/** Why not, in the app's language. (Typed as the English it is in English, so that `if (p.error)` tells a plan from a refusal.) */
 export interface RunPlanError { error: 'run from a cue at the top of a list' | 'that cue is not one the playhead stops on (light cues are off)' }
 
 function plan(doc: ShowDoc, fromId: string, { durations = {}, skipLights = false, disarmed = null, maxSecs = 6 * 3600 }: { durations?: Record<string, number>; skipLights?: boolean; disarmed?: Iterable<string> | null; maxSecs?: number } = {}): RunPlan | RunPlanError {
   const edoc = show.toEngineDoc(doc);
   const list = edoc.lists.find((l) => l.cues.some((c) => c.id === fromId));
-  if (!list) return { error: 'run from a cue at the top of a list' };
+  if (!list) return { error: t('run from a cue at the top of a list') as RunPlanError['error'] };
 
   // ── an engine of its own, on a clock that is moved by hand ──
-  let t = 0, timers: { id: number; at: number; fn: () => void }[] = [], nextId = 1;
+  let clockAt = 0, timers: { id: number; at: number; fn: () => void }[] = [], nextId = 1;
   const clock: Clock = {
-    now: () => t,
-    setTimeout: (fn, ms) => { const id = nextId++; timers.push({ id, at: t + Math.max(0, ms) / 1000, fn }); return id; },
+    now: () => clockAt,
+    setTimeout: (fn, ms) => { const id = nextId++; timers.push({ id, at: clockAt + Math.max(0, ms) / 1000, fn }); return id; },
     clearTimeout: (id) => { timers = timers.filter((x) => x.id !== id); },
   };
   let goNo = 0;
@@ -103,19 +104,20 @@ function plan(doc: ShowDoc, fromId: string, { durations = {}, skipLights = false
   // after a GO: its waits, fades and follows run out (a sound followed by the next cue plays to its end first);
   // then the next GO comes at once, as no one knows how long the operator would have waited
   const settle = () => {
-    const until = t + maxSecs;
+    const until = clockAt + maxSecs;
     for (let k = 0; k < 20000 && !reached; k++) {
       if (!sim.waits.size && !sim.following.size && !sim.fades.size) break;
       timers.sort((a, b) => a.at - b.at);
       const next = timers[0];
       if (!next || next.at > until) break;
-      timers.shift(); t = next.at;
+      timers.shift(); clockAt = next.at;
       step(next.fn);
     }
   };
   const stops = sim.steps(list.name);
   const at = stops.findIndex((c) => c.id === fromId);
-  if (at < 0) return { error: 'that cue is not one the playhead stops on (light cues are off)' };
+  if (at < 0) return { error: t('that cue is not one the playhead stops on (light cues are off)') as RunPlanError['error'] };
+
   sim.heads.set(list.name, stops.length ? stops[0].id : null);
   for (let n = 0; n < stops.length * 4 + 10 && !reached; n++) {
     const i = stops.findIndex((c) => c.id === sim.heads.get(list.name));
@@ -162,14 +164,16 @@ function plan(doc: ShowDoc, fromId: string, { durations = {}, skipLights = false
 /** "Starts 3 sounds and sets 2 devices." in as few words as it takes. */
 function describe(p: Pick<RunPlan, 'sounds' | 'sends'> & Partial<Pick<RunPlan, 'mics'>>) {
   const n = (k: string) => p.sounds.filter((x) => x.kind === k).length, s = (k: string) => p.sends.filter((x) => x.kind === k).length;
+  // (each a part of one sentence: "Starts 2 sounds, sets 1 device and sets the mixer.")
   const parts = [
-    n('sound') ? `starts ${plural(n('sound'), 'sound')}` : '', n('mic') ? `opens ${plural(n('mic'), 'microphone')}` : '', n('picture') ? `shows ${plural(n('picture'), 'picture')}` : '',
-    s('device') ? `sets ${plural(s('device'), 'device')}` : '', s('network') ? `sends ${plural(s('network'), 'message')}` : '', s('midi') ? `sends ${plural(s('midi'), 'MIDI message')}` : '',
-    s('light') ? `sets the lights${s('light') > 1 ? ` (${s('light')} cues)` : ''}` : '', s('mix') ? 'sets the mixer' : '', p.mics && Object.keys(p.mics).length ? 'sets the mics' : '',
+    n('sound') ? tn(n('sound'), 'starts 1 sound', 'starts {n} sounds') : '', n('mic') ? tn(n('mic'), 'opens 1 microphone', 'opens {n} microphones') : '', n('picture') ? tn(n('picture'), 'shows 1 picture', 'shows {n} pictures') : '',
+    s('device') ? tn(s('device'), 'sets 1 device', 'sets {n} devices') : '', s('network') ? tn(s('network'), 'sends 1 message', 'sends {n} messages') : '', s('midi') ? tn(s('midi'), 'sends 1 MIDI message', 'sends {n} MIDI messages') : '',
+    s('light') ? (s('light') > 1 ? t('sets the lights ({n} cues)', { n: s('light') }) : t('sets the lights')) : '', s('mix') ? t('sets the mixer') : '', p.mics && Object.keys(p.mics).length ? t('sets the mics') : '',
   ].filter(Boolean);
-  if (!parts.length) return 'Nothing to bring back: it starts from silence.';
-  const text = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+  if (!parts.length) return t('Nothing to bring back: it starts from silence.');
+  const text = parts.length === 1 ? parts[0] : t('{list} and {last}', { list: parts.slice(0, -1).join(', '), last: parts[parts.length - 1] });
+  return t('{sentence}.', { sentence: `${text.charAt(0).toUpperCase()}${text.slice(1)}` });   // i18n: a sentence's full stop
+
 }
 
 /** Do it on the engine that plays: everything stops dead, what was worked out starts, the playhead goes to the cue. */

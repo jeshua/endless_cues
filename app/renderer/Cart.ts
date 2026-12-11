@@ -1,7 +1,7 @@
 // A cue cart: a list drawn as a grid of buttons. Each button starts its cue, as a hotkey or a remote would:
 // the cue fires, and the playhead of the list being run stays where it is. Which cue is on which button is
 // decided by the host (core/show/cart.ts) and arrives in `s.carts`.
-import { html, useState, useRef, ec, cmd, edit, clock, cx } from './lib.js';
+import { html, useState, useRef, ec, cmd, edit, clock, cx, t, tn } from './lib.js';
 import * as Tidy from './tidy.js';
 import type { State, Info, CueList, CueIndex, Active } from './lib.js';
 import type { Problem } from './Sections.js';
@@ -60,7 +60,7 @@ export function Cart({ s, list, layout, byId, sel, setSel, spot, setSpot, editMo
       const x = c.id && byId.get(c.id), q = x && x.cue;
       if (!q) return html`<button key=${c.cell} data-cell=${c.cell} class=${cx('cell empty-cell', spot === c.cell && 'spot', over === c.cell && 'over')}
           onClick=${(ev: MouseEvent) => press(ev, c)} onDragOver=${(ev: DragEvent) => { if (editMode) { ev.preventDefault(); setOver(c.cell); } }} onDragLeave=${() => setOver(null)} onDrop=${(ev: DragEvent) => dropOn(ev, c)}
-          title=${editMode ? 'Empty: add a cue or drop a sound' : ''}>${editMode && spot === c.cell ? html`<span class="hint">add a cue or drop a sound</span>` : null}</button>`;
+          title=${editMode ? t('Empty: add a cue or drop a sound') : ''}>${editMode && spot === c.cell ? html`<span class="hint">${t('add a cue or drop a sound')}</span>` : null}</button>`;
       const a = act.get(q.id);
       const running = !!a, paused = !!(a && a.paused);
       const p = problems.get(q.id);
@@ -74,18 +74,18 @@ export function Cart({ s, list, layout, byId, sel, setSel, spot, setSpot, editMo
           onDragStart=${(ev: DragEvent) => { dragged.current = q.id; ev.dataTransfer!.effectAllowed = 'move'; ev.dataTransfer!.setData('text/plain', q.id); }}
           onDragEnd=${() => { dragged.current = null; setOver(null); }}
           onDragOver=${(ev: DragEvent) => { if (editMode) { ev.preventDefault(); setOver(c.cell); } }} onDragLeave=${() => setOver(null)} onDrop=${(ev: DragEvent) => dropOn(ev, c)}
-          title=${p ? p.why : off ? 'Disarmed: a press does nothing' : editMode ? 'Double-click or ▶: start' : ''}>
+          title=${p ? p.why : off ? t('Disarmed: a press does nothing') : editMode ? t('Double-click or ▶: start') : ''}>
         ${Tidy.colorCss(q.color) ? html`<span class="band" style=${`background:${Tidy.colorCss(q.color)}`}></span>` : null}
         <span class="top"><span class="g">${info.types[q.type].glyph}</span><span class="n">${q.number || ''}</span>
           ${q.hotkey ? html`<span class="tag">${q.hotkey}</span>` : null}
           <span class="st">${p ? html`<span class=${p.level === 'error' ? 'x' : 'flag'}>${p.level === 'error' ? '✕' : '▲'}</span>` : paused ? '❙❙' : running ? '▶' : ''}</span></span>
         <span class="name">${s.labels[q.id]}</span>
-        <span class="foot">${running ? html`<span class="left">${left != null ? `−${clock(left)}` : a.loop ? 'loop' : clock(a.elapsed)}</span>` : html`<span></span>`}
-          ${running ? html`<span class="act stop" role="button" title="Fade out and stop" onClick=${(ev: MouseEvent) => { ev.stopPropagation(); cmd({ op: 'stop', id: a.kind === 'audio' ? a.id : q.id, fade: a.kind === 'audio' }); if (a.id !== q.id) cmd({ op: 'stop', id: q.id }); }}>■</span>`
-            : editMode ? html`<span class="act" role="button" title="Start" onClick=${(ev: MouseEvent) => { ev.stopPropagation(); start(q.id); }}>▶</span>` : null}</span>
+        <span class="foot">${running ? html`<span class="left">${left != null ? `−${clock(left)}` : a.loop ? t('loop') : clock(a.elapsed)}</span>` : html`<span></span>`}
+          ${running ? html`<span class="act stop" role="button" title=${t('Fade out and stop')} onClick=${(ev: MouseEvent) => { ev.stopPropagation(); cmd({ op: 'stop', id: a.kind === 'audio' ? a.id : q.id, fade: a.kind === 'audio' }); if (a.id !== q.id) cmd({ op: 'stop', id: q.id }); }}>■</span>`
+            : editMode ? html`<span class="act" role="button" title=${t('Start')} onClick=${(ev: MouseEvent) => { ev.stopPropagation(); start(q.id); }}>▶</span>` : null}</span>
         ${pct > 0 ? html`<span class=${cx('progress', a!.kind === 'wait' && 'wait')} style=${`width:${pct}%`}></span>` : null}
       </button>`;
     })}
-    ${layout.extra.length > 0 && html`<div class="cart-extra">Full: ${layout.extra.length} cue${layout.extra.length === 1 ? '' : 's'} without a button. Settings ▸ Show.</div>`}
+    ${layout.extra.length > 0 && html`<div class="cart-extra">${tn(layout.extra.length, 'Full: {n} cue without a button. Settings ▸ Show.', 'Full: {n} cues without a button. Settings ▸ Show.')}</div>`}
   </div>`;
 }

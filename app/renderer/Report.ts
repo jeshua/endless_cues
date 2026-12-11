@@ -4,7 +4,7 @@
 //
 // The picture is taken by the app (app/main/report.ts) before the form is drawn, so the form is never in it; it is
 // made into a WebP here, because the window has a canvas and the service never re-encodes what it is sent.
-import { html, useState, useEffect, useRef, ec, cx, keys } from './lib.js';
+import { html, useState, useEffect, useRef, ec, cx, keys, t, tn } from './lib.js';
 
 const SHOT = { side: 2400, quality: 0.84, max: 8 * 1024 * 1024 };
 const THUMB = { side: 480, quality: 0.72, max: 256 * 1024 };
@@ -91,14 +91,14 @@ export function useReport(about: () => ReportAbout | null) {
 /** Settings ▸ About's link asks for the form this way (it has no say over Settings being open). */
 export const askForReport = () => window.dispatchEvent(new Event('ec-report'));
 
-const PLACEHOLDER: Record<Category, string> = { bug: 'What happened, and what did you expect?', idea: 'What would help?', other: 'Your message' };
+const placeholder = (c: Category) => (c === 'bug' ? t('What happened, and what did you expect?') : c === 'idea' ? t('What would help?') : t('Your message'));
 
 export function ReportForm({ taken, close }: { taken: Taken; close: () => void }) {
   // (opened from "Something went wrong": a bug, with the show log's tail ticked; both shown, both can be changed)
   const [d, setD] = useState(() => (taken.fromIssue ? (draft = { ...draft, showLog: !!(taken.logTail || []).length, ...(draft.comment ? {} : { category: 'bug' }) }) : draft));
   // what is attached (the error the status bar offered, the app's recent error lines), each can be left out
   const [leaveOut, setLeaveOut] = useState<string[]>([]);
-  const attached = ([['issue', 'The error'], ['errors', 'Recent error messages']] as const).filter(([k]) => taken.context && taken.context[k] && taken.context[k].length);
+  const attached = ([['issue', t('The error')], ['errors', t('Recent error messages')]] as const).filter(([k]) => taken.context && taken.context[k] && taken.context[k].length);
   const [seeAttached, setSeeAttached] = useState(false);
   const set = (change: Partial<Draft>) => { draft = { ...draft, ...change }; setD(draft); };
   const [pic, setPic] = useState<{ shot: Webp; thumb: Webp; url: string | null } | false | null>(null);            // { shot, thumb, url } once made; false: none could be made
@@ -139,8 +139,8 @@ export function ReportForm({ taken, close }: { taken: Taken; close: () => void }
       setState({ sent: r.id });
       setWaiting(0);
       setTimeout(close, 1800);
-    } else if (r && r.held) setState({ held: r.held, message: r.held === 'offline' ? 'Not sent: no connection.' : r.message || 'The service could not take it just now.' });
-    else setState({ refused: (r && r.refused) || 'error', message: (r && r.message) || `Not sent (${(r && (r.refused || r.error)) || 'unknown'}).` });
+    } else if (r && r.held) setState({ held: r.held, message: r.held === 'offline' ? t('Not sent: no connection.') : r.message || t('The service could not take it just now.') });
+    else setState({ refused: (r && r.refused) || 'error', message: (r && r.message) || t('Not sent ({why}).', { why: (r && (r.refused || r.error)) || 'unknown' }) });
   };
 
   useEffect(() => {
@@ -156,37 +156,37 @@ export function ReportForm({ taken, close }: { taken: Taken; close: () => void }
   const context: Record<string, unknown> = { ...taken.context, ...(d.showName && taken.showName ? { show_name: taken.showName } : {}), ...(d.showLog && logTail.length ? { show_log: logTail } : {}) };
   for (const k of leaveOut) delete context[k];
   const sent = { app_version: taken.version, os: taken.os, category: d.category, ...(d.email.trim() ? { email: d.email.trim() } : {}), captured_at: taken.capturedAt, context };
-  return html`<div class="scrim" onMouseDown=${(e: MouseEvent) => { if (e.target === e.currentTarget) close(); }}><div class="sheet report" data-report role="dialog" aria-label="Report a problem">
-    <h2>Report a problem</h2>
-    <div class="seg report-kind">${[['bug', 'Bug'], ['idea', 'Idea'], ['other', 'Other']].map(([k, l]) => html`<button key=${k} data-report-kind=${k} class=${cx(d.category === k && 'on')} onClick=${() => set({ category: k as Category })}>${l}</button>`)}</div>
-    <textarea ref=${text} data-report-text rows="5" maxlength="5000" placeholder=${PLACEHOLDER[d.category]} value=${d.comment} onInput=${(e: Event) => set({ comment: (e.target as HTMLTextAreaElement).value })}></textarea>
+  return html`<div class="scrim" onMouseDown=${(e: MouseEvent) => { if (e.target === e.currentTarget) close(); }}><div class="sheet report" data-report role="dialog" aria-label=${t('Report a problem')}>
+    <h2>${t('Report a problem')}</h2>
+    <div class="seg report-kind">${[['bug', t('Bug')], ['idea', t('Idea')], ['other', t('Other')]].map(([k, l]) => html`<button key=${k} data-report-kind=${k} class=${cx(d.category === k && 'on')} onClick=${() => set({ category: k as Category })}>${l}</button>`)}</div>
+    <textarea ref=${text} data-report-text rows="5" maxlength="5000" placeholder=${placeholder(d.category)} value=${d.comment} onInput=${(e: Event) => set({ comment: (e.target as HTMLTextAreaElement).value })}></textarea>
     <div class="report-picture">
-      <label class="check"><input type="checkbox" data-report-picture checked=${d.picture} disabled=${pic === false} onChange=${(e: Event) => set({ picture: (e.target as HTMLInputElement).checked })} />Include a picture of the window</label>
-      ${pic ? html`<button class=${cx('report-shot', big && 'big', !d.picture && 'off')} data-report-shot onClick=${() => setBig(!big)} title=${big ? 'Smaller' : 'Larger'}><img src=${pic.url} alt="The picture that is sent" /></button>`
-        : pic === false ? html`<span class="dim">No picture could be made.</span>` : html`<span class="dim">Making the picture…</span>`}
+      <label class="check"><input type="checkbox" data-report-picture checked=${d.picture} disabled=${pic === false} onChange=${(e: Event) => set({ picture: (e.target as HTMLInputElement).checked })} />${t('Include a picture of the window')}</label>
+      ${pic ? html`<button class=${cx('report-shot', big && 'big', !d.picture && 'off')} data-report-shot onClick=${() => setBig(!big)} title=${big ? t('Smaller') : t('Larger')}><img src=${pic.url} alt=${t('The picture that is sent')} /></button>`
+        : pic === false ? html`<span class="dim">${t('No picture could be made.')}</span>` : html`<span class="dim">${t('Making the picture…')}</span>`}
     </div>
     ${attached.length ? html`<div class="report-attached" data-report-attached>
-      <span class="dim">Attached:</span>
+      <span class="dim">${t('Attached:')}</span>
       ${attached.map(([k, label]) => html`<label class="check" key=${k}><input type="checkbox" data-report-attach=${k} checked=${!leaveOut.includes(k)}
         onChange=${(e: Event) => setLeaveOut((l) => ((e.target as HTMLInputElement).checked ? l.filter((x) => x !== k) : [...l, k]))} />${label}${k === 'errors' ? ` (${taken.context!.errors!.length})` : ''}</label>`)}
-      <button class="linkish" data-report-attached-see onClick=${() => setSeeAttached(!seeAttached)}>${seeAttached ? 'Hide' : 'Show'}</button>
+      <button class="linkish" data-report-attached-see onClick=${() => setSeeAttached(!seeAttached)}>${seeAttached ? t('Hide') : t('Show')}</button>
       ${seeAttached ? html`<pre class="mono report-json">${attached.map(([k]) => ([] as string[]).concat(taken.context![k] || []).join('\n')).join('\n\n')}</pre>` : null}
     </div>` : null}
-    <label class="report-line">Email, if you’d like a reply<input type="text" data-report-email inputmode="email" autocomplete="email" value=${d.email} onInput=${(e: Event) => set({ email: (e.target as HTMLInputElement).value })} /></label>
-    <label class="check"><input type="checkbox" data-report-showname checked=${d.showName} onChange=${(e: Event) => set({ showName: (e.target as HTMLInputElement).checked })} />Include the show’s name${taken.showName ? ` (“${taken.showName}”)` : ''}</label>
-    <label class="check"><input type="checkbox" data-report-log checked=${d.showLog} disabled=${!logTail.length} onChange=${(e: Event) => set({ showLog: (e.target as HTMLInputElement).checked })} />Include the show log’s last${logTail.length ? ` ${logTail.length}` : ''} lines (times, cue numbers and what happened; no names)</label>
-    <p class="report-what dim" data-report-what>Sent with it: the app’s version, your system, what was on screen, the selected cue’s number and type, the number of cues, the sound output, your language and recent error messages. Never: show files, sounds, paths with your name, keys.${' '}
-      <button class="linkish" data-report-details onClick=${() => setDetails(!details)}>${details ? 'Hide' : 'Exactly what is sent'}</button></p>
-    ${details ? html`<pre class="mono report-json" data-report-json>${JSON.stringify(sent, null, 2)}${withPicture ? `\n+ the picture above (${pic.shot.width} × ${pic.shot.height}, ${Math.round(pic.shot.bytes.length / 1024)} KB) and a small copy of it` : ''}${d.comment.trim() ? '\n+ what you wrote' : ''}</pre>` : null}
-    ${waiting > 0 && !(outcome && outcome.sent) ? html`<p class="dim" data-report-waiting>${waiting === 1 ? 'An earlier report is' : `${waiting} earlier reports are`} waiting to be sent: they go with this one.</p>` : null}
-    ${outcome && outcome.sent ? html`<p class="report-status" data-report-status="sent">Sent. Thank you.</p>`
-      : outcome && outcome.held ? html`<p class="report-status standby" data-report-status="held">${outcome.message} It is kept on this computer and sent when the app next opens, or when you press Send again.</p>`
+    <label class="report-line">${t('Email, if you’d like a reply')}<input type="text" data-report-email inputmode="email" autocomplete="email" value=${d.email} onInput=${(e: Event) => set({ email: (e.target as HTMLInputElement).value })} /></label>
+    <label class="check"><input type="checkbox" data-report-showname checked=${d.showName} onChange=${(e: Event) => set({ showName: (e.target as HTMLInputElement).checked })} />${taken.showName ? t('Include the show’s name (“{name}”)', { name: taken.showName }) : t('Include the show’s name')}</label>
+    <label class="check"><input type="checkbox" data-report-log checked=${d.showLog} disabled=${!logTail.length} onChange=${(e: Event) => set({ showLog: (e.target as HTMLInputElement).checked })} />${logTail.length ? tn(logTail.length, 'Include the show log’s last {n} lines (times, cue numbers and what happened; no names)', 'Include the show log’s last {n} lines (times, cue numbers and what happened; no names)') : t('Include the show log’s last lines (times, cue numbers and what happened; no names)')}</label>
+    <p class="report-what dim" data-report-what>${t('Sent with it: the app’s version, your system, what was on screen, the selected cue’s number and type, the number of cues, the sound output, your language and recent error messages. Never: show files, sounds, paths with your name, keys.')}${' '}
+      <button class="linkish" data-report-details onClick=${() => setDetails(!details)}>${details ? t('Hide') : t('Exactly what is sent')}</button></p>
+    ${details ? html`<pre class="mono report-json" data-report-json>${JSON.stringify(sent, null, 2)}${withPicture ? `\n${t('+ the picture above ({width} × {height}, {kb} KB) and a small copy of it', { width: pic.shot.width, height: pic.shot.height, kb: Math.round(pic.shot.bytes.length / 1024) })}` : ''}${d.comment.trim() ? `\n${t('+ what you wrote')}` : ''}</pre>` : null}
+    ${waiting > 0 && !(outcome && outcome.sent) ? html`<p class="dim" data-report-waiting>${tn(waiting, 'An earlier report is waiting to be sent: they go with this one.', '{n} earlier reports are waiting to be sent: they go with this one.')}</p>` : null}
+    ${outcome && outcome.sent ? html`<p class="report-status" data-report-status="sent">${t('Sent. Thank you.')}</p>`
+      : outcome && outcome.held ? html`<p class="report-status standby" data-report-status="held">${t('{message} It is kept on this computer and sent when the app next opens, or when you press Send again.', { message: outcome.message || '' })}</p>`
       : outcome && outcome.refused ? html`<p class="report-status danger" data-report-status="refused">${outcome.message}</p>` : null}
-    ${!taken.sends ? html`<p class="dim">A test run: reports go nowhere.</p>` : null}
+    ${!taken.sends ? html`<p class="dim">${t('A test run: reports go nowhere.')}</p>` : null}
     <div class="acts">
       <span class="grow"></span>
-      ${outcome && outcome.held ? html`<button class="btn" data-report-later onClick=${close}>Send later</button>` : html`<button class="btn" onClick=${close}>${outcome && outcome.sent ? 'Close' : 'Cancel'}</button>`}
-      <button class="btn primary" data-report-send disabled=${!canSend} onClick=${send} title=${keys('Send (⌘Enter)')}>${sending ? 'Sending…' : outcome && outcome.held ? 'Send again' : 'Send'}</button>
+      ${outcome && outcome.held ? html`<button class="btn" data-report-later onClick=${close}>${t('Send later')}</button>` : html`<button class="btn" onClick=${close}>${outcome && outcome.sent ? t('Close') : t('Cancel')}</button>`}
+      <button class="btn primary" data-report-send disabled=${!canSend} onClick=${send} title=${keys(t('Send (⌘Enter)'))}>${sending ? t('Sending…') : outcome && outcome.held ? t('Send again') : t('Send')}</button>
     </div>
   </div></div>`;
 }

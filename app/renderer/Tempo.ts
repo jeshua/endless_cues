@@ -1,6 +1,6 @@
 // A sound's tempo as the views read it (the Playing strip, Time & Loops): its sections, the bar
 // lines to draw, the bar and beat a place is in; and the controls that correct a tempo where it is found.
-import { html, useState, useEffect, cmd, setCue, clock, cx } from './lib.js';
+import { html, useState, useEffect, cmd, setCue, clock, cx, t } from './lib.js';
 import type { Cue } from './lib.js';
 import type { TempoEdit } from '../../core/audio/tempo';
 
@@ -85,22 +85,22 @@ export function TempoFix({ cue, at, playing, locked }: { cue: Cue; at: number; p
   const editAt = (e: TempoEdit) => cmd({ op: 'tempo-edit', id: cue.id, edit: { ...e, at } });
   const commit = () => { const b = Number(typed); setTyped(null); if (b >= 20 && b <= 400 && Math.abs(b - sec.bpm) > 0.004) editAt({ do: 'set', bpm: b }); };
   const others = found && !found.none ? [found, ...(found.others || [])].filter((o) => Math.abs(o.bpm - tempo.bpm) > 0.3).slice(0, 3) : [];
-  const where = playing ? 'where it is now' : clock(at);
+  const where = playing ? t('where it is now') : clock(at);
   return html`<div class="tempofix" data-tempofix>
-    <input class="mono bpmfield" type="text" disabled=${locked} value=${typed !== null ? typed : bpmText(sec.bpm)} title="Beats a minute"
+    <input class="mono bpmfield" type="text" disabled=${locked} value=${typed !== null ? typed : bpmText(sec.bpm)} title=${t('Beats a minute')}
       onInput=${(e: InputEvent) => setTyped((e.target as HTMLInputElement).value)} onBlur=${commit} onKeyDown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLElement).blur(); if (e.key === 'Escape') { setTyped(null); (e.target as HTMLElement).blur(); } }} />
     <span class="dim">bpm</span>
-    <button class="btn small" data-half disabled=${locked} onClick=${() => editAt({ do: 'set', bpm: sec.bpm / 2 })} title="Half time">÷2</button>
-    <button class="btn small" data-double disabled=${locked} onClick=${() => editAt({ do: 'set', bpm: sec.bpm * 2 })} title="Double time">×2</button>
-    ${others.length > 0 ? html`<span class="dim">or</span>${others.map((o) => html`<button class="btn small" data-reading disabled=${locked} onClick=${() => setCue(cue.id, { tempo: { bpm: o.bpm, first: o.first, bar: 4 } }, 'tempo')} title="Another reading, for the whole sound">${bpmText(o.bpm)}</button>`)}` : null}
+    <button class="btn small" data-half disabled=${locked} onClick=${() => editAt({ do: 'set', bpm: sec.bpm / 2 })} title=${t('Half time')}>÷2</button>
+    <button class="btn small" data-double disabled=${locked} onClick=${() => editAt({ do: 'set', bpm: sec.bpm * 2 })} title=${t('Double time')}>×2</button>
+    ${others.length > 0 ? html`<span class="dim">${t('or')}</span>${others.map((o) => html`<button class="btn small" data-reading disabled=${locked} onClick=${() => setCue(cue.id, { tempo: { bpm: o.bpm, first: o.first, bar: 4 } }, 'tempo')} title=${t('Another reading, for the whole sound')}>${bpmText(o.bpm)}</button>`)}` : null}
     <span class="sep"></span>
-    <select class="barsel" disabled=${locked} value=${String(sec.bar)} onChange=${(e: Event) => editAt({ do: 'set', bar: Number((e.target as HTMLSelectElement).value) })} title="Beats in a bar">
-      ${[...new Set([...BARS, sec.bar])].sort((x, y) => x - y).map((n) => html`<option value=${String(n)}>${n} in a bar</option>`)}</select>
-    <button class=${cx('btn small')} data-one disabled=${locked} onClick=${() => editAt({ do: 'one' })} title=${`The beat nearest ${where} is beat one of a bar`}>1 is here</button>
-    <button class="btn small" disabled=${locked} onClick=${() => editAt({ do: 'nudge', by: -0.01 })} title="Bar lines 10 ms earlier">◀</button>
-    <button class="btn small" disabled=${locked} onClick=${() => editAt({ do: 'nudge', by: 0.01 })} title="Bar lines 10 ms later">▶</button>
+    <select class="barsel" disabled=${locked} value=${String(sec.bar)} onChange=${(e: Event) => editAt({ do: 'set', bar: Number((e.target as HTMLSelectElement).value) })} title=${t('Beats in a bar')}>
+      ${[...new Set([...BARS, sec.bar])].sort((x, y) => x - y).map((n) => html`<option value=${String(n)}>${t('{n} in a bar', { n })}</option>`)}</select>
+    <button class=${cx('btn small')} data-one disabled=${locked} onClick=${() => editAt({ do: 'one' })} title=${t('The beat nearest {where} is beat one of a bar', { where })}>${t('1 is here')}</button>
+    <button class="btn small" disabled=${locked} onClick=${() => editAt({ do: 'nudge', by: -0.01 })} title=${t('Bar lines 10 ms earlier')}>◀</button>
+    <button class="btn small" disabled=${locked} onClick=${() => editAt({ do: 'nudge', by: 0.01 })} title=${t('Bar lines 10 ms later')}>▶</button>
     <span class="sep"></span>
-    <button class="btn small" data-split disabled=${locked} onClick=${() => editAt({ do: 'split' })} title=${`A change of tempo on the beat nearest ${where}`}>+ Change here</button>
-    ${(sectionAt(tempo, at) || { index: 0 }).index > 0 ? html`<button class="btn ghost small" data-join disabled=${locked} onClick=${() => editAt({ do: 'join' })} title="Remove the change of tempo this place is after">Remove change</button>` : null}
+    <button class="btn small" data-split disabled=${locked} onClick=${() => editAt({ do: 'split' })} title=${t('A change of tempo on the beat nearest {where}', { where })}>+ ${t('Change here')}</button>
+    ${(sectionAt(tempo, at) || { index: 0 }).index > 0 ? html`<button class="btn ghost small" data-join disabled=${locked} onClick=${() => editAt({ do: 'join' })} title=${t('Remove the change of tempo this place is after')}>${t('Remove change')}</button>` : null}
   </div>`;
 }

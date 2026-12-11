@@ -26,6 +26,7 @@ import * as fixtures from './fixtures';
 import type { FixtureDef, FixtureSource } from './fixtures';
 import { kindOf } from './usb';
 import type { UsbKind } from './usb';
+import { t } from '../i18n/i18n';
 
 /** A universe as the patch keeps it. */
 export interface LightUniverse { id: number; protocol: 'artnet' | 'sacn' | 'usb'; address: number; host?: string; device?: UsbKind; port?: string; iface?: string }
@@ -56,10 +57,10 @@ const RESERVED = new Set(['all', 'home', 'pass', 'full', 'out', 'cue']);
 /** Why a name cannot be an instrument's or a group's, or '' when it can. */
 function badName(name: unknown): string {
   const k = keyOf(name);
-  if (!k) return 'it needs a name';
-  if (!NAME.test(k)) return `“${name}” has a character a name cannot (letters, digits, spaces, _ ' -)`;
-  if (RESERVED.has(k)) return `“${name}” is a word the light commands use`;
-  if (/^\d+\s*-\s*\d+$/.test(k)) return `“${name}” reads as a range of numbers`;
+  if (!k) return t('it needs a name');
+  if (!NAME.test(k)) return t('“{name}” has a character a name cannot (letters, digits, spaces, _ \' -)', { name: String(name) });
+  if (RESERVED.has(k)) return t('“{name}” is a word the light commands use', { name: String(name) });
+  if (/^\d+\s*-\s*\d+$/.test(k)) return t('“{name}” reads as a range of numbers', { name: String(name) });
   return '';
 }
 
@@ -77,7 +78,7 @@ function compile(light?: LightInput | null) {
   const seenU = new Set<number>();
   for (const u of Array.isArray(src.universes) ? src.universes : []) {
     const id = Math.round(Number(u && u.id));
-    if (!(id >= 1) || seenU.has(id)) { problems.push({ where: `universe ${u && u.id}`, why: seenU.has(id) ? 'is there twice' : 'needs a number from 1' }); continue; }
+    if (!(id >= 1) || seenU.has(id)) { problems.push({ where: t('universe {id}', { id: String(u && u.id) }), why: seenU.has(id) ? t('is there twice') : t('needs a number from 1') }); continue; }   // i18n: said of a universe, after its name
     seenU.add(id);
     // (a USB interface is one universe and has no number of its own on the wire)
     if (u.protocol === 'usb') { universes.push({ id, protocol: 'usb', address: 0, host: '', device: kindOf(u.device), port: String(u.port || '').trim() }); continue; }
@@ -85,7 +86,7 @@ function compile(light?: LightInput | null) {
     const address = Math.round(Number(u.address));
     const max = protocol === 'sacn' ? 63999 : 32767, min = protocol === 'sacn' ? 1 : 0;
     const ok = Number.isFinite(address) && address >= min && address <= max;
-    if (!ok) problems.push({ where: `universe ${id}`, why: `${protocol === 'sacn' ? 'an sACN universe is 1 to 63999' : 'an Art-Net universe is 0 to 32767'}: nothing is sent for it` });
+    if (!ok) problems.push({ where: t('universe {id}', { id }), why: protocol === 'sacn' ? t('an sACN universe is 1 to 63999: nothing is sent for it') : t('an Art-Net universe is 0 to 32767: nothing is sent for it') });
     // (`iface`: the network its broadcast or multicast leaves by, an interface's name such as en0; none: the system chooses)
     const iface = String(u.iface || '').trim();
     universes.push({ id, protocol, address: ok ? address : null, host: String(u.host || '').trim(), ...(iface ? { iface } : {}) });
@@ -96,20 +97,20 @@ function compile(light?: LightInput | null) {
     const name = String((raw && raw.name) || '').trim();
     const key = keyOf(name);
     const bad = badName(name);
-    if (bad) { problems.push({ where: name || '(an instrument)', why: bad }); continue; }
-    if (instruments.has(key)) { problems.push({ where: name, why: 'two instruments have this name: the second is left out' }); continue; }
+    if (bad) { problems.push({ where: name || t('(an instrument)'), why: bad }); continue; }
+    if (instruments.has(key)) { problems.push({ where: name, why: t('two instruments have this name: the second is left out') }); continue; }
     const def = defs.get(String(raw.fixture || 'dimmer'));
-    if (!def) { problems.push({ where: name, why: `its fixture “${raw.fixture}” is not in the library or the show` }); continue; }
+    if (!def) { problems.push({ where: name, why: t('its fixture “{fixture}” is not in the library or the show', { fixture: String(raw.fixture) }) }); continue; }
     const universe = Math.round(Number(raw.universe)) || 0, address = Math.round(Number(raw.address)) || 0;
     const inst = { key, name, def, universe, address, note: String(raw.note || ''), patched: false };
     instruments.set(key, inst);
     if (!universe || !address) continue;                      // not patched yet: it has levels, and nothing is sent for it
-    if (address < 1 || address + def.footprint - 1 > 512) { problems.push({ where: name, why: `address ${address}${def.footprint > 1 ? ` (${def.footprint} channels)` : ''} does not fit in a universe of 512` }); continue; }
-    if (!seenU.has(universe)) problems.push({ where: name, why: `universe ${universe} is not set up (Settings ▸ Integrations ▸ Light): nothing is sent for it` });
+    if (address < 1 || address + def.footprint - 1 > 512) { problems.push({ where: name, why: def.footprint > 1 ? t('address {address} ({n} channels) does not fit in a universe of 512', { address, n: def.footprint }) : t('address {address} does not fit in a universe of 512', { address }) }); continue; }
+    if (!seenU.has(universe)) problems.push({ where: name, why: t('universe {universe} is not set up (Settings ▸ Integrations ▸ Light): nothing is sent for it', { universe }) });
     const used = taken.get(universe) || taken.set(universe, new Array(513)).get(universe)!;
     let clash: string | null = null;
     for (let c = address; c < address + def.footprint; c++) if (used[c]) clash = used[c];
-    if (clash) { problems.push({ where: name, why: `shares DMX channels with ${instruments.get(clash)!.name} (universe ${universe}): it is left unpatched` }); continue; }
+    if (clash) { problems.push({ where: name, why: t('shares DMX channels with {other} (universe {universe}): it is left unpatched', { other: instruments.get(clash)!.name, universe }) }); continue; }
     for (let c = address; c < address + def.footprint; c++) used[c] = key;
     inst.patched = true;
   }
@@ -119,8 +120,8 @@ function compile(light?: LightInput | null) {
   for (const g of Array.isArray(src.groups) ? src.groups : []) {
     const name = String((g && g.name) || '').trim(), key = keyOf(name);
     const bad = badName(name);
-    if (bad) { problems.push({ where: name || '(a group)', why: bad }); continue; }
-    if (instruments.has(key) || rawGroups.has(key)) { problems.push({ where: name, why: 'this name is already an instrument’s or a group’s' }); continue; }
+    if (bad) { problems.push({ where: name || t('(a group)'), why: bad }); continue; }
+    if (instruments.has(key) || rawGroups.has(key)) { problems.push({ where: name, why: t('this name is already an instrument’s or a group’s') }); continue; }
     rawGroups.set(key, { name, members: (Array.isArray(g.members) ? g.members : []).map(keyOf).filter(Boolean) });
   }
   const flat = (key: string, seen: Set<string>): string[] => {
@@ -128,7 +129,8 @@ function compile(light?: LightInput | null) {
     for (const m of rawGroups.get(key)!.members) {
       if (instruments.has(m)) out.push(m);
       else if (rawGroups.has(m)) { if (!seen.has(m)) out.push(...flat(m, new Set([...seen, m]))); }
-      else problems.push({ where: rawGroups.get(key)!.name, why: `its member “${m}” is not an instrument or a group` });
+      else problems.push({ where: rawGroups.get(key)!.name, why: t('its member “{member}” is not an instrument or a group', { member: m }) });
+
     }
     return out;
   };

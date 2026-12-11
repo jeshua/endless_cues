@@ -31,6 +31,7 @@ import type { ShowDocument } from '../../core/show/document';
 import type { DeviceArgs, ShowDoc } from '../../core/show/types';
 import type { LiveState } from '../../core/rig/liveness';
 import type { HostCommand } from './host';
+import { t } from '../../core/i18n/i18n';
 
 const OPS = ['device-try', 'device-ask', 'rig-check', 'rig-scan', 'rig-tick', 'rig-ticks-clear'] as const;
 
@@ -100,7 +101,7 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
     log,
     changed: () => { stale = true; changed(); },
     // said once, when it stops, and only for a thing the show needs: its row and the Rig tab's dot say the rest
-    stopped: (d) => { if (needed.has(d.id)) notice(`${d.name} has stopped answering`, 8000); },
+    stopped: (d) => { if (needed.has(d.id)) notice(t('{device} has stopped answering', { device: d.name }), 8000); },
     facts: (id) => ({ tcp: (hub.status().patches[id] || {}).tcp, midi: state.midi.outputs.length > 0 }),
   });
   hub.onHeard((msg, _from, patch, how) => { if (patch && patch.isDevice) live.heard(patch.id, msg, how.at); });
@@ -190,11 +191,11 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
   /** A device's command, sent once by a person's hand (the Rig's Try). */
   function tryCommand(c: Extract<RigCommand, { op: 'device-try' }>) {
     const d = rigDevices.find(doc(), c.device);
-    if (!d) return { error: `no device with the id ${c.device}` };
+    if (!d) return { error: t('no device with the id {id}', { id: c.device }) };
     if (state.mode === 'show') {
       // in a show, only the command marked safe may be tried, and only while nothing is running
-      if (!d.test || c.command !== d.test) return { error: `Show mode: only ${d.name}’s safe command${d.test ? ` (${(d.commands.find((x) => x.id === d.test) || {}).label || d.test})` : ' (it has none)'} can be tried (switch to Edit to try the others)` };
-      if (engine.active().length) return { error: 'Show mode: a command is tried only while no cue is running' };
+      if (!d.test || c.command !== d.test) return { error: d.test ? t('Show mode: only {device}’s safe command ({command}) can be tried (switch to Edit to try the others)', { device: d.name, command: (d.commands.find((x) => x.id === d.test) || {}).label || d.test }) : t('Show mode: only {device}’s safe command (it has none) can be tried (switch to Edit to try the others)', { device: d.name }) };
+      if (engine.active().length) return { error: t('Show mode: a command is tried only while no cue is running') };
     }
     const r = rigDevices.compose(d, c.command, c.args || {});
     if (!r.ok) return { error: r.why };
@@ -202,16 +203,16 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
     const label = `try: ${rigDevices.cueName(d, { command: c.command, args: c.args || {} })}`;
     let entry: Sent;
     if (rigDevices.isNetwork(d)) {
-      if (!d.host || !(Number(d.port) > 0)) return { error: `${d.name} has no address yet` };
+      if (!d.host || !(Number(d.port) > 0)) return { error: t('{device} has no address yet', { device: d.name }) };
       entry = send(d.id, r.message, { label, format: rigDevices.viaOf(d) });
     } else {
-      if (!sendMidi) return { error: 'MIDI cannot be sent from here' };
+      if (!sendMidi) return { error: t('MIDI cannot be sent from here') };
       entry = sendMidi(r.message, { label });
       midiOut.set(d.id, r.message);
     }
     stale = true;
-    if (entry.held) return { sent: entry, held: true, message: r.message, text: away() && rigDevices.isNetwork(d) ? 'Held back: nothing was sent (this show came from another computer: turn on its network features first)' : `Held back: nothing was sent (${rigDevices.isNetwork(d) ? 'OSC' : 'MIDI'} out is off for rehearsal)` };
-    if (!entry.ok) return { error: `${cmdOf!.label} was not sent: ${entry.why}`, sent: entry };
+    if (entry.held) return { sent: entry, held: true, message: r.message, text: away() && rigDevices.isNetwork(d) ? t('Held back: nothing was sent (this show came from another computer: turn on its network features first)') : t('Held back: nothing was sent ({what} out is off for rehearsal)', { what: rigDevices.isNetwork(d) ? 'OSC' : 'MIDI' }) };
+    if (!entry.ok) return { error: t('{command} was not sent: {why}', { command: cmdOf!.label, why: String(entry.why || '') }), sent: entry };
     return { sent: entry, held: false, message: r.message };
   }
 
@@ -226,7 +227,7 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
     switch (c.op) {
       case 'device-try': return tryCommand(c);
       case 'device-ask': {
-        if (!rigDevices.find(doc(), c.device)) return { error: `no device with the id ${c.device}` };
+        if (!rigDevices.find(doc(), c.device)) return { error: t('no device with the id {id}', { id: c.device }) };
         return live.ask(c.device).then((r) => { stale = true; changed(); return r; });
       }
       // ask every device that can be asked now, read the folder and the script again, and stamp the time
@@ -236,14 +237,14 @@ function createRig({ hub, state, engine, overrides, HELD, held: heldBy = null, a
         return Promise.all(asked.map((d) => live.ask(d.id))).then(() => { checkedAt = Date.now(); stale = true; changed(); return { summary: build().summary }; });
       }
       case 'rig-scan': {
-        if (state.mode === 'show') return { error: 'Show mode: nothing is looked for on the network during a show (switch to Edit)' };
-        if (engine.active().length) return { error: 'A cue is running: look for props when nothing is playing' };
-        if (scanning) return { error: 'It is already looking' };
-        if (away()) return { error: 'This show came from another computer: turn on its network features first' };
+        if (state.mode === 'show') return { error: t('Show mode: nothing is looked for on the network during a show (switch to Edit)') };
+        if (engine.active().length) return { error: t('A cue is running: look for props when nothing is playing') };
+        if (scanning) return { error: t('It is already looking') };
+        if (away()) return { error: t('This show came from another computer: turn on its network features first') };
         return lookForProps().then((list) => ({ found: list }));
       }
       case 'rig-tick': {
-        if (!(doc().settings.rig.checks || []).some((k) => k.id === c.id)) return { error: 'no such line in the checklist' };
+        if (!(doc().settings.rig.checks || []).some((k) => k.id === c.id)) return { error: t('no such line in the checklist') };
         if (c.on === false || (c.on === undefined && ticks[c.id])) delete ticks[c.id]; else ticks[c.id] = true;
         stale = true;
         return { ticks: { ...ticks } };

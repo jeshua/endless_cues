@@ -12,6 +12,7 @@ import * as show from './show';
 import * as rigDevices from '../rig/devices';
 import type { Field } from './cue-types';
 import type { ShowDoc, Cue, CueIndex, Device, DeviceAlive, DeviceCommand, DeviceReport, Destination } from './types';
+import { t, tn } from '../i18n/i18n';
 
 /** One field that changed, as it reads (`from`, `to`) and as it was (`rawFrom`, `rawTo`). */
 export interface FieldChange { field: string; label: string; from: string; to: string; rawFrom: unknown; rawTo: unknown }
@@ -50,8 +51,8 @@ function fmt(field: Field | null, v: any): string {
   switch (field.kind) {
     case 'seconds': return formatSeconds(Number(v), 2);
     case 'db': return Number(v) <= -60 ? '−∞ dB' : `${Number(v) > 0 ? '+' : ''}${String(v).replace('-', '−')} dB`;
-    case 'bool': return v ? 'on' : 'off';
-    case 'markers': case 'regions': case 'numbers': return `${v.length} item${v.length === 1 ? '' : 's'}`;
+    case 'bool': return v ? t('on') : t('off');      // i18n: a switch's state, as a change shows it (“Loop: off → on”)
+    case 'markers': case 'regions': case 'numbers': return tn(v.length, '1 item', '{n} items');
     case 'levels': return Object.entries(v).map(([k, d]) => `${k} ${d} dB`).join(', ');
     case 'matrix': return require('../audio/routing').describe(v) || '—';
     case 'eq': return Object.entries(v).map(([k, d]) => `${k} ${d} dB`).join(', ');
@@ -79,7 +80,7 @@ function diffShows(a: ShowDoc, b: ShowDoc): Change[] {
       fields.push({ field: f.key, label: f.label, from: fmt(f.kind === 'cue' ? null : f, from), to: fmt(f.kind === 'cue' ? null : f, to), rawFrom: y.cue[f.key], rawTo: x.cue[f.key] });
     }
     if (fields.length) changes.push({ kind: 'changed', id, label: x.label, type: x.cue.type, fields });
-    if (y.parent !== x.parent || y.list !== x.list) changes.push({ kind: 'moved', id, label: x.label, type: x.cue.type, to: x.parent ? `into ${B.get(x.parent)!.label}` : `to ${x.listName}` });
+    if (y.parent !== x.parent || y.list !== x.list) changes.push({ kind: 'moved', id, label: x.label, type: x.cue.type, to: x.parent ? t('into {cue}', { cue: B.get(x.parent)!.label }) : t('to {list}', { list: x.listName }) });      // i18n: where a cue was moved, after “moved”
   }
   for (const [id, y] of A) {
     if (B.has(id)) continue;
@@ -101,9 +102,9 @@ function diffShows(a: ShowDoc, b: ShowDoc): Change[] {
     const old = a.lists.find((x) => x.id === l.id);
     if (old) scan(l.cues, old.cues);
   }
-  for (const id of reordered) if (!added.has(id) && !removed.has(id)) { const x = B.get(id)!; changes.push({ kind: 'moved', id, label: x.label, type: x.cue.type, to: x.prev ? `after ${B.get(x.prev)!.label}` : 'to the top' }); }
+  for (const id of reordered) if (!added.has(id) && !removed.has(id)) { const x = B.get(id)!; changes.push({ kind: 'moved', id, label: x.label, type: x.cue.type, to: x.prev ? t('after {cue}', { cue: B.get(x.prev)!.label }) : t('to the top') }); }      // i18n: where a cue was moved, after “moved”
 
-  for (const l of b.lists) { const o = a.lists.find((x) => x.id === l.id); if (!o) changes.push({ kind: 'list-added', label: l.name }); else { if (o.name !== l.name) changes.push({ kind: 'list-renamed', label: l.name, from: o.name }); if (!same(o.cart, l.cart)) changes.push({ kind: 'list-cart', label: l.name, to: l.cart ? `a cart of ${l.cart.rows} × ${l.cart.columns}` : 'a plain list' }); } }
+  for (const l of b.lists) { const o = a.lists.find((x) => x.id === l.id); if (!o) changes.push({ kind: 'list-added', label: l.name }); else { if (o.name !== l.name) changes.push({ kind: 'list-renamed', label: l.name, from: o.name }); if (!same(o.cart, l.cart)) changes.push({ kind: 'list-cart', label: l.name, to: l.cart ? t('a cart of {rows} × {columns}', { rows: l.cart.rows, columns: l.cart.columns }) : t('a plain list') }); } }
   for (const l of a.lists) if (!b.lists.some((x) => x.id === l.id)) changes.push({ kind: 'list-removed', label: l.name });
   for (const path of ['title', 'notes'] as const) if (!same(a[path], b[path])) changes.push({ kind: 'setting', path, from: fmt(null, a[path]), to: fmt(null, b[path]) });
   // devices are reported as an operator reads them (added, removed, changed field by field), not as a settings path
@@ -115,20 +116,20 @@ function diffShows(a: ShowDoc, b: ShowDoc): Change[] {
 }
 
 /** How a device's "is it there" reads in a line. */
-const aliveText = (v: DeviceAlive | undefined) => (!v || v.how === 'none' || !v.how ? 'cannot be asked' : v.how === 'ask' ? `asked every ${v.every || 2} s (${v.send || '…'})` : `listened for${v.hears ? ` (${v.hears})` : ''}, within ${v.within || 5} s`);
+const aliveText = (v: DeviceAlive | undefined) => (!v || v.how === 'none' || !v.how ? t('cannot be asked') : v.how === 'ask' ? t('asked every {secs} s ({send})', { secs: v.every || 2, send: v.send || '…' }) : v.hears ? t('listened for ({hears}), within {secs} s', { hears: v.hears, secs: v.within || 5 }) : t('listened for, within {secs} s', { secs: v.within || 5 }));      // i18n: how a device is checked to be there
 function deviceField(f: { key: string } | null, from: any, to: any): { from: string; to: string } {
   const key = f ? f.key : '';
   if (key === 'commands') {
     const A: DeviceCommand[] = from || [], B: DeviceCommand[] = to || [];
     const added = B.filter((c) => !A.some((x) => x.id === c.id)), removed = A.filter((c) => !B.some((x) => x.id === c.id));
     const changed = B.filter((c) => A.some((x) => x.id === c.id && !same(x, c)));
-    const what = [added.length ? `added ${added.map((c) => c.label || c.id).join(', ')}` : '', removed.length ? `removed ${removed.map((c) => c.label || c.id).join(', ')}` : '', changed.length ? `changed ${changed.map((c) => c.label || c.id).join(', ')}` : ''].filter(Boolean).join('; ');
+    const what = [added.length ? t('added {commands}', { commands: added.map((c) => c.label || c.id).join(', ') }) : '', removed.length ? t('removed {commands}', { commands: removed.map((c) => c.label || c.id).join(', ') }) : '', changed.length ? t('changed {commands}', { commands: changed.map((c) => c.label || c.id).join(', ') }) : ''].filter(Boolean).join('; ');      // i18n: a device's commands that were added, removed, changed
     return { from: String(A.length), to: `${B.length}${what ? ` (${what})` : ''}` };
   }
   if (key === 'alive') return { from: aliveText(from), to: aliveText(to) };
   if (key === 'reports') return { from: (from || []).map((r: DeviceReport) => r.label || r.key).join(', ') || '—', to: (to || []).map((r: DeviceReport) => r.label || r.key).join(', ') || '—' };
   if (key === 'destinations') return { from: (from || []).map((d: Destination) => `${d.host}:${d.port || ''}`).join(', ') || '—', to: (to || []).map((d: Destination) => `${d.host}:${d.port || ''}`).join(', ') || '—' };
-  const one = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const one = (v: unknown) => (v === undefined || v === null || v === '' ? '—' : typeof v === 'boolean' ? (v ? t('yes') : t('no')) : typeof v === 'object' ? JSON.stringify(v) : String(v));
   return { from: one(from), to: one(to) };
 }
 function deviceDiff(a: ShowDoc, b: ShowDoc, changes: Change[]) {
@@ -148,7 +149,7 @@ function deviceDiff(a: ShowDoc, b: ShowDoc, changes: Change[]) {
   for (const d of A) if (!B.some((x) => x.id === d.id)) changes.push({ kind: 'device-removed', id: d.id, label: d.name, text: rigDevices.describe(d) });
 }
 
-function nameOf(byId: CueIndex, id: string) { const c = byId.get(id); return c ? `${c.number ? c.number + ' ' : ''}${c.name || defaultName(c, byId)}`.trim() : '(missing)'; }
+function nameOf(byId: CueIndex, id: string) { const c = byId.get(id); return c ? `${c.number ? c.number + ' ' : ''}${c.name || defaultName(c, byId)}`.trim() : t('(missing)'); }      // i18n: a cue that is gone
 function countUnder(c: Cue) { let n = 0; const go = (x: Cue) => { for (const k of x.children || []) { n++; go(k); } }; go(c); return n; }
 
 /** The ids that are out of place between two orderings of the same set (those not in a longest common subsequence). */

@@ -36,6 +36,7 @@ import { DEVICES } from './devices';
 import type { OscMessage } from './osc';
 import type { DeviceAlive, Destination, Patch } from '../show/types';
 import { sendWhy } from './why';
+import { t } from '../i18n/i18n';
 
 /** A patch as the hub keeps it: one of the show's, or a device of its rig (`isDevice`, with how it is known to be there). */
 export type HubPatch = Patch & { isDevice?: boolean; alive?: DeviceAlive; format?: string; resend?: number };
@@ -57,7 +58,7 @@ export interface Learned { address: string; text: string; from: string }
 type Via = { kind: 'input' | 'reply'; patch?: HubPatch };
 type HeardFn = (msg: OscMessage, from: HubFrom, patch: HubPatch | null, info: { via: string; alive: boolean; at: number }) => void;
 type MessageFn = (msg: OscMessage, from: HubFrom, reply: HubReply) => unknown;
-interface Stat { sentAt: number; heardAt: number; error: string; lastOut: string; lastIn: string; askedAt: number; aliveAt: number }
+interface Stat { sentAt: number; heardAt: number; error: string; lastOut: string; lastIn: string; askedAt: number; aliveAt: number; listenError?: string }
 interface TcpLink { key: string; sock: net.Socket | null; state: string; timer: NodeJS.Timeout | null; patch: string }
 type ErrnoError = NodeJS.ErrnoException;
 
@@ -163,7 +164,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
   function localOf(iface: string): string {
     const all = interfaces();
     const hit = all.find((i) => i.name === iface) || all.find((i) => i.address === iface);
-    if (!hit) throw new Error(`the network interface ${iface} is not on this computer (now)`);
+    if (!hit) throw new Error(t('the network interface {iface} is not on this computer (now)', { iface }));
     return hit.address;
   }
   /** The UDP socket for one destination: the shared one, or one bound to the interface it names. */
@@ -203,7 +204,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       sock.setNoDelay(true);
       sock.on('connect', () => { c.state = 'connected'; st(p.id).error = ''; log(`${p.name}: connected (TCP ${dest.host}:${dest.port})`); changed(); });
       sock.on('data', (chunk: Buffer) => { for (const packet of read(chunk)) heard(packet, { address: dest.host, port: Number(dest.port) }, { kind: 'reply', patch: p }); });
-      sock.on('error', (e: ErrnoError) => { st(p.id).error = e.code === 'ECONNREFUSED' ? `${at ? `${dest.host}:${dest.port} ` : ''}refused the connection` : e.message; });
+      sock.on('error', (e: ErrnoError) => { st(p.id).error = e.code === 'ECONNREFUSED' ? (at ? t('{address} refused the connection', { address: `${dest.host}:${dest.port}` }) : t('refused the connection')) : e.message; });
       sock.on('close', () => { if (tcp.get(id) !== c) return; const was = c.state; c.state = 'down'; c.sock = null; if (was === 'connected') log(`${p.name}: connection lost`); changed(); c.timer = setTimeout(open, RECONNECT_MS); c.timer.unref && c.timer.unref(); });
     };
     open();
@@ -220,7 +221,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
     if (!want || dryRun) return;
     const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
     inSock = sock;
-    sock.on('error', (e: ErrnoError) => { inError = e.code === 'EADDRINUSE' ? `port ${want} is in use by another program` : e.message; log(`input: ${inError}`); try { sock.close(); } catch { /* closed */ } if (inSock === sock) inSock = null; changed(); });
+    sock.on('error', (e: ErrnoError) => { inError = e.code === 'EADDRINUSE' ? t('port {port} is in use by another program', { port: want }) : e.message; log(`input: ${inError}`); try { sock.close(); } catch { /* closed */ } if (inSock === sock) inSock = null; changed(); });
     // A reply goes back to the sender's own port, or to the port the answerer names (QLab answers a UDP client on a fixed port).
     sock.on('message', (buf, from) => heard(buf, from, { kind: 'input' }, (address: string, args: unknown[] = [], { port }: { port?: number } = {}) => { try { sock.send(osc.encode(address, args), Number(port) > 0 ? Number(port) : from.port, from.address, (err) => { if (err) log(`a reply to ${from.address}:${Number(port) > 0 ? port : from.port} could not be sent (${err.message})`); }); } catch { /* gone */ } }));       // (with the callback, a reply too big for one packet is an error here and not one that closes the port)
     sock.bind(want);
@@ -248,7 +249,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       changed();
     });
     inServer = server;
-    server.on('error', (e: ErrnoError) => { inTcpError = e.code === 'EADDRINUSE' ? `TCP port ${port} is in use by another program` : e.message; log(`input (TCP): ${inTcpError}`); if (inServer === server) inServer = null; changed(); });
+    server.on('error', (e: ErrnoError) => { inTcpError = e.code === 'EADDRINUSE' ? t('TCP port {port} is in use by another program', { port }) : e.message; log(`input (TCP): ${inTcpError}`); if (inServer === server) inServer = null; changed(); });
     server.listen(port, '0.0.0.0');
     server.unref();
   }
@@ -266,7 +267,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       if (replySocks.has(port)) continue;
       const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
       replySocks.set(port, sock);
-      sock.on('error', (e) => { log(`reply port ${port}: ${e.message}`); for (const p of patches) if (Number(p.listenPort) === port) st(p.id).error = `cannot listen for its answers on ${port}: ${e.message}`; try { sock.close(); } catch { /* closed */ } replySocks.delete(port); changed(); });
+      sock.on('error', (e) => { log(`reply port ${port}: ${e.message}`); for (const p of patches) if (Number(p.listenPort) === port) { const s = st(p.id); s.error = s.listenError = t('cannot listen for its answers on {port}: {why}', { port, why: e.message }); } try { sock.close(); } catch { /* closed */ } replySocks.delete(port); changed(); });
       sock.on('message', (buf, from) => heard(buf, from, { kind: 'reply', patch: patches.find((p) => Number(p.listenPort) === port && p.host === from.address) || patches.find((p) => Number(p.listenPort) === port) }));
       sock.bind(port);
       sock.unref();
@@ -301,8 +302,8 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       // an override (rehearsing without the equipment): said in the monitor, sent nowhere, and no fault of the patch's
       if (held) { entry.ok = false; entry.why = held; entry.held = true; note(entry); return entry; }
       try {
-        if (!patch) throw new Error(own.length ? 'this cue has no patch chosen' : 'no network patch (Settings ▸ Integrations ▸ Network)');
-        if (!patch.host || !(Number(patch.port) > 0)) throw new Error(`${patch.name} has no address or port`);
+        if (!patch) throw new Error(own.length ? t('this cue has no patch chosen') : t('no network patch (Settings ▸ Integrations ▸ Network)'));
+        if (!patch.host || !(Number(patch.port) > 0)) throw new Error(t('{name} has no address or port', { name: patch.name }));
         const { packet, osc: isOsc } = raw.packetFor(text, format);
         const s = st(patch.id);
         if (ask) s.askedAt = now();
@@ -311,18 +312,18 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
         dests.forEach((d, at) => {
           const where = dests.length > 1 ? `${d.host}:${d.port}: ` : '';
           try {
-            if (!(Number(d.port) > 0)) throw new Error('no port');
+            if (!(Number(d.port) > 0)) throw new Error(t('no port'));
             if (dryRun) { if (d.iface) localOf(d.iface); return; }      // recorded, not sent
             if (d.protocol === 'tcp') {
               const c = connectTcp(patch!, d, at);
-              if (c.state !== 'connected' || !c.sock) throw new Error(`${dests.length > 1 ? '' : `${patch!.name} is `}not connected${s.error && dests.length === 1 ? ` (${s.error})` : ''}`);
+              if (c.state !== 'connected' || !c.sock) throw new Error(dests.length > 1 ? t('not connected') : s.error ? t('{name} is not connected ({why})', { name: patch!.name, why: s.error }) : t('{name} is not connected', { name: patch!.name }));
               c.sock.write(isOsc ? osc.frame(packet, d.framing) : packet);       // (text and bytes go as they are: the device's own protocol says where one ends)
             } else {
               udpFor(d).send(packet, Number(d.port), d.host, (err: Error | null) => { if (err) { fail(`${where}${sendWhy(err, d.host)}`); changed(); } });
             }
           } catch (err) { failed = true; fail(`${where}${(err as Error).message}`); }
         });
-        if (!failed && s.error && !/listen/.test(s.error)) s.error = '';
+        if (!failed && s.error && s.error !== s.listenError) s.error = '';
       } catch (err) { fail((err as Error).message); }
       note(entry);
       return entry;
@@ -334,7 +335,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
       const entry: MonitorEntry = { dir: 'out', who: `${host}:${port}`, patch: null, text: String(text), ok: true, label };
       if (held) { entry.ok = false; entry.why = held; entry.held = true; if (!quiet) note(entry); return entry; }
       try {
-        if (!host || !(Number(port) > 0)) throw new Error('no address or port');
+        if (!host || !(Number(port) > 0)) throw new Error(t('no address or port'));
         const { packet } = raw.packetFor(text, 'osc');
         if (!dryRun) { ensureUdp(); udp!.send(packet, Number(port), String(host), (err: Error | null) => { if (err) { entry.ok = false; entry.why = sendWhy(err, String(host)); changed(); } }); }
       } catch (err) { entry.ok = false; entry.why = (err as Error).message; }
@@ -388,7 +389,7 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
     cancelLearn() { if (learner) { clearTimeout(learner.timer); learner.resolve(null); learner = null; } },
 
     status() {
-      const t = now();
+      const at = now();
       return {
         input: { port: inPort, listening: !!inSock || (dryRun && inPort > 0), error: inError, learning: !!learner,
                  tcp: !!inServer && !inTcpError, tcpError: inTcpError, connections: inConns.size },
@@ -396,10 +397,11 @@ function createHub({ log = () => {}, changed = () => {}, dryRun = false, now = D
         patches: Object.fromEntries(patches.map((p) => {
           const s = st(p.id);
           const conns = [...tcp.values()].filter((c) => c.patch === p.id);         // every TCP destination it has
-          const answering = s.heardAt > 0 && t - s.heardAt < ANSWERING_MS;
+          const answering = s.heardAt > 0 && at - s.heardAt < ANSWERING_MS;
           const state = s.error ? 'error' : conns.length ? (conns.every((c) => c.state === 'connected') ? (answering ? 'answering' : 'connected') : 'connecting')
             : answering ? 'answering' : s.sentAt ? 'sent' : 'idle';
-          const text = s.error || ({ answering: 'answering', connected: 'connected', connecting: 'connecting…', sent: 'sent (no answer heard)', idle: 'not used yet' } as Record<string, string>)[state];
+          const text = s.error || ({ answering: () => t('answering'), connected: () => t('connected'), connecting: () => t('connecting…'), sent: () => t('sent (no answer heard)'), idle: () => t('not used yet') } as Record<string, () => string>)[state]();
+
           return [p.id, { state, text, sentAt: s.sentAt, heardAt: s.heardAt, lastOut: s.lastOut, lastIn: s.lastIn, ...(conns.length ? { tcp: conns.every((c) => c.state === 'connected') } : {}) }];
         })),
       };

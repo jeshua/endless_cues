@@ -21,6 +21,7 @@ import { stageOf, pinMatrix } from '../../core/video/stage';
 import type { CueEngine, EngineStage, PictureSpec } from '../../core/engine/cue-engine';
 import type { Geometry } from '../../core/video/stage';
 import type { AppConfig } from './main';
+import { t } from '../../core/i18n/i18n';
 
 const SYNC_MS = 500;              // how often a playing video's picture is checked against its sound
 
@@ -80,7 +81,7 @@ function createStage({ BrowserWindow, screen, ipcMain, getConfig, saveConfig, lo
     if (!screen) return [];
     const primary = screen.getPrimaryDisplay();
     const mine = operatorDisplay();
-    return screen.getAllDisplays().map((d, i) => ({ id: idOf(d), label: d.label || `Display ${i + 1}`, width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor),
+    return screen.getAllDisplays().map((d, i) => ({ id: idOf(d), label: d.label || t('Display {n}', { n: i + 1 }), width: Math.round(d.size.width * d.scaleFactor), height: Math.round(d.size.height * d.scaleFactor),
       primary: d.id === primary.id, operator: !!mine && d.id === mine.id }));
   }
   function operatorDisplay(): Display | null {
@@ -109,14 +110,14 @@ function createStage({ BrowserWindow, screen, ipcMain, getConfig, saveConfig, lo
       where = 'window'; label = 'offscreen (a test run)';
     } else if (display === 'window') {
       // an ordinary window, for a computer with one screen, or to drag to a display and make full screen by hand
-      win = new BrowserWindow({ show: false, width: 960, height: 540, title: 'Endless Cues stage', backgroundColor: '#000000', webPreferences });
+      win = new BrowserWindow({ show: false, width: 960, height: 540, title: t('Endless Cues stage'), backgroundColor: '#000000', webPreferences });
       where = 'window'; label = 'in a window';
       win.once('ready-to-show', () => { if (win && !win.isDestroyed()) win.showInactive(); });
     } else {
       const d = find(display, cfg().label);
-      if (!d) { waiting = { display: String(display), label: cfg().label || '' }; log(`[stage] display ${waiting.label || display} is not connected: waiting for it`); changed(); return { error: 'That display is not connected. The stage will open on it when it is.' }; }
+      if (!d) { waiting = { display: String(display), label: cfg().label || '' }; log(`[stage] display ${waiting.label || display} is not connected: waiting for it`); changed(); return { error: t('That display is not connected. The stage will open on it when it is.') }; }
       const mine = operatorDisplay();
-      if (mine && mine.id === d.id) return { error: 'That is the screen this window is on: the stage would cover it. Choose another display, or “In a window”.' };
+      if (mine && mine.id === d.id) return { error: t('That is the screen this window is on: the stage would cover it. Choose another display, or “In a window”.') };
       win = new BrowserWindow({ show: false, ...d.bounds, frame: false, resizable: false, movable: false, minimizable: false, fullscreenable: false, focusable: false, skipTaskbar: true,
         hasShadow: false, roundedCorners: false, enableLargerThanScreen: true, backgroundColor: '#000000', webPreferences });
       // above the menu bar and the Dock of its display, without becoming a full-screen Space (which would take the front)
@@ -172,7 +173,7 @@ function createStage({ BrowserWindow, screen, ipcMain, getConfig, saveConfig, lo
         case 'error': {
           const c = engine.byId.get(ev.id);
           log(`[stage] ${ev.id}: ${ev.detail}`);
-          notice(`The stage cannot show ${c ? `${c.number ? `${c.number} ` : ''}${c.name}` : 'a cue'}: ${ev.detail}`, 8000);
+          notice(t('The stage cannot show {cue}: {why}', { cue: c ? `${c.number ? `${c.number} ` : ''}${c.name}` : t('a cue'), why: String(ev.detail || '') }), 8000);
           break;
         }
         case 'operror': log(`[stage] ${ev.op}${ev.id ? ` ${ev.id}` : ''} failed: ${ev.detail}`); break;
@@ -189,11 +190,11 @@ function createStage({ BrowserWindow, screen, ipcMain, getConfig, saveConfig, lo
     waiting = { display: where, label };
     close(false);
     log(`[stage] its display (${waiting.label}) was unplugged`);
-    notice(`The stage’s display (${waiting.label}) has gone: the picture is off, the show goes on. It comes back when the display does.`, 12000);
+    notice(t('The stage’s display ({display}) has gone: the picture is off, the show goes on. It comes back when the display does.', { display: waiting.label }), 12000);
     changed();
   }
   function displayAdded() {
-    if (waiting && find(waiting.display, waiting.label)) { const w = waiting; const r = open(idOf(find(w.display, w.label)!)); if (r.ok) notice(`The stage is back on ${w.label || 'its display'}.`, 5000); }
+    if (waiting && find(waiting.display, waiting.label)) { const w = waiting; const r = open(idOf(find(w.display, w.label)!)); if (r.ok) notice(t('The stage is back on {display}.', { display: w.label || t('its display') }), 5000); }
     changed();
   }
   function displayChanged(_e: unknown, d: Display) { if (win && !win.isDestroyed() && where === idOf(d)) win.setBounds(d.bounds); changed(); }
@@ -203,7 +204,7 @@ function createStage({ BrowserWindow, screen, ipcMain, getConfig, saveConfig, lo
   const hooks = {
     show(id: string, spec: Partial<PictureSpec> & { from: number; geometry: Geometry }, paused = false) {
       if (!win) {
-        if (!saidClosed) { saidClosed = true; log('[stage] a cue with a picture fired with the stage closed'); notice(waiting ? `The stage’s display (${waiting.label || 'the one chosen'}) is not connected: its pictures are not shown.` : 'The stage is not open, so this cue’s picture is not shown. Open it in Settings ▸ Integrations ▸ Video.', 7000); }
+        if (!saidClosed) { saidClosed = true; log('[stage] a cue with a picture fired with the stage closed'); notice(waiting ? t('The stage’s display ({display}) is not connected: its pictures are not shown.', { display: waiting.label || t('the one chosen') }) : t('The stage is not open, so this cue’s picture is not shown. Open it in Settings ▸ Integrations ▸ Video.'), 7000); }
         return;
       }
       send({ op: 'show', id, ...spec, url: spec.file ? fileUrl(spec.file) : '', paused });

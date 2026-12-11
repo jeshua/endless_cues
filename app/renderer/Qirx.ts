@@ -7,7 +7,7 @@
 // brightening and dimming (steady with reduced motion). Otherwise it is an empty window. Words say the state too.
 // That yellow lives only inside the eye (styles.css `--qirx-lamp`; nothing else may use it) and only while it
 // answers, so it is never mistaken for standing by; a waiting change is shown by the app's own dot and words.
-import { html, ec, cx, keys } from './lib.js';
+import { html, ec, cx, keys, t, tn } from './lib.js';
 import type { State, Info, CueList } from './lib.js';
 
 // The drawing, in a box 28.9 wide and 24 tall.
@@ -27,10 +27,10 @@ const HEAD = `${BODY}M${EYE.split(' ').join('L')}Z`;
  *  `words` is the state in a few plain words ('' when it is simply ready). */
 export function qirxState(s: State): { state: QirxMood; why: string; words: string } {
   const a = s.assistant || {};
-  if (s.mode === 'show') return { state: 'asleep', why: 'show', words: 'asleep in Show mode' };
-  if (!a.available) return { state: 'asleep', why: 'off', words: 'off' };
-  if ('busy' in a && a.busy) return { state: 'thinking', why: '', words: 'thinking' };
-  if (s.proposal) { const n = ((s.proposal.changes || []).length + (s.proposal.files || []).length) || 1; return { state: 'waiting', why: '', words: `${n} change${n === 1 ? '' : 's'} to look at` }; }
+  if (s.mode === 'show') return { state: 'asleep', why: 'show', words: t('asleep in Show mode') };
+  if (!a.available) return { state: 'asleep', why: 'off', words: t('off') };      // i18n: the assistant is switched off, said beside its face
+  if ('busy' in a && a.busy) return { state: 'thinking', why: '', words: t('thinking') };      // i18n: the assistant is answering, said beside its face
+  if (s.proposal) { const n = ((s.proposal.changes || []).length + (s.proposal.files || []).length) || 1; return { state: 'waiting', why: '', words: tn(n, '{n} change to look at', '{n} changes to look at') }; }
   return { state: 'awake', why: '', words: '' };
 }
 
@@ -53,18 +53,18 @@ export function Resident({ s, info, open, isOpen, refreshInfo }: { s: State; inf
   const view: Partial<Info['view']> = (info && info.view) || {};
   const empty = !s.doc.lists.some((l: CueList) => l.cues.length);
   // on a new, empty show, once: the first thing to ask for. Any click on the resident ends it for good.
-  const hint = q.state === 'awake' && empty && view.qirxHint !== false ? 'Start from a folder of sounds…' : '';
+  const hint = q.state === 'awake' && empty && view.qirxHint !== false ? t('Start from a folder of sounds…') : '';
   const set = async (change: Record<string, unknown>) => { await ec.app({ op: 'view', view: change }); if (refreshInfo) refreshInfo(); };
   const click = () => { if (view.qirxHint !== false) set({ qirxHint: false }); open(); };
   const menu = async (ev: MouseEvent) => {
     ev.preventDefault();
-    const r = await ec.app({ op: 'cue-menu', items: [{ id: 'open', label: 'Ask the Assistant' }, { sep: true }, { id: 'hide', label: 'Hide the QIRX' }] });
+    const r = await ec.app({ op: 'cue-menu', items: [{ id: 'open', label: t('Ask the Assistant') }, { sep: true }, { id: 'hide', label: t('Hide the QIRX') }] });
     if (r && r.picked === 'hide') set({ qirx: false }); else if (r && r.picked === 'open') open();
   };
   const words = q.words || hint;
   return html`<button class=${cx('resident', isOpen && 'on')} data-resident=${q.state} data-why=${q.why} aria-pressed=${isOpen ? 'true' : 'false'}
-      title=${keys(`Ask the assistant (⌘K)${q.words ? ` · ${q.words}` : ''}\nRight-click to hide it`)} onClick=${click} onContextMenu=${menu}>
-    <span class="rwords"><b><${Qirx} size=${18} state=${q.state} />Ask the assistant <span class="kbd">${keys('⌘K')}</span></b>
+      title=${keys(q.words ? t('Ask the assistant (⌘K) · {state}\nRight-click to hide it', { state: q.words }) : t('Ask the assistant (⌘K)\nRight-click to hide it'))} onClick=${click} onContextMenu=${menu}>
+    <span class="rwords"><b><${Qirx} size=${18} state=${q.state} />${t('Ask the assistant')} <span class="kbd">${keys('⌘K')}</span></b>
       ${words ? html`<span class="rstate" data-resident-words>${q.state === 'waiting' ? html`<span class="dot standby"></span>` : null}${words}</span>` : null}</span>
   </button>`;
 }

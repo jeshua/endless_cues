@@ -26,6 +26,8 @@
  *
  * and they are kept in the show file, so the show opens the same on another computer.
  */
+import { t } from '../i18n/i18n';
+
 const COLOURS = ['red', 'green', 'blue', 'white', 'amber'];
 const RGB = ['red', 'green', 'blue'];
 
@@ -59,21 +61,21 @@ const KEY = /^[a-z][a-z0-9_]*$/;
  * whether its intensity is a channel or the made-up one. Returns { ok: false, why } for one that cannot be.
  */
 function compile(def: FixtureSource | null | undefined): { ok: true; def: FixtureDef } | { ok: false; why: string } {
-  if (!def || typeof def !== 'object') return { ok: false, why: 'not a fixture definition' };
+  if (!def || typeof def !== 'object') return { ok: false, why: t('not a fixture definition') };
   const params: FixtureParam[] = [];
   const seen = new Set();
   let offset = 0;
   for (const raw of Array.isArray(def.params) ? def.params : []) {
     const key = String((raw && raw.key) || '').trim().toLowerCase();
-    if (!KEY.test(key)) return { ok: false, why: `“${(raw && raw.key) || ''}” is not a parameter name (a word: letters, digits, _)` };
-    if (seen.has(key)) return { ok: false, why: `the parameter ${key} is there twice` };
+    if (!KEY.test(key)) return { ok: false, why: t('“{name}” is not a parameter name (a word: letters, digits, _)', { name: String((raw && raw.key) || '') }) };
+    if (seen.has(key)) return { ok: false, why: t('the parameter {key} is there twice', { key }) };
     seen.add(key);
     const bits = Number(raw.bits) === 16 ? 16 : 8;
     const home = Number.isFinite(Number(raw.home)) ? Math.max(0, Math.min(100, Number(raw.home))) : 0;
     params.push({ key, bits, home, offset });
     offset += bits === 16 ? 2 : 1;
   }
-  if (!params.length) return { ok: false, why: 'a fixture needs at least one parameter' };
+  if (!params.length) return { ok: false, why: t('a fixture needs at least one parameter') };
   const colours = params.filter((x) => COLOURS.includes(x.key)).map((x) => x.key);
   // a light of colour channels with no dimmer: its intensity is ours, and scales them
   const virtual = !seen.has('intensity') && RGB.every((c) => seen.has(c));
@@ -95,7 +97,8 @@ function parseText(text: unknown): { ok: true; params: { key: string; bits: numb
     const s = line.replace(/(#|\/\/).*$/, '').trim().toLowerCase();
     if (!s) continue;
     const m = /^([a-z][a-z0-9_]*)(?:\s+(8|16)(?:\s*-?\s*bit)?)?(?:\s+home\s+(\d+(?:\.\d+)?))?$/.exec(s);
-    if (!m) return { ok: false, why: `line ${i + 1} (“${line.trim()}”): a parameter is a name, then 16 if it takes two channels, then “home 50” if it does not rest at 0` };
+    if (!m) return { ok: false, why: t('line {n} (“{text}”): a parameter is a name, then 16 if it takes two channels, then “home 50” if it does not rest at 0', { n: i + 1, text: line.trim() }) };   // i18n: “home 50” is typed as it is
+
     params.push({ key: m[1], bits: m[2] === '16' ? 16 : 8, home: m[3] !== undefined ? Number(m[3]) : restOf(m[1]) });
   }
   const r = compile({ params });

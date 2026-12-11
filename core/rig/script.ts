@@ -15,6 +15,7 @@
 import * as folder from './folder';
 import * as show from '../show/show';
 import type { ShowDoc } from '../show/types';
+import { t } from '../i18n/i18n';
 
 /** A mark in the script: where a cue is called. */
 export interface ScriptMark { line: number; number: string; name: string; quote: string; section: string }
@@ -25,7 +26,7 @@ const SCENE = /^\s*((?:ACT|SCENE)\b.*?)\s*$/;
 
 function read(showDir: string | null | undefined, file: string | null | undefined) {
   const none = { ok: false, why: '', lines: 0, marks: [] as ScriptMark[], sections: [] as { line: number; name: string }[] };
-  if (!file) return { ...none, why: 'This show names no script.' };
+  if (!file) return { ...none, why: t('This show names no script.') };
   const r = folder.readAll(showDir, file);
   if (!r.ok) return { ...none, why: r.why };
   const marks: ScriptMark[] = [], sections: { line: number; name: string }[] = [];
@@ -36,8 +37,8 @@ function read(showDir: string | null | undefined, file: string | null | undefine
     const h = HEADING.exec(text) || SCENE.exec(text);
     if (h) { section = h[1].trim(); sections.push({ line: i + 1, name: section }); quote = ''; return; }
     // the line a mark is called on: the last line of words above it (a comment or a blank line is not one)
-    const t = text.trim();
-    if (t && !/^<!--.*-->$/.test(t)) quote = t;
+    const tx = text.trim();
+    if (tx && !/^<!--.*-->$/.test(tx)) quote = tx;
   });
   return { ok: true, why: '', lines: r.lines.length, marks, sections };
 }

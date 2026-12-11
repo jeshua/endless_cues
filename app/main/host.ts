@@ -53,6 +53,7 @@ import type { EngineCue } from '../../core/engine/cue-engine';
 import type { AppConfig } from './main';
 import type { importQlab } from '../../core/import/qlab';
 import { triggersOf, clockDue } from '../../core/show/triggers';
+import { t, tn, english } from '../../core/i18n/i18n';
 const MODULES: ModuleDef[] = [require('./modules/osc-control') as typeof import('./modules/osc-control'), require('./modules/lighting-desk') as typeof import('./modules/lighting-desk'), require('./modules/web-remote') as typeof import('./modules/web-remote'), require('./modules/show-feedback') as typeof import('./modules/show-feedback'), require('./modules/backup-link') as typeof import('./modules/backup-link')];
 
 const TICK_MS = 100;
@@ -93,6 +94,9 @@ import type { StageCommand } from './stage';
 import * as trust from '../../core/show/trust';
 /** The outputs a rehearsal may want held back (Tools ▸ Hold Back …). */
 const OVERRIDES = [{ id: 'osc', label: 'OSC out' }, { id: 'midi', label: 'MIDI out' }, { id: 'timecode', label: 'Timecode out' }, { id: 'dmx', label: 'DMX out' }];
+/** An output's name as a person reads it, in the app's language (the title bar's chip, the menu, the monitor's why). */
+// i18n: an output that can be held back for a rehearsal (short: a chip in the title bar)
+const outLabel = (id: string) => ({ osc: t('OSC out'), midi: t('MIDI out'), timecode: t('Timecode out'), dmx: t('DMX out') } as Record<string, string>)[id] || id;
 const AUDIO_EXT = /\.(wav|aiff?|aifc|caf|mp3|m4a|aac|flac|ogg|opus)$/i;
 const MIDI_EXT = /\.(mid|midi|smf)$/i;
 import * as os from 'os';
@@ -482,18 +486,18 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   let micsTakes: ReturnType<typeof listTakes> | null = null;
   function micsRecord(on: boolean): HostResult {
     if (!on) {
-      if (!micsTake) return { error: 'Not recording.' };
+      if (!micsTake) return { error: t('Not recording.') };
       audioCmd({ op: 'mics-rec', on: false });
-      const t = micsTake;
-      t.closing = setTimeout(() => closeTake(t), 2000);          // (in case the window never says it is done)
+      const tk = micsTake;
+      tk.closing = setTimeout(() => closeTake(tk), 2000);          // (in case the window never says it is done)
       return { ok: true };
     }
-    if (micsTake) return { error: 'Already recording.' };
-    if (router.status().using === 'native') return { error: 'Recording a take needs the Web Audio engine for now: switch to it in Settings ▸ Audio.' };
+    if (micsTake) return { error: t('Already recording.') };
+    if (router.status().using === 'native') return { error: t('Recording a take needs the Web Audio engine for now: switch to it in Settings ▸ Audio.') };
     const m = document.doc.settings.mics;
-    if (!m.on || !m.strips.length) return { error: 'The mic rig is off, or has no mics.' };
-    if (!document.showDir) return { error: 'Save the show to a folder first: a take is written into it.' };
-    if (state.micsReplay) return { error: 'A take is being replayed: stop it first.' };
+    if (!m.on || !m.strips.length) return { error: t('The mic rig is off, or has no mics.') };
+    if (!document.showDir) return { error: t('Save the show to a folder first: a take is written into it.') };
+    if (state.micsReplay) return { error: t('A take is being replayed: stop it first.') };
     const dir = takeDir(document.showDir);
     const tracks = [...m.strips.map((x) => ({ key: x.id, name: `${x.id} ${x.name}`, channels: 1 })), { key: 'out', name: 'rig out', channels: 2 }];
     micsTake = { writer: new TakeWriter(dir, tracks, 48000, { strips: m.strips }), dir, started: Date.now() };
@@ -502,34 +506,34 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     schedulePush();
     return { ok: true, dir };
   }
-  function closeTake(t: NonNullable<typeof micsTake>) {
-    if (micsTake !== t) return;
-    if (t.closing) clearTimeout(t.closing);
+  function closeTake(tk: NonNullable<typeof micsTake>) {
+    if (micsTake !== tk) return;
+    if (tk.closing) clearTimeout(tk.closing);
     micsTake = null;
     try {
-      const info = t.writer.close();
+      const info = tk.writer.close();
       const secs = info.tracks.length ? Math.round((info.tracks[0].frames / info.rate) * 10) / 10 : 0;
-      showLog.add('show', `Take recorded: ${secs} s, ${info.tracks.length} files (${path.basename(path.dirname(t.dir))}/${path.basename(t.dir)})`);
-      notice(`Take recorded: ${secs} s in recordings/${path.basename(path.dirname(t.dir))}/${path.basename(t.dir)}.`, 6000);
-    } catch (err) { log(`[mics] the take: ${(err as Error).message}`); notice(`The take could not be finished: ${(err as Error).message}`, 10000); }
+      showLog.add('show', `Take recorded: ${secs} s, ${info.tracks.length} files (${path.basename(path.dirname(tk.dir))}/${path.basename(tk.dir)})`);
+      notice(t('Take recorded: {secs} s in {folder}.', { secs, folder: `recordings/${path.basename(path.dirname(tk.dir))}/${path.basename(tk.dir)}` }), 6000);
+    } catch (err) { log(`[mics] the take: ${(err as Error).message}`); notice(t('The take could not be finished: {error}', { error: (err as Error).message }), 10000); }
     micsTakes = null;
     schedulePush();
   }
   // Replay: a take's raw files played into the strips in place of their inputs, through everything a strip has now
   // (its clean-up and its voice), to set them without the performers there. The mics are off meanwhile, and the drawer says so.
   function micsReplay(on: boolean, dir: string | undefined, loop: boolean): HostResult {
-    if (!on) { if (!state.micsReplay) return { error: 'Nothing is being replayed.' }; audioCmd({ op: 'mics-replay', on: false }); return { ok: true }; }
-    if (state.mode === 'show') return { error: 'Show mode: Replay is for rehearsals. Switch to Edit.' };
+    if (!on) { if (!state.micsReplay) return { error: t('Nothing is being replayed.') }; audioCmd({ op: 'mics-replay', on: false }); return { ok: true }; }
+    if (state.mode === 'show') return { error: t('Show mode: Replay is for rehearsals. Switch to Edit.') };
     const m = document.doc.settings.mics;
-    if (!m.on || !m.strips.length) return { error: 'The mic rig is off, or has no mics.' };
-    if (micsTake) return { error: 'Recording: stop it first.' };
-    if (micsDesign && micsDesign.source === 'take') return { error: 'The voice designer is playing a take: go back to the mics there first.' };
+    if (!m.on || !m.strips.length) return { error: t('The mic rig is off, or has no mics.') };
+    if (micsTake) return { error: t('Recording: stop it first.') };
+    if (micsDesign && micsDesign.source === 'take') return { error: t('The voice designer is playing a take: go back to the mics there first.') };
     const want = dir || (listTakes(document.showDir)[0] || { dir: '' }).dir;
-    if (!want) return { error: 'No take yet: record one first.' };
+    if (!want) return { error: t('No take yet: record one first.') };
     let info: ReturnType<typeof readTake>;
     try { info = readTake(want); } catch (err) { return { error: (err as Error).message }; }
     const files = info.tracks.filter((t) => t.key !== 'out' && m.strips.some((x) => x.id === t.key)).map((t) => ({ strip: t.key, url: pathToFileURL(path.join(want, t.file)).href }));
-    if (!files.length) return { error: 'None of the tracks in that take is a mic the rig has now.' };
+    if (!files.length) return { error: t('None of the tracks in that take is a mic the rig has now.') };
     const name = `${path.basename(path.dirname(want))} ${path.basename(want)}`;
     state.micsReplay = { name, loop, strips: files.map((f) => f.strip) };
     audioCmd({ op: 'mics-replay', on: true, files, loop });
@@ -572,10 +576,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
           sendMics(0.05); schedulePush();
           return { ok: true };
         }
-        if (state.mode === 'show') return { error: 'Show mode: voices are designed in Edit mode.' };
-        if (!m.on) return { error: 'The mic rig is off.' };
+        if (state.mode === 'show') return { error: t('Show mode: voices are designed in Edit mode.') };
+        if (!m.on) return { error: t('The mic rig is off.') };
         const st = m.strips.find((x) => x.id === c.strip) || (micsDesign && m.strips.find((x) => x.id === micsDesign!.strip)) || m.strips[0];
-        if (!st) return { error: 'The rig has no mics.' };
+        if (!st) return { error: t('The rig has no mics.') };
         const id = typeof c.voice === 'string' ? c.voice : ((micsLive[st.id] || {}).voice ?? st.voice);
         const v = micsModel.voiceOf(id, m);
         const keep = micsDesign && micsDesign.strip === st.id ? micsDesign : null;
@@ -586,34 +590,34 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       case 'mics-design-set': {
         const d = micsDesign;
-        if (!d) return { error: 'No voice is being designed.' };
+        if (!d) return { error: t('No voice is being designed.') };
         if ('chain' in c) d.chain = (c.chain && typeof c.chain === 'object' ? c.chain : null) as ChainValue | null;
         if ('eq' in c) d.eq = (c.eq && typeof c.eq === 'object' ? c.eq : null) as EqValue | null;
         if (c.gain !== undefined && Number.isFinite(Number(c.gain))) { d.gain = Math.max(-micsModel.GAIN_MAX, Math.min(micsModel.GAIN_MAX, Math.round(Number(c.gain) * 10) / 10)); d.match = null; }
         if (c.mix !== undefined && Number.isFinite(Number(c.mix))) d.mix = Math.max(0, Math.min(1, Number(c.mix)));
         if (c.ab === 'voice' || c.ab === 'dry') d.ab = c.ab;
         // (saved: the voice it now is)
-        if (typeof c.base === 'string') { if (c.base && !micsModel.voiceOf(c.base, m)) return { error: 'That voice is gone.' }; d.base = c.base; }
+        if (typeof c.base === 'string') { if (c.base && !micsModel.voiceOf(c.base, m)) return { error: t('That voice is gone.') }; d.base = c.base; }
         sendMics(0); schedulePush();
         return { ok: true };
       }
       case 'mics-design-source': {
         const d = micsDesign;
-        if (!d) return { error: 'No voice is being designed.' };
+        if (!d) return { error: t('No voice is being designed.') };
         if (c.source === 'live') {
           if (d.source === 'take' && state.micsReplay) audioCmd({ op: 'mics-replay', on: false });
           d.source = 'live'; d.take = null; d.heard = { dry: [], wet: [] }; state.micsReplay = null; schedulePush();
           return { ok: true };
         }
-        if (micsTake) return { error: 'Recording: stop it first.' };
+        if (micsTake) return { error: t('Recording: stop it first.') };
         const want = c.take || (d.take && d.take.dir) || (listTakes(document.showDir)[0] || { dir: '' }).dir;
-        if (!want) return { error: 'No take yet: record one first.' };
+        if (!want) return { error: t('No take yet: record one first.') };
         let info: ReturnType<typeof readTake>;
         try { info = readTake(want); } catch (err) { return { error: (err as Error).message }; }
         const mono = info.tracks.filter((t) => t.key !== 'out');
         // (this mic's own track if the take has one, else the one asked for, else the first)
         const track = mono.find((t) => t.key === c.track) || mono.find((t) => t.key === d.strip) || mono[0];
-        if (!track) return { error: 'That take has no mic in it.' };
+        if (!track) return { error: t('That take has no mic in it.') };
         const secs = track.frames / info.rate;
         const start = Math.max(0, Math.min(secs, Number(c.start) || 0)), end = Math.max(start + 0.25, Math.min(secs, Number(c.end) > 0 ? Number(c.end) : start + 10));
         const name = `${path.basename(path.dirname(want))} ${path.basename(want)}`;
@@ -626,10 +630,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       case 'mics-design-match': {
         const d = micsDesign;
-        if (!d) return { error: 'No voice is being designed.' };
-        if (!d.chain && !d.eq) return { error: 'The voice has nothing in it yet.' };
+        if (!d) return { error: t('No voice is being designed.') };
+        if (!d.chain && !d.eq) return { error: t('The voice has nothing in it yet.') };
         const r = micsModel.matchGain(d.heard.dry, d.heard.wet, d.gain);
-        if (!r) return { error: 'Nothing heard on that mic yet: speak into it, or play a take.' };
+        if (!r) return { error: t('Nothing heard on that mic yet: speak into it, or play a take.') };
         d.gain = r.gain; d.match = r;
         sendMics(0); schedulePush();
         return { ok: true, ...r };
@@ -686,7 +690,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     irSent.add(file);
     const abs = playPath(file);
     fs.readFile(abs || '', (err, bytes) => {
-      if (err) { irSent.delete(file); log(`[audio] impulse response ${file}: ${err.message}`); notice(`Could not read the impulse response ${file}: using the built-in room.`, 7000); return; }
+      if (err) { irSent.delete(file); log(`[audio] impulse response ${file}: ${err.message}`); notice(t('Could not read the impulse response {file}: using the built-in room.', { file }), 7000); return; }
       audioCmd({ op: 'ir', file, bytes });
     });
   }
@@ -741,7 +745,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
    *  this device seems not to have, and it seems to have two, the way to the rest is said. */
   function moreOutputsHint(): string[] {
     if (process.platform !== 'darwin' || router.status().using !== 'webaudio' || state.outputs > 2 || !lost().length) return [];
-    return ['If this interface has more than two outputs, macOS is giving the app its first pair only: in Audio MIDI Setup, select it and set Configure Speakers to more than stereo; or choose the Native engine (Settings ▸ Audio), which opens every output'];
+    return [t('If this interface has more than two outputs, macOS is giving the app its first pair only: in Audio MIDI Setup, select it and set Configure Speakers to more than stereo; or choose the Native engine (Settings ▸ Audio), which opens every output')];
   }
   /** What this device cannot play of the show's routing (silent, and said), worked out once per change. */
   function lost() {
@@ -771,7 +775,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       engine.audioLost(); stage.clear(); decodeSent.clear(); irSent.clear();
       schedulePush();
     },
-    onFellBack: (why) => notice(`The native audio engine failed (${why}). Web Audio plays for the rest of this sitting.`, 12000),
+    onFellBack: (why) => notice(t('The native audio engine failed ({why}). Web Audio plays for the rest of this sitting.', { why }), 12000),
     log,
   });
   /** The engine this computer has chosen (a test run plays on Web Audio until it asks for the other). */
@@ -834,7 +838,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const m = running.get('lighting-desk');
       lightFails.delete(cue.id);
       // (the desk is reached by OSC: with OSC out held back, the cue is called and nothing is sent)
-      if (overrides.osc && m && m.onLight) { hub.record({ dir: 'out', who: 'Lighting desk', patch: null, text: `LQ ${cue.lightCue || ''}`, ok: false, held: true, why: HELD('OSC out'), label: `${cue.number || ''} ${cue.name || ''}`.trim() }); return; }
+      if (overrides.osc && m && m.onLight) { hub.record({ dir: 'out', who: 'Lighting desk', patch: null, text: `LQ ${cue.lightCue || ''}`, ok: false, held: true, why: HELD(outLabel('osc')), label: `${cue.number || ''} ${cue.name || ''}`.trim() }); return; }
       const why = m && m.onLight ? m.onLight(cue) : null;
       if (why) lightFailed(cue.id, why);
     },
@@ -846,15 +850,16 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     log: (l) => { log(`[cues] ${l}`); engineLine(l); },
   });
   // ── overrides: outputs held back for a rehearsal (this computer's choice, kept through a restart, and always shown) ──
-  const HELD = (what: string) => `held back: ${what} is switched off for rehearsal (Tools ▸ Hold Back, or the chip in the title bar)`;
+  // i18n: {what} is an output: "OSC out", "MIDI out", "Timecode out"; shown in the network monitor
+  const HELD = (what: string) => t('held back: {what} is switched off for rehearsal (Tools ▸ Hold Back, or the chip in the title bar)', { what });
   const overrides = Object.fromEntries(OVERRIDES.map((o) => [o.id, !!(((getConfig() || {}).overrides || {})[o.id])]));
   // ── a show from another computer (core/show/trust.ts): its network features are held back until a person turns them on ──
   let away = false;
-  const AWAY = 'held back: this show came from another computer, and its network features are off until you turn them on';
-  const heldNet = () => (overrides.osc ? HELD('OSC out') : away ? AWAY : '');
+  const AWAY = () => t('held back: this show came from another computer, and its network features are off until you turn them on');
+  const heldNet = () => (overrides.osc ? HELD(outLabel('osc')) : away ? AWAY() : '');
   hub.hold(heldNet());
   // the rig: the show's devices, whether each is there, and the readiness check (app/main/rig-service.ts)
-  const rig = createRig({ hub, state, engine, overrides, HELD, held: heldNet, away: () => (away ? AWAY : ''), smoke, net, log: (l) => log(`[rig] ${l}`), notice: (t, ms) => notice(t, ms), changed: () => schedulePush(), cmd: (c) => cmd(c),
+  const rig = createRig({ hub, state, engine, overrides, HELD, held: heldNet, away: () => (away ? AWAY() : ''), smoke, net, log: (l) => log(`[rig] ${l}`), notice: (t, ms) => notice(t, ms), changed: () => schedulePush(), cmd: (c) => cmd(c),
     document: () => document, facts: () => rigFacts(), sendMidi: (text, o) => sendMidi(text, o) });
   const isMtc = (b: ArrayLike<number>) => b[0] === 0xf1 || (b[0] === 0xf0 && b[1] === 0x7f && b[3] === 0x01);      // a quarter frame, or a full-frame message
   const ltcRuns = new Map<string, LtcCmd>();        // Timecode cue id -> the command that started its LTC
@@ -885,9 +890,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (usbNow || !usbWaiting.length) return;
     const w = usbNow = usbWaiting.shift()!;
     const failed = (detail: string) => onAudioEvent({ type: 'dmx-usb', id: w.id, state: 'failed', detail });
-    if (!audioWin || audioWin.isDestroyed()) { failed('the audio window is not ready yet'); return; }
+    if (!audioWin || audioWin.isDestroyed()) { failed(t('the audio window is not ready yet')); return; }
     // (asking the system for a serial port needs a click's standing, which only this way of calling the window gives)
-    audioWin.webContents.executeJavaScript(`dmxOpen(${JSON.stringify({ id: w.id, kind: w.kind })})`, true).catch(() => { if (usbNow === w) failed('the audio window is not ready yet'); });
+    audioWin.webContents.executeJavaScript(`dmxOpen(${JSON.stringify({ id: w.id, kind: w.kind })})`, true).catch(() => { if (usbNow === w) failed(t('the audio window is not ready yet')); });
   }
   const usbForget = (id: number) => { for (let i = usbWaiting.length - 1; i >= 0; i--) if (usbWaiting[i].id === id) usbWaiting.splice(i, 1); };
   const usbDmx: UsbDmx = {
@@ -935,7 +940,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // Timecode out holds MTC alone. Said in the monitor once a second at most (MTC is 120 messages a second).
       if (overrides.midi || overrides.timecode) {
         const kept = overrides.midi ? [] : events.filter((e) => !isMtc(e.bytes));
-        if (kept.length < events.length && Date.now() - heldSaid > 1000) { heldSaid = Date.now(); const mtc = events.some((e) => isMtc(e.bytes)); hub.record({ dir: 'out', who: 'MIDI', patch: null, via: 'midi', text: mtc ? 'MTC' : 'a MIDI file’s messages', ok: false, held: true, why: HELD(overrides.midi ? 'MIDI out' : 'Timecode out') }); }
+        if (kept.length < events.length && Date.now() - heldSaid > 1000) { heldSaid = Date.now(); const mtc = events.some((e) => isMtc(e.bytes)); hub.record({ dir: 'out', who: 'MIDI', patch: null, via: 'midi', text: mtc ? 'MTC' : 'a MIDI file’s messages', ok: false, held: true, why: HELD(outLabel(overrides.midi ? 'midi' : 'timecode')) }); }
         events = kept;
         if (!events.length) return;
       }
@@ -947,17 +952,17 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const out = c.at != null ? { ...c, at: epochOf(c.at) } : c;
       if (c.op === 'ltc') {
         if (c.on) ltcRuns.set(c.key, out); else ltcRuns.delete(c.key);
-        if (c.on && overrides.timecode) { hub.record({ dir: 'out', who: 'Audio', patch: null, text: 'LTC', ok: false, held: true, why: HELD('Timecode out') }); return; }
+        if (c.on && overrides.timecode) { hub.record({ dir: 'out', who: 'Audio', patch: null, text: 'LTC', ok: false, held: true, why: HELD(outLabel('timecode')) }); return; }
       }
       audioCmd(out);
     },
     record: (e) => hub.record(e), log: (l) => log(`[timecode] ${l}`), notice: (text, ms) => notice(text, ms),
-    read: (file) => { const abs = document.resolveFile(file); if (!abs) throw new Error('its file is missing'); return fs.readFileSync(abs); },
+    read: (file) => { const abs = document.resolveFile(file); if (!abs) throw new Error(t('its file is missing')); return fs.readFileSync(abs); },
     midiWhyNot: () => {
       const port = String((document.doc.settings.midi || {}).output || '');
       if (smoke && !devices) return '';          // a test run records it and touches no port
-      if (!state.midi.outputs.length) return state.midi.error || 'no MIDI output on this computer';
-      return port && !state.midi.outputs.includes(port) ? `the MIDI output “${port}” is not connected` : '';
+      if (!state.midi.outputs.length) return state.midi.error || t('no MIDI output on this computer');
+      return port && !state.midi.outputs.includes(port) ? t('the MIDI output “{port}” is not connected', { port }) : '';
     },
     // (a show from another computer chases no timecode until it is turned on)
     settings: () => (away ? { ...(document.doc.settings.timecode || {}), source: 'off' } : document.doc.settings.timecode),
@@ -999,7 +1004,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   function lightFailed(id: string, why: string) {
     lightFails.set(id, String(why));
     const c: Partial<EngineCue> = engine.byId.get(id) || {};
-    notice(`LQ ${c.lightCue || ''} not sent to the desk: ${why}`, 8000);
+    notice(t('LQ {cue} not sent to the desk: {why}', { cue: c.lightCue || '', why }), 8000);      // i18n: LQ: a lighting cue on the desk
   }
 
   // ── MIDI: sent and heard through the audio window (Web MIDI); every message is in the one monitor ──
@@ -1012,10 +1017,10 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       const msg = midi.parseText(text);
       const bytes = midi.encode(msg);
       entry.text = `${midi.toText(msg)}   [${midi.hex(bytes)}]`;
-      if (overrides.midi) { entry.ok = false; entry.held = true; entry.why = HELD('MIDI out'); hub.record(entry); return entry; }
+      if (overrides.midi) { entry.ok = false; entry.held = true; entry.why = HELD(outLabel('midi')); hub.record(entry); return entry; }
       if (!smoke || devices) {                 // a test run records it and touches no port
-        if (!state.midi.outputs.length) throw new Error(state.midi.error || 'no MIDI output on this computer');
-        if (port && !state.midi.outputs.includes(port)) throw new Error(`the MIDI output “${port}” is not connected`);
+        if (!state.midi.outputs.length) throw new Error(state.midi.error || t('no MIDI output on this computer'));
+        if (port && !state.midi.outputs.includes(port)) throw new Error(t('the MIDI output “{port}” is not connected', { port }));
         audioCmd({ op: 'midi', bytes, port });
       }
       // a note's length: its note off follows
@@ -1130,7 +1135,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     // a level changed on a sound that is playing is heard at once
     const before = new Map<string, number>();
     for (const [id] of engine.running) before.set(id, Number(engine.byId.get(id)?.gainDb) || 0);
-    try { engine.load(show.toEngineDoc(doc)); } catch (err) { log(`[show] the engine could not load the list: ${(err as Error).stack || err}`); notice(`Could not load the show: ${(err as Error).message}`, 8000); }
+    try { engine.load(show.toEngineDoc(doc)); } catch (err) { log(`[show] the engine could not load the list: ${(err as Error).stack || err}`); notice(t('Could not load the show: {error}', { error: (err as Error).message }), 8000); }
     for (const [id, was] of before) {
       const c = engine.byId.get(id);
       if (c && (Number(c.gainDb) || 0) !== was) engine.trim(id, (Number(c.gainDb) || 0) - was);
@@ -1243,13 +1248,18 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       } catch (err) { log(`[${def.id}] could not start: ${(err as Error).stack || err}`); }
     }
   }
+  /** A module's setting as Settings draws it: its words in the app's language (the modules' tables are in core/i18n/tables.ts). */
+  function fieldWords(f: ModuleField): ModuleField {
+    const labels = f.labels && typeof f.labels === 'object' ? Object.fromEntries(Object.entries(f.labels as Record<string, string>).map(([k, v]) => [k, t(v)])) : undefined;
+    return { ...f, label: t(f.label), ...(typeof f.help === 'string' ? { help: t(f.help) } : {}), ...(f.placeholder ? { placeholder: t(f.placeholder) } : {}), ...(labels ? { labels } : {}) };
+  }
   function moduleStates() {
     return MODULES.map((def) => {
       const inst = running.get(def.id);
       let status: ModuleStatus | null = null;
       try { status = inst ? inst.status() : null; } catch (err) { status = { ok: false, text: (err as Error).message }; }
       const enabled = !!moduleCfg(document.doc, def.id).enabled;
-      return { id: def.id, name: def.name, summary: def.summary, details: def.details || '', fields: def.fields, enabled, running: !!inst, status: !inst && enabled && away ? { ok: false, text: 'off: this show came from another computer' } : status, ...(away && enabled ? { away: true } : {}) };
+      return { id: def.id, name: t(def.name), summary: t(def.summary), details: def.details ? t(def.details) : '', fields: def.fields.map(fieldWords), enabled, running: !!inst, status: !inst && enabled && away ? { ok: false, text: t('off: this show came from another computer') } : status, ...(away && enabled ? { away: true } : {}) };
     });
   }
 
@@ -1265,7 +1275,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     audioWin.webContents.on('render-process-gone', (_e, d) => {
       log(`[audio] the audio window died (${d.reason}); making a new one`);
       router.windowGone();          // (what it was playing is gone with it, if it was the one playing)
-      usbNow = null; usbWaiting.length = 0; usbHeld.clear(); usbWhy.clear(); lighting.output.usbGone('the audio window restarted');      // (its serial ports went with it: each is opened again)
+      usbNow = null; usbWaiting.length = 0; usbHeld.clear(); usbWhy.clear(); lighting.output.usbGone(t('the audio window restarted'));      // (its serial ports went with it: each is opened again)
       audioWin = null;
       setTimeout(startAudio, 500);
     });
@@ -1309,7 +1319,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         state.deviceOk = !!ev.ok; state.deviceDetail = ev.ok ? '' : String(ev.detail || '');
         if (ev.ok) { state.device = ev.id; keepOutput(ev.id, (state.devices.find((d) => d.id === ev.id) || {}).label || ''); }
         else if (watchOutput({ type: 'refused' })) { /* said by the watcher: the show is on the default until it shows up */ }
-        else notice(`Could not use that output: ${state.deviceDetail}`, 6000);
+        else notice(t('Could not use that output: {why}', { why: state.deviceDetail }), 6000);
         schedulePush();
         break;
       case 'outputs': if (state.outputs !== ev.channels) { state.outputs = ev.channels; schedulePush(); } break;
@@ -1327,19 +1337,19 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       // LTC: a frame heard on the input (and when its last bit ended); and an output that could not carry it
       case 'tc-in': transport.ltcIn(ev.frame, clockOf(ev.at)); break;
-      case 'ltc': if (!ev.ok) { log(`[timecode] LTC ${ev.key || ''}: ${ev.detail}`); notice(`LTC is not going out: ${ev.detail}`, 8000); } break;
+      case 'ltc': if (!ev.ok) { log(`[timecode] LTC ${ev.key || ''}: ${ev.detail}`); notice(t('LTC is not going out: {why}', { why: ev.detail || '' }), 8000); } break;
       case 'mics-rec': {
-        const t = micsTake;
-        if (!t) break;
-        if (ev.rate) t.writer.setRate(ev.rate);
-        if (ev.key && ev.pcm) { try { t.writer.write(ev.key, Buffer.from(ev.pcm.buffer, ev.pcm.byteOffset, ev.pcm.byteLength)); } catch (err) { log(`[mics] take: ${(err as Error).message}`); notice(`Recording the mics stopped: ${(err as Error).message}`, 10000); audioCmd({ op: 'mics-rec', on: false }); closeTake(t); } }
-        if (ev.done) closeTake(t);
+        const tk = micsTake;
+        if (!tk) break;
+        if (ev.rate) tk.writer.setRate(ev.rate);
+        if (ev.key && ev.pcm) { try { tk.writer.write(ev.key, Buffer.from(ev.pcm.buffer, ev.pcm.byteOffset, ev.pcm.byteLength)); } catch (err) { log(`[mics] take: ${(err as Error).message}`); notice(t('Recording the mics stopped: {error}', { error: (err as Error).message }), 10000); audioCmd({ op: 'mics-rec', on: false }); closeTake(tk); } }
+        if (ev.done) closeTake(tk);
         break;
       }
       case 'mics-replay':
         if (ev.ended || !ev.ok) {
           if (state.micsReplay) showLog.add('show', ev.ok ? 'The replay ended: the mics are back' : `The replay could not play: ${ev.detail || ''}`);
-          if (!ev.ok) notice(`The take could not be replayed: ${ev.detail || ''}`, 10000);
+          if (!ev.ok) notice(t('The take could not be replayed: {why}', { why: ev.detail || '' }), 10000);
           state.micsReplay = null;
           if (micsDesign && micsDesign.source === 'take') { micsDesign.source = 'live'; micsDesign.heard = { dry: [], wet: [] }; }
           schedulePush();
@@ -1348,28 +1358,28 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'mics-input': {
         const was = state.micsInput;
         state.micsInput = { ok: ev.ok, label: ev.label, channels: ev.channels, detail: ev.detail, missing: ev.missing || [] };
-        if (!ev.ok && (!was || was.ok)) { log(`[mics] ${ev.label}: ${ev.detail || 'not open'}`); showLog.add('error', `mic rig: ${ev.label}: ${ev.detail || 'not open'}`); notice(`The mic rig's input: ${ev.detail || 'it could not be opened'}`, 10000); }
-        else if (ev.ok && was && !was.ok) { log(`[mics] ${ev.label} is back`); notice(`The mic rig's input is back (${ev.label}).`, 5000); }
+        if (!ev.ok && (!was || was.ok)) { log(`[mics] ${ev.label}: ${ev.detail || 'not open'}`); showLog.add('error', `mic rig: ${ev.label}: ${ev.detail || 'not open'}`); notice(t('The mic rig’s input: {why}', { why: ev.detail || t('it could not be opened') }), 10000); }
+        else if (ev.ok && was && !was.ok) { log(`[mics] ${ev.label} is back`); notice(t('The mic rig’s input is back ({input}).', { input: ev.label }), 5000); }
         schedulePush();
         break;
       }
-      case 'ltc-in': state.ltcIn = ev.ok ? '' : String(ev.detail || 'the input could not be opened'); if (!ev.ok) log(`[timecode] LTC in: ${state.ltcIn}`); schedulePush(); break;
+      case 'ltc-in': state.ltcIn = ev.ok ? '' : String(ev.detail || t('the input could not be opened')); if (!ev.ok) log(`[timecode] LTC in: ${state.ltcIn}`); schedulePush(); break;
       // the show's sound being recorded: 16-bit stereo, a quarter of a second at a time, straight to the file
-      case 'rec': if (recording) { recording.rate = ev.rate; const b = Buffer.from(ev.pcm.buffer, ev.pcm.byteOffset, ev.pcm.byteLength); try { fs.writeSync(recording.fd, b); recording.bytes += b.length; } catch (err) { log(`[rec] ${(err as Error).message}`); stopRecording(); notice(`Recording stopped: ${(err as Error).message}`, 8000); } } break;
+      case 'rec': if (recording) { recording.rate = ev.rate; const b = Buffer.from(ev.pcm.buffer, ev.pcm.byteOffset, ev.pcm.byteLength); try { fs.writeSync(recording.fd, b); recording.bytes += b.length; } catch (err) { log(`[rec] ${(err as Error).message}`); stopRecording(); notice(t('Recording stopped: {error}', { error: (err as Error).message }), 8000); } } break;
       case 'recording': if (recording) recording.rate = ev.rate; break;
       case 'operror':
         log(`[audio] ${ev.op}${ev.key ? ` ${ev.key}` : ''} failed: ${ev.detail}`);
         // (what the native engine cannot do yet for a cue is said once a sitting for each kind of command: the sound plays
         // without it. The mixer's commands, sent whether or not a show uses them, are only logged.)
-        if (router.status().using === 'native' && ev.key && /not in the native engine/i.test(String(ev.detail || '')) && !nativeLacks.has(ev.op)) { nativeLacks.add(ev.op); notice(`The native engine cannot do ${ev.op} yet: the sound plays without it.`, 6000); }
+        if (router.status().using === 'native' && ev.key && /not in the native engine/i.test(String(ev.detail || '')) && !nativeLacks.has(ev.op)) { nativeLacks.add(ev.op); notice(t('The native engine cannot do {op} yet: the sound plays without it.', { op: ev.op }), 6000); }      // i18n: {op} is the name of an internal command, e.g. "sweep"
         break;
       // the output going away under the show (an interface unplugged): said at once, where the operator is looking
       case 'ctx':
         log(`[audio] context ${ev.error ? 'ERROR (the output failed)' : ev.state}`);
         // (its clock has stopped though it says it is running: a dead output that gave no error. Said, and nothing moved:
         // on this alone the show is not taken off the output the operator chose.)
-        if (ev.state === 'stalled') { state.deviceOk = false; state.deviceDetail = 'the output has stopped taking sound'; showLog.add('warning', 'The sound output has stopped taking sound.'); notice('The sound output has stopped taking sound. If nothing is heard, choose the output again in Settings ▸ Audio.', 20000); schedulePush(); break; }
-        if (ev.state === 'moving') { if (state.deviceDetail === 'the output has stopped taking sound') { state.deviceOk = true; state.deviceDetail = ''; showLog.add('show', 'The sound output is taking sound again.'); notice('The sound output is taking sound again.', 6000); schedulePush(); } break; }
+        if (ev.state === 'stalled') { state.deviceOk = false; state.deviceDetail = 'the output has stopped taking sound'; showLog.add('warning', 'The sound output has stopped taking sound.'); notice(t('The sound output has stopped taking sound. If nothing is heard, choose the output again in Settings ▸ Audio.'), 20000); schedulePush(); break; }
+        if (ev.state === 'moving') { if (state.deviceDetail === 'the output has stopped taking sound') { state.deviceOk = true; state.deviceDetail = ''; showLog.add('show', 'The sound output is taking sound again.'); notice(t('The sound output is taking sound again.'), 6000); schedulePush(); } break; }
         // (A context is suspended for a moment by a change of output, and a device that is pulled says both "error" and
         // "suspended": seen on a real interface, the second arrived a millisecond after the show had been moved, was
         // taken for the new output failing too, opened it a second time, and put "The sound output stopped" over the
@@ -1379,7 +1389,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         if (ev.error || ev.state === 'suspended' || ev.state === 'interrupted') {
           // the chosen device gone: the show moves to the system default (and back when it returns); already on the default: it is opened again
           const moved = (!smoke || devices) && watchOutput({ type: 'failed' });
-          if ((!smoke || devices) && !moved && state.deviceOk !== false) notice('The sound output stopped. Choose one in Settings ▸ Audio, then restart what was playing.', 15000);
+          if ((!smoke || devices) && !moved && state.deviceOk !== false) notice(t('The sound output stopped. Choose one in Settings ▸ Audio, then restart what was playing.'), 15000);
           if (ev.error && !moved) { state.deviceOk = false; state.deviceDetail = 'the output failed'; }
           schedulePush();
         }
@@ -1419,7 +1429,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     returnedAt = Date.now();
     log(`[audio] nothing is playing: the show returns to ${to.label}`);
     sinkTo(to.id);
-    notice(`${to.label} is back: playing on it again.`, 8000);
+    notice(t('{output} is back: playing on it again.', { output: to.label }), 8000);
   }
   function watchOutput(event: WatchEvent) {
     if (event.type === 'chosen') backTo = null;
@@ -1427,12 +1437,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     outWatch = r.state;
     const a = r.action;
     if (!a) return false;
-    const name = a.label || 'The chosen output';
+    const name = a.label || t('The chosen output');
     if (a.do === 'fallback') {
       backTo = null;
       log(`[audio] ${name} is gone: on the system default output until it returns`);
       sinkTo('default');
-      notice(`${name} has gone: playing on this computer’s output until it is back. Restart anything that stopped.`, 15000);
+      notice(t('{output} has gone: playing on this computer’s output until it is back. Restart anything that stopped.', { output: name }), 15000);
     } else if (a.do === 'return') {
       // Back at once: the house hears the interface, not this computer's own output, and a sound left there until
       // its cue ended might not be heard at all. Opening an output again is a short gap in what is playing, though,
@@ -1443,12 +1453,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       if (flaky && engine.running.size) {
         backTo = { id: a.id!, label: name };
         log(`[audio] ${name} is back again: the show returns to it when nothing is playing`);
-        notice(`${name} is back, for the second time in a minute. Playing stays on this computer’s output until nothing is playing, so the sound is not interrupted again; to move now, choose it in Settings ▸ Audio.`, 15000);
+        notice(t('{output} is back, for the second time in a minute. Playing stays on this computer’s output until nothing is playing, so the sound is not interrupted again; to move now, choose it in Settings ▸ Audio.', { output: name }), 15000);
       } else {
         returnedAt = Date.now();
         log(`[audio] ${name} is back: the show returns to it`);
         sinkTo(a.id!);
-        notice(`${name} is back: playing on it again.`, 8000);
+        notice(t('{output} is back: playing on it again.', { output: name }), 8000);
       }
     } else if (a.do === 'revive') { if (Date.now() - revivedAt < 10000) return false; revivedAt = sinkAskedAt = Date.now(); if (!smoke || devices) audioCmd({ op: 'sink', id: outWatch.wanted && !outWatch.fallback ? outWatch.wanted.id : 'default', fallback: true }); return false; }
     schedulePush();
@@ -1489,20 +1499,21 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
    *  has one (or one found now, not kept), and add them to its loop regions as one edit. Only when asked. */
   async function findLoopsIn(id: string) {
     const cue = show.index(document.doc).byId.get(id);
-    if (!cue || cue.type !== 'audio' || !cue.file) return { error: 'Find loops works on an Audio cue with a file.' };
+    if (!cue || cue.type !== 'audio' || !cue.file) return { error: t('Find loops works on an Audio cue with a file.') };
     const pcm = await pcmIn(cue.file);
-    if (!pcm) return { error: 'The sound could not be read.' };
+    if (!pcm) return { error: t('The sound could not be read.') };
     let tempo: TempoIn | null = cue.tempo || null;
     if (!tempo) { const t = tempos.get(cue.file) ?? (() => { try { return tempoMap(pcm.samples, pcm.rate); } catch { return null; } })(); tempo = t && t.confidence >= MIN_CONFIDENCE ? t : null; }
     const own: Region[] = Array.isArray(cue.loops) ? cue.loops : [];
     const found = findLoops(pcm.samples, pcm.rate, { tempo, from: Number(cue.from) || 0, to: cue.cutAt != null ? Number(cue.cutAt) : null, max: 4 })
       .filter((g) => !own.some((o) => Math.min(o.end, g.end) - Math.max(o.start, g.start) > 0.25 * Math.min(o.end - o.start, g.end - g.start)));
     log(`[loops] ${cue.file}: ${found.map((g) => `${g.start}–${g.end} (${g.score})`).join(', ') || 'none'}`);
-    if (!found.length) { notice('No clean loops found in this sound. Draw one on its waveform instead.', 6000); return { found: 0 }; }
+    if (!found.length) { notice(t('No clean loops found in this sound. Draw one on its waveform instead.'), 6000); return { found: 0 }; }
     const name = (g: FoundLoop) => (g.bars ? `${g.bars} bars` : `${Math.round(g.end - g.start)} s`);
     const loops = [...own, ...found.map((g) => ({ start: g.start, end: g.end, name: name(g) }))].sort((p, q) => p.start - q.start);
     document.edit([{ op: 'cue.set', id, props: { loops } }], { label: found.length === 1 ? 'loop found' : `${found.length} loops found` });
-    notice(`${found.length} loop${found.length === 1 ? '' : 's'} found${tempo ? ', on the beat grid' : ''}. Hold one with L or a click; undo takes them away.`, 7000);
+    notice(tempo ? tn(found.length, '{n} loop found, on the beat grid. Hold one with L or a click; undo takes them away.', '{n} loops found, on the beat grid. Hold one with L or a click; undo takes them away.')
+      : tn(found.length, '{n} loop found. Hold one with L or a click; undo takes them away.', '{n} loops found. Hold one with L or a click; undo takes them away.'), 7000);
     return { found: found.length, loops: found };
   }
   /** Find the tempo of the audio cues named (or of every one that has none), and keep what is found as one edit. */
@@ -1520,7 +1531,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (ops.length) document.edit(ops, { label: ops.length === 1 ? 'tempo found' : `tempo found in ${ops.length} sounds` });
     // say what was not found, and where: a sound with no steady pulse, or one this could not choose a reading for
     const none = cues.filter((c) => !(results[c.id] && results[c.id]!.confidence >= MIN_CONFIDENCE)).map((c) => c.name || path.basename(String(c.file)).replace(/\.[a-z0-9]+$/i, ''));
-    if (cues.length > 1 || none.length) notice(`Tempo found in ${ops.length} of ${cues.length}.${none.length ? ` Not in: ${none.slice(0, 4).join(', ')}${none.length > 4 ? '…' : ''}.` : ''} Check the bar lines in each Clip view.`, 9000);
+    if (cues.length > 1 || none.length) notice(none.length ? tn(cues.length, 'Tempo found in {found} of {n}. Not in: {names}. Check the bar lines in each Clip view.', 'Tempo found in {found} of {n}. Not in: {names}. Check the bar lines in each Clip view.', { found: ops.length, names: `${none.slice(0, 4).join(', ')}${none.length > 4 ? '…' : ''}` })
+      : tn(cues.length, 'Tempo found in {found} of {n}. Check the bar lines in each Clip view.', 'Tempo found in {found} of {n}. Check the bar lines in each Clip view.', { found: ops.length }), 9000);
     return { looked: cues.length, found: ops.length, results };
   }
   /** `detail`: finer slices, for a waveform that is zoomed into (the inspector's). */
@@ -1562,7 +1574,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const floor = cleanLimits(doc.settings.audio.levels).min;
     fadeStops = [];
     show.walk(doc, (c) => { if (c.type === 'fade' && (c.stopTarget === undefined || c.stopTarget === null) && cueTypes.stopsTarget(c, byId.get(c.target!) || null, floor)) fadeStops.push(c.id); });
-    for (const [file, secs] of midiFiles) if (!(secs > 0)) show.walk(doc, (c) => { if (c.type === 'midifile' && c.file === file) docProblems.push({ id: c.id, level: 'error', why: 'its file is missing, or is not a MIDI file' }); });
+    for (const [file, secs] of midiFiles) if (!(secs > 0)) show.walk(doc, (c) => { if (c.type === 'midifile' && c.file === file) docProblems.push({ id: c.id, level: 'error', why: t('its file is missing, or is not a MIDI file') }); });
     triggerRows = triggersOf(doc);
     // each cart's buttons, decided in one place (core/show/cart.ts): list id -> { rows, columns, cells, extra }
     carts = Object.fromEntries(doc.lists.filter((l) => l.cart).map((l) => [l.id, cartOf.layout(l)]));
@@ -1579,8 +1591,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const copyFail = (id: string) => { const c = engine.byId.get(id), abs = c && c.file && document.resolveFile(c.file); return abs ? copyFails.get(abs) : null; };
     const noFormat = (id: string) => { const c = engine.byId.get(id); const abs = c && c.picture && c.file && document.resolveFile(c.file); return !!abs && fs.existsSync(abs); };
     const onShare = (id: string) => { const c = engine.byId.get(id); return away && !!c && trust.isRemote(c.file); };
-    const missing: Problem[] = e.problems.filter((p) => /^missing file/.test(p.why)).map((p) => ({ id: p.id, level: 'error', why: onShare(p.id) ? 'its file is on another computer: not opened until you turn on this show’s network features' : copyFail(p.id) ? `its file cannot be played: it is ${copyFail(p.id)}` : noFormat(p.id) ? 'its file cannot be played here: convert it (the manual says to what)' : 'its file is missing' }));
-    for (const [id, why] of lightFails) if (engine.byId.has(id)) missing.push({ id, level: 'warning', why: `its last GO did not reach the lighting desk: ${why}` });
+    const missing: Problem[] = e.problems.filter((p) => /^missing file/.test(p.why)).map((p) => ({ id: p.id, level: 'error', why: onShare(p.id) ? t('its file is on another computer: not opened until you turn on this show’s network features') : copyFail(p.id) ? t('its file cannot be played: it is {why}', { why: copyFail(p.id)! }) : noFormat(p.id) ? t('its file cannot be played here: convert it (the manual says to what)') : t('its file is missing') }));
+    for (const [id, why] of lightFails) if (engine.byId.has(id)) missing.push({ id, level: 'warning', why: t('its last GO did not reach the lighting desk: {why}', { why }) });
     e.lastLoad = (e.playhead && lastLoad.get(e.playhead)) || 0;
     for (const p of lost()) if (p.id && engine.byId.has(p.id)) missing.push(p as Problem);
     const noOut = (b: Bus) => (Number(b.out) > 1 && Number(b.out) + 1 > state.outputs);
@@ -1600,7 +1612,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       mixer: { masterDb: Number(a.masterDb) || 0, outputs: state.outputs, outPeaks: state.outPeaks || [], buses: a.buses.map((b) => ({ ...b, peak: state.busPeaks[b.id] ?? -60, ...(noOut(b) ? { noOutput: true } : {}), ...(mixLevels.has(b.id) && mixLevels.get(b.id) !== b.db ? { live: mixLevels.get(b.id) } : {}) })), level: state.level, limiting: state.limiting,
                ducking: !!state.ducking, duckOn: !!state.duckOn, ducked: state.ducked || [], kinds: Object.fromEntries(a.buses.map((b) => [b.id, kinds.kindOf(b)])), duckingBy: kinds.duckingOf(a), recording: recording ? { file: path.basename(recording.file), secs: Math.round((Date.now() - recording.since) / 1000) } : null, device: state.device, devices: state.devices, inputs: state.inputs || [], deviceOk: state.deviceOk,
                // the chosen output is away and the show is on the default meanwhile; the monitor feed, and whether the device has the output it wants
-               fallback: outWatch.fallback && outWatch.wanted ? { label: outWatch.wanted.label || 'the chosen output' } : null,
+               fallback: outWatch.fallback && outWatch.wanted ? { label: outWatch.wanted.label || t('the chosen output') } : null,
                monitor: { ...(a.monitor || {}), live: !!(state.monitor && state.monitor.on), peak: state.monitorPeak == null ? -60 : state.monitorPeak },
                levels: cleanLimits(a.levels), audioReady: state.audioReady, muted: state.muted,
                // the audio engine: this computer's choice, the one making the sound, one waiting for nothing to play, why the native one was given up
@@ -1629,7 +1641,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       stage: stage.status(),
       timecode: { ...transport.status(), ltcInError: state.ltcIn || '' },
       // outputs held back for a rehearsal: [{ id, label, on }]
-      overrides: OVERRIDES.map((o) => ({ ...o, on: !!overrides[o.id] })),
+      overrides: OVERRIDES.map((o) => ({ ...o, label: outLabel(o.id), on: !!overrides[o.id] })),
       // a show from another computer, with its network features off (the title bar's line and its Turn on)
       away,
       sent: hub.monitor().filter((x) => x.dir === 'out').slice(-12).map((x) => ({ at: x.at, message: x.text, to: x.who, ok: x.ok, why: x.why })),
@@ -1639,14 +1651,14 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   /** What only the running app knows, for the readiness check (core/rig/check.ts `items`). */
   function rigFacts() {
-    const label = (id: string) => (state.devices.find((d) => d.id === id) || {}).label || (id === 'default' || !id ? 'this computer’s default output' : String(id));
+    const label = (id: string) => (state.devices.find((d) => d.id === id) || {}).label || (id === 'default' || !id ? t('this computer’s default output') : String(id));
     const files = new Set<string>(), broken: { id: string; why: string }[] = [];
-    show.walk(document.doc, (c) => { if (c.file) { files.add(c.file); if (engine.missing.has(c.file)) broken.push({ id: c.id, why: 'its file is missing' }); } });
+    show.walk(document.doc, (c) => { if (c.file) { files.add(c.file); if (engine.missing.has(c.file)) broken.push({ id: c.id, why: t('its file is missing') }); } });
     const st = stage.status(), l = lighting.snapshot(), tc = transport.status();
     return {
       saved: { untitled: !document.showDir, dirty: document.dirty, changes: document.dirty ? document.unsaved().length : 0 },
       broken, files: { total: files.size, missing: [...engine.missing].filter((f) => files.has(f)) },
-      audio: state.audioReady ? { device: label(state.device), ok: state.deviceOk !== false, fallback: outWatch.fallback && outWatch.wanted ? outWatch.wanted.label || 'the chosen output' : null, outputs: state.outputs,
+      audio: state.audioReady ? { device: label(state.device), ok: state.deviceOk !== false, fallback: outWatch.fallback && outWatch.wanted ? outWatch.wanted.label || t('the chosen output') : null, outputs: state.outputs,
                                   inputs: (state.inputs || []).length ? state.inputs!.map(String) : null } : undefined,       // (inputs have names only once one has been opened: none listed is "cannot be told")
       stage: { open: !!st.open, waiting: !!st.waiting, label: st.label || '' },
       light: { error: l.outputError || '', held: !!l.held },
@@ -1654,7 +1666,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       midi: { outputs: state.midi.outputs, error: state.midi.error },
       modules: moduleStates().map((m) => ({ id: m.id, name: m.name, enabled: m.enabled, running: m.running, status: m.status })),
       timecode: { arriving: !!(tc.in && tc.in.running), text: (tc.in && tc.in.text) || '' },
-      overrides: OVERRIDES.map((o) => ({ ...o, on: !!overrides[o.id] })),
+      overrides: OVERRIDES.map((o) => ({ ...o, label: outLabel(o.id), on: !!overrides[o.id] })),
       computer: { audio: { device: label(state.device), outputs: state.outputs, devices: state.devices.map((d) => d.label || d.id) }, displays: (st.displays || []).map((d) => d.label),
                   midi: { inputs: state.midi.inputs, outputs: state.midi.outputs }, interfaces: hub.status().interfaces },
     };
@@ -1692,7 +1704,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     return v;
   }
   // (a notice is a line of the show log: a warning when it says something is wrong, else one of the show's own)
-  function notice(text: string, ms = 3500) { showLog.add(/\b(gone|away|lost|missing|cannot|could not|failed|not answering|not connected|not sent|no output|has no)\b/i.test(text) ? 'warning' : 'show', text); state.notice = { text, at: Date.now(), until: Date.now() + ms }; schedulePush(); setTimeout(schedulePush, ms + 50); }
+  function notice(text: string, ms = 3500) { showLog.add(/\b(gone|away|lost|missing|cannot|could not|failed|not answering|not connected|not sent|no output|has no)\b/i.test(english(text)) ? 'warning' : 'show', text); state.notice = { text, at: Date.now(), until: Date.now() + ms }; schedulePush(); setTimeout(schedulePush, ms + 50); }
 
   // ── commands ──────────────────────────────────────────────────────────
   // What Show mode locks. Riding the mixer and saving are part of running a show, so they are not here.
@@ -1718,7 +1730,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const r = engine.running.get(c.id);
     if (r && !r.exact) { prepared.add(r.file!); decodeAhead(); }
     const did = engine.moveOnGrid(c.id, Number(c.t) || 0, { grid: c.on === 'beat' ? 'beats' : 'downbeats', secs });
-    return did || { error: 'that is not playing' };
+    return did || { error: t('that is not playing') };
   }
   function idOf(c: CueNamed) {
     if (c.id) return c.id;
@@ -1729,8 +1741,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     if (!c || typeof c.op !== 'string') return { error: 'no command' };
     if (['go', 'start', 'fire', 'panic', 'reset'].includes(c.op)) { audition.clear(); engine.endAudition(); }   // only what V itself starts is an audition
     // a command that names a cue which is not there is refused: it must never fall through to "everything"
-    if ((c.number != null || c.id != null) && ['pause', 'resume', 'toggle', 'stop', 'fire', 'start', 'reset', 'load', 'release'].includes(c.op) && !idOf(c as CueNamed)) return { error: `no cue ${c.number != null ? `numbered ${c.number}` : c.id}` };
-    if (state.mode === 'show' && EDITS.has(c.op)) return { error: 'Show mode: editing is locked' };
+    if ((c.number != null || c.id != null) && ['pause', 'resume', 'toggle', 'stop', 'fire', 'start', 'reset', 'load', 'release'].includes(c.op) && !idOf(c as CueNamed)) return { error: c.number != null ? t('no cue numbered {number}', { number: c.number }) : t('no cue {id}', { id: String(c.id) }) };
+    if (state.mode === 'show' && EDITS.has(c.op)) return { error: t('Show mode: editing is locked') };
     if (c.op.startsWith('stage-')) return stage.cmd(c as StageCommand);      // the output window: open, close, test pattern, blackout
     if (rig.handles(c.op)) return rig.cmd(c as RigCommand);                // the Rig page: try a command, ask, check, look for props, ticks (it says what Show mode refuses)
     // the Lights view: a hand on the levels, blackout, and recording what is live into a cue (which is an edit)
@@ -1740,7 +1752,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'go': {
         if (!goGuard.go(c.from)) { const g = goGuard.ignored().at(-1)!; showLog.add('ignored', `GO from ${fromText(c.from)} ${g.after} ms after the last: not done`); return { ignored: 'double GO' }; }
         // (`list`: that list's GO, on its own playhead, whichever list is on screen)
-        if (c.list != null && !engine.list(c.list)) return { error: `no list called ${c.list}` };
+        if (c.list != null && !engine.list(c.list)) return { error: t('no list called {name}', { name: c.list }) };
         goFrom = fromText(c.from);
         try { engine.go(c.list != null ? c.list : undefined); } finally { goFrom = ''; }
         break;
@@ -1756,14 +1768,14 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // `fade` (the ■ beside one active sound): out over the panic time and then stopped, so one cue can be taken out gently
       case 'stop': { const id = idOf(c); if (id && c.fade && engine.running.has(id) && engine.panicFade > 0) { engine.following.delete(engine.topOf(id)); engine.leavePlaylists(id); engine.fadeAudio(id, -60, engine.panicFade, true, `stop:${id}`); } else if (id) engine.stopCue(id); break; }
       // a playlist's "next": what is playing fades out and the next sound comes in
-      case 'playlist-next': if (!engine.skipPlaylist(c.id)) return { error: 'that playlist is not playing' }; break;
+      case 'playlist-next': if (!engine.skipPlaylist(c.id)) return { error: t('that playlist is not playing') }; break;
       case 'fadeall': engine.fadeAll(Number(c.secs) || 5); break;
       // (`id: null`: no cue standing by; a cue of a list that is not on screen moves that list's playhead)
       // (a section heading is not a stop: standing by on one is standing by on its first cue)
       case 'playhead': engine.setPlayhead(c.id == null ? null : sections.landingIn(document.doc, c.id)); break;
       case 'move': engine.movePlayhead(Number(c.step) || 0); break;
       // = and -: to the next or the previous cue that needs a GO of its own
-      case 'sequence': if (!engine.moveSequence(Number(c.step) < 0 ? -1 : 1)) return { error: Number(c.step) < 0 ? 'no cue sequence before this one' : 'no cue sequence after this one' }; return { playhead: engine.playhead };
+      case 'sequence': if (!engine.moveSequence(Number(c.step) < 0 ? -1 : 1)) return { error: Number(c.step) < 0 ? t('no cue sequence before this one') : t('no cue sequence after this one') }; return { playhead: engine.playhead };
       // the key (or note) that fired a cue was let go: its second trigger, if it asks for one on release
       case 'release': return { did: engine.released(idOf(c)!) };
       case 'list': if (c.name !== engine.listName && document.doc.lists.some((l) => l.name === c.name)) { engine.selectList(c.name); rowsFor = -1; rev++; } break;
@@ -1771,7 +1783,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'jump': {
         if (engine.jumpTo(c.number)) { rowsFor = -1; return { playhead: engine.playhead }; }
         const sec = sections.byName(document.doc, c.number), to = sec && sections.landingIn(document.doc, sec.id);
-        if (!to || !engine.jumpTo(to)) return { error: sec ? `nothing after the section ${c.number}` : `no cue numbered ${c.number}` };
+        if (!to || !engine.jumpTo(to)) return { error: sec ? t('nothing after the section {name}', { name: c.number }) : t('no cue numbered {number}', { number: c.number }) };
         rowsFor = -1; return { section: sec.id, playhead: engine.playhead };
       }
       // Load to Time: the cue standing by starts this far in (negative: this far back from its end; 0 clears it)
@@ -1791,7 +1803,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // "+ here" in the Playing strip: a marker where the track is at this moment, kept with the cue
       case 'mark-here': {
         const r = engine.running.get(c.id), cue = show.index(document.doc).byId.get(c.id);
-        if (!r || !cue || cue.type !== 'audio') return { error: 'that sound is not playing' };
+        if (!r || !cue || cue.type !== 'audio') return { error: t('that sound is not playing') };
         const at = Math.round(engine.positionOf(r) * 100) / 100, was = cue.markers || [];
         return document.edit([{ op: 'cue.set', id: c.id, props: { markers: [...was, { at, name: `M${was.length + 1}` }].sort((x, y) => x.at - y.at) } }], { label: 'add marker' });
       }
@@ -1802,19 +1814,19 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // a tempo changed by hand in the Clip view: a section's bpm or beats in a bar, "1 is here", a new section (core/audio/tempo.ts)
       case 'tempo-edit': {
         const cue = show.index(document.doc).byId.get(c.id);
-        if (!cue || cue.type !== 'audio' || !cue.tempo) return { error: 'that sound has no tempo yet' };
+        if (!cue || cue.type !== 'audio' || !cue.tempo) return { error: t('that sound has no tempo yet') };
         const next = editTempo(cue.tempo, c.edit || {});
-        if (!next) return { error: c.edit && c.edit.do === 'split' ? 'a tempo change goes after the start of the section it is in' : c.edit && c.edit.do === 'join' ? 'the first section stays' : 'a tempo is 20 to 400 beats a minute' };
+        if (!next) return { error: c.edit && c.edit.do === 'split' ? t('a tempo change goes after the start of the section it is in') : c.edit && c.edit.do === 'join' ? t('the first section stays') : t('a tempo is 20 to 400 beats a minute') };
         return document.edit([{ op: 'cue.set', id: c.id, props: { tempo: next } }], { label: { split: 'tempo change', join: 'tempo change removed', one: 'beat one', nudge: 'grid moved', set: 'tempo' }[c.edit.do] || 'tempo' });
       }
       case 'tempo-of': return { tempo: tempos.get(c.file || '') || null, known: tempos.has(c.file || '') };
       // (V: with an audition pair, the cue's sound goes to that pair and nothing of it is seen or sent; without one, it plays as a GO would)
-      case 'fire': { const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: 'no such cue' }; if (routing.settingsOf(document.doc.settings.audio).audition) { audition.mark(engine.byId.get(id)!); engine.audition(id); } else engine.fire(id); engine.changed(); break; }
+      case 'fire': { const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: t('no such cue') }; if (routing.settingsOf(document.doc.settings.audio).audition) { audition.mark(engine.byId.get(id)!); engine.audition(id); } else engine.fire(id); engine.changed(); break; }
       // start, as a trigger or a remote does: the cue and the sequence that continues from it; the playhead stays
       // (a start that says where it came from, a hotkey, a cart, a remote: the same cue started the same way again within
       // the double-GO time is a bounce, ignored and said so. One that does not say is the app's own, and goes.)
       case 'start': {
-        const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: 'no such cue' };
+        const id = idOf(c); if (!id || !engine.byId.has(id)) return { error: t('no such cue') };
         if (c.from) { if (!startBy(id, fromText(c.from), `start ${c.from}`)) return { ignored: 'double GO' }; } else engine.start(id);
         break;
       }
@@ -1826,9 +1838,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         for (const id of ids) {
           const a = engine.active().find((x) => x.id === id) as ActiveSound | undefined;
           const did = a && !a.holding && a.armed.length ? engine.holdOrLetGo(id, 'let go') : engine.holdOrLetGo(id);
-          if (did) { notice(did === 'armed' ? `${a!.name}: will go round its next section until you let go (L)` : did === 'let go' ? `${a!.name}: let go; it plays on after this pass` : `${a!.name}: section disarmed`, 4000); return { did }; }
+          if (did) { notice(did === 'armed' ? t('{name}: will go round its next section until you let go (L)', { name: a!.name || '' }) : did === 'let go' ? t('{name}: let go; it plays on after this pass', { name: a!.name || '' }) : t('{name}: section disarmed', { name: a!.name || '' }), 4000); return { did }; }
         }
-        return { error: 'nothing playing is looping or has a loop region ahead' };
+        return { error: t('nothing playing is looping or has a loop region ahead') };
       }
       case 'lights': engine.setSkipLights(!c.on); saveConfig({ skipLights: !c.on }); break;
       case 'mode': { const was = state.mode; state.mode = c.mode === 'show' ? 'show' : 'edit'; if (was !== state.mode) showLog.add('show', state.mode === 'show' ? 'Show mode' : 'Edit mode'); if (state.mode === 'show' && micsDesign) designCmd({ op: 'mics-design', close: true }); break; }
@@ -1841,7 +1853,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         if (onlyPatch && document.doc.settings.network.patches.length > 1 && document.doc.settings.network.patches.some((p) => p.id === onlyPatch)) {
           const fix: EditOp[] = [];
           show.walk(document.doc, (q) => { if (q.type === 'network' && !q.patch) fix.push({ op: 'cue.set', id: q.id, props: { patch: onlyPatch } }); });
-          if (fix.length) { document.edit(fix, { label: 'keep cues on their patch' }); notice(`${fix.length} Network cue${fix.length === 1 ? ' stays' : 's stay'} on ${document.doc.settings.network.patches[0].name}.`, 6000); }
+          if (fix.length) { document.edit(fix, { label: 'keep cues on their patch' }); notice(tn(fix.length, '{n} Network cue stays on {patch}.', '{n} Network cues stay on {patch}.', { patch: document.doc.settings.network.patches[0].name }), 6000); }
         }
         // the web remote's key is written down when the remote is first switched on, so the file says what the address is
         const wr = (document.doc.modules || {})['web-remote'];
@@ -1851,12 +1863,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // the cue clipboard (core/show/clipboard.ts): this computer's, so it is still there when another show is opened
       case 'clip-copy': {
         clip = clipboard.take(document.doc, c.ids || [], { showDir: document.showDir, cut: !!c.cut });
-        if (!clip.cues.length) { clip = null; return { error: 'select a cue first' }; }
+        if (!clip.cues.length) { clip = null; return { error: t('select a cue first') }; }
         return { count: clip.cues.length, cut: clip.cut };
       }
       case 'clip-info': return { clip: clip ? { count: clip.cues.length, cut: clip.cut, same: clipboard.sameShow(clip, document.doc, document.showDir), cue: clip.cues[0], properties: clipboard.properties(clip.cues[0]) } : null };
       case 'clip-paste': {
-        if (!clip) return { error: 'nothing to paste: copy a cue first' };
+        if (!clip) return { error: t('nothing to paste: copy a cue first') };
         const where = c.after ? { after: c.after } : c.before ? { before: c.before } : c.parent ? { parent: c.parent } : { list: (document.doc.lists.find((l) => l.name === engine.listName) || document.doc.lists[0]).id };
         const p = clipboard.pasteOps(clip, document.doc, where, { fileFor: (abs) => adopt(abs), showDir: document.showDir });
         const r = document.edit(p.ops, { label: p.moved ? 'move' : `paste ${p.count} cue${p.count === 1 ? '' : 's'}` });
@@ -1865,28 +1877,28 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       }
       // Paste Cue Properties: the chosen fields of the cue on the clipboard, onto the cues named
       case 'clip-props': {
-        if (!clip) return { error: 'nothing to paste from: copy a cue first' };
+        if (!clip) return { error: t('nothing to paste from: copy a cue first') };
         const { byId } = show.index(document.doc);
         const ops = clipboard.propertyOps(clip.cues[0], (c.ids || []).map((id) => byId.get(id)).filter(Boolean), c.keys || []);
-        if (!ops.length) return { error: 'none of the selected cues has those properties' };
+        if (!ops.length) return { error: t('none of the selected cues has those properties') };
         return { ...document.edit(ops, { label: 'paste cue properties' }), count: ops.length };
       }
       // a sound file dropped on an Audio cue: the cue plays that file from now on
       case 'retarget': {
         const cue = show.index(document.doc).byId.get(c.id);
-        if (!cue || cue.type !== 'audio') return { error: 'only an Audio cue takes a sound file' };
-        if (!AUDIO_EXT.test(String(c.path || ''))) return { error: 'not a sound file: wav, aiff, mp3, m4a, flac or ogg' };
+        if (!cue || cue.type !== 'audio') return { error: t('only an Audio cue takes a sound file') };
+        if (!AUDIO_EXT.test(String(c.path || ''))) return { error: t('not a sound file: wav, aiff, mp3, m4a, flac or ogg') };
         return document.edit([{ op: 'cue.set', id: cue.id, props: { file: adopt(c.path) } }], { label: 'file' });
       }
       // cue templates (core/show/templates.ts): new cues of this cue's type start like it, or (clear) plain again
       case 'template': {
         const cue = c.id ? show.index(document.doc).byId.get(c.id) : null;
         const type = cue ? cue.type : c.type;
-        if (!cueTypes.TYPES[type as CueType]) return { error: 'no such cue type' };
+        if (!cueTypes.TYPES[type as CueType]) return { error: t('no such cue type') };
         return document.edit([{ op: 'show.set', path: `settings.templates.${type}`, value: cue && !c.clear ? templates.templateOf(cue) : undefined }], { label: `${cueTypes.TYPES[type as CueType].label} template` });
       }
-      case 'undo': if (!document.undo()) return { error: 'nothing to undo' }; break;
-      case 'redo': if (!document.redo()) return { error: 'nothing to redo' }; break;
+      case 'undo': if (!document.undo()) return { error: t('nothing to undo') }; break;
+      case 'redo': if (!document.redo()) return { error: t('nothing to redo') }; break;
       case 'import': return importFiles(c.paths || [], c);
 
       // the mixer: a fader moves the sound at once; `commit` (on release) writes it to the show
@@ -1897,7 +1909,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         break;
       }
       // one playing sound's level, for this playing only (the cue keeps its own)
-      case 'level': { if (!engine.running.has(c.id)) return { error: 'that is not playing' }; engine.fadeAudio(c.id, Math.max(-60, Math.min(Math.max(12, engine.limits ? engine.limits.max : 12), Number(c.db) || 0)), 0.05, false, `level:${c.id}`); break; }
+      case 'level': { if (!engine.running.has(c.id)) return { error: t('that is not playing') }; engine.fadeAudio(c.id, Math.max(-60, Math.min(Math.max(12, engine.limits ? engine.limits.max : 12), Number(c.db) || 0)), 0.05, false, `level:${c.id}`); break; }
       case 'master': {
         if (!state.muted) audioCmd({ op: 'masterDb', db: Number(c.db) || 0 });
         if (c.commit) document.edit([{ op: 'show.set', path: 'settings.audio.masterDb', value: Math.round(Number(c.db) * 10) / 10 }], { label: 'master fader' });
@@ -1908,8 +1920,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         const want: AudioEngine = c.engine === 'native' ? 'native' : 'webaudio';
         if (!smoke || devices) saveConfig({ audio: { ...(getConfig().audio || {}), engine: want } });
         const when = router.choose(want, { playing: engine.running.size > 0 });
-        if (when === 'later') notice(`The ${want === 'native' ? 'native engine' : 'Web Audio engine'} takes over when nothing is playing.`, 6000);
-        else if (when === 'failed') notice(`The native audio engine failed earlier (${router.status().failed}). Web Audio plays until the app is opened again.`, 9000);
+        if (when === 'later') notice(want === 'native' ? t('The native engine takes over when nothing is playing.') : t('The Web Audio engine takes over when nothing is playing.'), 6000);
+        else if (when === 'failed') notice(t('The native audio engine failed earlier ({why}). Web Audio plays until the app is opened again.', { why: String(router.status().failed || '') }), 9000);
         schedulePush();
         return { engine: want, when };
       }
@@ -1924,11 +1936,11 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // a Fade cue's "set level from target": its level becomes the level its target has now (playing) or starts at
       case 'fade-from-target': {
         const f = show.index(document.doc).byId.get(idOf(c)!);
-        const t = f && f.type === 'fade' && show.index(document.doc).byId.get(f.target!);
-        if (!t) return { error: 'that Fade cue has no target' };
-        const under = t.type === 'group' ? [...engine.running.keys()].filter((k) => engine.isInside(k, t.id)) : [t.id];
+        const tg = f && f.type === 'fade' && show.index(document.doc).byId.get(f.target!);
+        if (!tg) return { error: t('that Fade cue has no target') };
+        const under = tg.type === 'group' ? [...engine.running.keys()].filter((k) => engine.isInside(k, tg.id)) : [tg.id];
         const r = under.map((k) => engine.running.get(k)).find(Boolean);
-        const first = show.index(document.doc).byId.get(under[0]) || t;
+        const first = show.index(document.doc).byId.get(under[0]) || tg;
         const db = r ? (r.fade ? r.fade.to : r.db) : Number(first.gainDb) || 0;
         const rate = r ? Math.round(engine.rateOf(r) * 1000) / 1000 : Number(first.rate) || 1;
         document.edit([{ op: 'cue.set', id: f.id, props: { db: Math.round(db * 10) / 10, relative: false, ...(f.rate !== undefined ? { rate } : {}) } }], { label: 'level from target' });
@@ -1937,9 +1949,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // "revert fade": what a Fade cue moved goes back to how it was before it fired
       case 'revert-fade': {
         const id = idOf(c)!;
-        if (!engine.reverts.has(id)) return { error: 'that Fade cue has nothing to put back' };
+        if (!engine.reverts.has(id)) return { error: t('that Fade cue has nothing to put back') };
         const n = engine.revertFade(id);
-        return n ? { reverted: n } : { error: 'what it faded has stopped' };
+        return n ? { reverted: n } : { error: t('what it faded has stopped') };
       }
       // the network: a patch's Test button, the monitor, a message sent by hand, and "learn" for a trigger
       case 'net-test': return { sent: hub.test(c.patch, c.text || '') };
@@ -1948,12 +1960,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'net-clear': hub.clearMonitor(); break;
       case 'osc-learn': {
         learning = true; configureNetwork();
-        return hub.learn(Number(c.ms) || 15000).then((m) => { learning = false; configureNetwork(); schedulePush(); return m ? { learned: m } : { error: `Nothing arrived on port ${document.doc.settings.network.inputPort}.` }; });
+        return hub.learn(Number(c.ms) || 15000).then((m) => { learning = false; configureNetwork(); schedulePush(); return m ? { learned: m } : { error: t('Nothing arrived on port {port}.', { port: document.doc.settings.network.inputPort }) }; });
       }
       case 'osc-learn-cancel': hub.cancelLearn(); break;
       // Hold (H): the track playing goes round the section it is in (or the next) until H again
       case 'hold-all': engine.setHold(); return { held: engine.held };
-      case 'record': { if (c.on === false || (c.on === undefined && recording)) { const r = stopRecording(); if (r) notice(`Recorded ${Math.round(r.secs)} s: recordings/${path.basename(r.file)}`, 7000); return { stopped: r }; } return startRecording(); }
+      case 'record': { if (c.on === false || (c.on === undefined && recording)) { const r = stopRecording(); if (r) notice(t('Recorded {secs} s: {file}', { secs: Math.round(r.secs), file: `recordings/${path.basename(r.file)}` }), 7000); return { stopped: r }; } return startRecording(); }
       // sounds whose files are missing, looked for by name in a folder (and the folders in it); found ones are re-aimed as one edit
       case 'relink': {
         const missing: Cue[] = [];
@@ -1971,7 +1983,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'midi-learn': {
         if (midiLearner) { clearTimeout(midiLearner.timer); midiLearner.resolve(null); }
         return new Promise((resolve) => { midiLearner = { resolve, timer: setTimeout(() => { midiLearner = null; resolve(null); }, Number(c.ms) || 15000) }; })
-          .then((m) => { schedulePush(); return m ? { learned: m } : { error: state.midi.inputs.length ? 'No MIDI message arrived.' : 'No MIDI input is connected to this computer.' }; });
+          .then((m) => { schedulePush(); return m ? { learned: m } : { error: state.midi.inputs.length ? t('No MIDI message arrived.') : t('No MIDI input is connected to this computer.') }; });
       }
       case 'midi-learn-cancel': if (midiLearner) { clearTimeout(midiLearner.timer); midiLearner.resolve(null); midiLearner = null; } break;
       // sounds in the show's media folder that no cue uses (a file that was replaced): listed, and moved to the Trash when asked
@@ -1989,12 +2001,12 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         // enough to be read: the changes are still pending, and still journalled if the journal can be written
         let v: ReturnType<ShowDocument['save']>;
         try { v = document.save({ note: c.note || '' }); }
-        catch (err) { const why = whyNotWritten(err); notice(`The show was not saved: ${why}. Its changes are still here; File ▸ Save As puts it somewhere else.`, 20000); throw new Error(`The show was not saved: ${why}.`); }
+        catch (err) { const why = whyNotWritten(err); notice(t('The show was not saved: {why}. Its changes are still here; File ▸ Save As puts it somewhere else.', { why }), 20000); throw new Error(t('The show was not saved: {why}.', { why })); }
         if (!away) keepMine(document.showDir, document.doc.id);      // (last saved here: this computer's. A show from elsewhere is not made so by a save)
         showLog.add('show', `saved${c.note ? `: ${c.note}` : ''}`);
         return v ? { version: v } : { version: { ...(document.listVersions().at(-1) || {}), same: true } };
       }
-      case 'revert': if (!document.revert()) return { error: 'nothing to revert' }; break;
+      case 'revert': if (!document.revert()) return { error: t('nothing to revert') }; break;
       // one pending change put back to its saved value (a setting by path; a cue's field is an ordinary cue.set)
       case 'unset': {
         const keys = String(c.path || '').split('.');
@@ -2002,14 +2014,14 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         for (const k of keys) v = v == null ? undefined : (v as Record<string, unknown>)[k];
         return document.edit([{ op: 'show.set', path: c.path, value: v }], { label: 'put back' });
       }
-      case 'compare-version': if (!document.showDir) return { error: 'this show has no versions yet' }; return document.compareVersion(c.id, c.other || null);
+      case 'compare-version': if (!document.showDir) return { error: t('this show has no versions yet') }; return document.compareVersion(c.id, c.other || null);
       case 'restore-version': return { version: document.restoreVersion(c.id) };
 
       // proposals (the assistant's edits, reviewed before they land)
       // (`keys`: some of its changes, take.ts; the rest keeps waiting)
-      case 'accept': if (state.mode === 'show') return { error: 'Show mode: nothing is accepted' }; return Array.isArray(c.keys) ? document.acceptPart(c.id, c.keys) : document.accept(c.id);
+      case 'accept': if (state.mode === 'show') return { error: t('Show mode: nothing is accepted') }; return Array.isArray(c.keys) ? document.acceptPart(c.id, c.keys) : document.accept(c.id);
       case 'reject': if (Array.isArray(c.keys)) return document.rejectPart(c.id, c.keys); document.reject(c.id); break;
-      case 'ask': if (!assistant) return { error: 'the assistant is not available' }; agentSessions.delete('app');      // (a draft the last turn edited and never proposed does not carry into this one)
+      case 'ask': if (!assistant) return { error: t('the assistant is not available') }; agentSessions.delete('app');      // (a draft the last turn edited and never proposed does not carry into this one)
         return assistant.ask(c.text, { document, engine, rig: rig.service, ui: pointer, canApply: () => state.mode !== 'show' });
       // pointing at a place in the window (core/ui/places.ts): the assistant's, or a test's; `pointed` is the window's answer
       case 'point': { const r = require('../../core/ui/places').resolve(c.target, { doc: document.doc, cue: c.cue || null }); if (!r.ok) return { error: r.why }; if (r.place.sel === null) return { ok: false, words: r.place.words }; return pointer.point({ ...r.place, say: String(c.say || '').slice(0, 80), cue: c.cue || null }); }
@@ -2020,7 +2032,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // a show from another computer: its network features turned on, here and from now on for this show on this computer.
       // Only from this computer's own window (nothing that came in over the network can ask, and nothing can while it is off).
       case 'turn-on': {
-        if (c.from) return { error: 'only from this computer' };
+        if (c.from) return { error: t('only from this computer') };
         if (!away) return { on: true };
         away = false; document.localOnly = false;
         keepMine(document.showDir, document.doc.id);
@@ -2054,8 +2066,8 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         if (typeof c.mute === 'boolean') change.mute = c.mute;
         if (Number.isFinite(Number(c.level)) && c.level !== undefined) change.level = Math.max(-60, Math.min(12, Number(c.level)));
         if (Number.isFinite(Number(c.mix)) && c.mix !== undefined) change.mix = Math.max(0, Math.min(1, Number(c.mix)));
-        if (!document.doc.settings.mics.strips.some((x) => x.id === change.strip)) return { error: `There is no mic “${change.strip}”.` };
-        if (Object.keys(change).length === 1) return { error: 'Nothing to change: give a voice, mute, level or mix.' };
+        if (!document.doc.settings.mics.strips.some((x) => x.id === change.strip)) return { error: t('There is no mic “{mic}”.', { mic: change.strip }) };
+        if (Object.keys(change).length === 1) return { error: t('Nothing to change: give a voice, mute, level or mix.') };
         changeMics([change], Number(c.secs) || 0, 'hand');
         break;
       }
@@ -2073,17 +2085,17 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       case 'backups': return { backups: backupDir() ? backups.list(backupDir()!).map(({ name, day, time, bytes }) => ({ name, day, time, bytes })) : [], dir: backupDir() };
       case 'backup-now': { const b = backupNow(); return { backup: b ? { name: b.name, day: b.day, time: b.time } : null }; }
       case 'restore-backup': {
-        if (!backupDir()) return { error: 'this show has no backups' };
+        if (!backupDir()) return { error: t('this show has no backups') };
         const changed = document.replace(backups.read(backupDir()!, c.name), { label: `backup of ${String(c.name).replace(/\.json$/, '')}` });
         return { restored: changed };
       }
       // Run from here: what would be going on at a cue had the show run to it, said first (`preview`), then started
       // (core/engine/run-from.ts). A rehearsal's tool: Show mode refuses it, so a show running is never reset by it.
       case 'run-from': {
-        if (state.mode === 'show') return { error: 'Show mode: Run from here is for rehearsals. Switch to Edit.' };
+        if (state.mode === 'show') return { error: t('Show mode: Run from here is for rehearsals. Switch to Edit.') };
         const asked = idOf(c);
         const id = asked && engine.byId.has(asked) ? sections.landingIn(document.doc, engine.topOf(asked)) : asked && sections.landingIn(document.doc, asked);
-        if (!id || !engine.byId.has(id)) return { error: 'no such cue' };
+        if (!id || !engine.byId.has(id)) return { error: t('no such cue') };
         const p = runFrom.plan(document.doc, id, { durations: Object.fromEntries(engine.durations), skipLights: engine.skipLights, disarmed: [...engine.disarmed] });
         if (p.error) return p;
         const name = (x: { id: string; number?: string; name?: string }) => `${x.number ? `${x.number} · ` : ''}${labels[x.id] || x.name || ''}`;
@@ -2115,7 +2127,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       // firmware from the kit, and the guide for coding agents. Each module is asked for here, so the app runs without it.
       case 'prop-files': {
         const device = rigDevices.find(document.doc, c.device);
-        if (!device) return { error: `no device with the id ${c.device}` };
+        if (!device) return { error: t('no device with the id {id}', { id: c.device }) };
         const files = require('../../core/kit/kit').files(device, c.options || {});
         const p = document.proposeDocument(document.doc, { summary: `Firmware for ${device.name}`, author: 'you', files });
         return { proposal: p.id, files: p.files.map((f) => f.path) };
@@ -2153,7 +2165,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       try {
         const r = addSounds(paths, { ...opts, busOf });
         const n = Object.values(busOf).filter(Boolean).length;
-        if (n && !r.error) notice(`${n === sounds.length ? (n === 1 ? 'Added' : `All ${n} added`) : `${n} of ${sounds.length} added`} on the ${music.name} bus: 30 s or longer counts as music.`, 7000);
+        if (n && !r.error) notice(n === sounds.length ? tn(n, 'Added on the {bus} bus: 30 s or longer counts as music.', 'All {n} added on the {bus} bus: 30 s or longer counts as music.', { bus: music.name }) : tn(sounds.length, '{added} of {n} added on the {bus} bus: 30 s or longer counts as music.', '{added} of {n} added on the {bus} bus: 30 s or longer counts as music.', { added: n, bus: music.name }), 7000);
         return r;
       } catch (err) { return { error: (err as Error).message }; }
     });
@@ -2183,12 +2195,16 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
         const items = sounds.map((p, i): NonNullable<HostRun['added']>['items'][number] | null => {
           const id = r.refs[`imp${paths.filter((x) => AUDIO_EXT.test(x) || MIDI_EXT.test(x) || mediaKind(x)).indexOf(p)}`];
           const c = id && show.index(document.doc).byId.get(id), g = guesses[i];
-          return c ? { id, name: path.basename(p), kind: g ? g.kind : null, why: g ? g.why : 'it could not be listened to in time', bus: c.bus || 'effects', loop: !!c.loop, template: !!tplBus } : null;
+          return c ? { id, name: path.basename(p), kind: g ? g.kind : null, why: g ? g.why : t('it could not be listened to in time'), bus: c.bus || 'effects', loop: !!c.loop, template: !!tplBus } : null;
         }).filter((x) => x !== null);
         const names: Record<string, string> = Object.fromEntries(audio.buses.map((b) => [b.id, b.name]));
         if (items.length === 1) {
           const it = items[0];
-          notice(`Added on the ${names[it.bus] || it.bus} bus${it.template ? ', from the template' : it.kind ? `: it sounds like ${it.kind}` : ''}${it.loop ? ', as a loop' : ''}.`, 8000);
+          const bus = names[it.bus] || it.bus;
+          // i18n: {kind} is a kind of sound: speech, music, ambience, effect
+          notice(it.template ? (it.loop ? t('Added on the {bus} bus, from the template, as a loop.', { bus }) : t('Added on the {bus} bus, from the template.', { bus }))
+            : it.kind ? (it.loop ? t('Added on the {bus} bus: it sounds like {kind}, as a loop.', { bus, kind: it.kind }) : t('Added on the {bus} bus: it sounds like {kind}.', { bus, kind: it.kind }))
+            : (it.loop ? t('Added on the {bus} bus, as a loop.', { bus }) : t('Added on the {bus} bus.', { bus })), 8000);
         } else if (items.length > 1) { state.added = { at: Date.now(), items }; schedulePush(); }
         return r;
       } catch (err) { return { error: (err as Error).message }; }
@@ -2210,7 +2226,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
       ops.push({ op: 'cue.add', ref, cue: { type: kind, ...tpl, file, ...(kind === 'audio' && (bus || (!tpl.bus && busOf[p])) ? { bus: bus || busOf[p], ...(!bus && more[p] ? more[p] : {}) } : {}), ...(cell && n === 1 ? { cell } : {}) }, ...(anchor ? { after: anchor } : parent ? { parent } : { list: list || (document.doc.lists.find((l) => l.name === engine.listName) || document.doc.lists[0]).id }) });
       anchor = `@${ref}`;
     }
-    if (!ops.length) return { error: 'no sound or MIDI files there' };
+    if (!ops.length) return { error: t('no sound or MIDI files there') };
     return document.edit(ops, { label: `add ${ops.length} sound${ops.length === 1 ? '' : 's'}` });
   }
   /** A sound file made the show's: copied into its media folder (unless it is already inside the show), and
@@ -2238,7 +2254,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     return names.filter((n) => AUDIO_EXT.test(n) && !used.has(`media/${n}`)).map((n) => ({ name: n, bytes: fs.statSync(path.join(media, n)).size }));
   }
   async function cleanMedia() {
-    if (!trash) return { error: 'cannot move files to the Trash on this computer' };
+    if (!trash) return { error: t('cannot move files to the Trash on this computer') };
     const files = unusedMedia();
     let moved = 0;
     for (const f of files) { try { await trash(path.join(document.showDir!, 'media', f.name)); moved++; } catch (err) { log(`[show] could not move ${f.name} to the Trash: ${(err as Error).message}`); } }
@@ -2284,12 +2300,13 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     const recent = [showDir, ...((getConfig() || {}).recent || []).filter((p) => p !== showDir)].slice(0, 8);
     saveConfig({ lastShow: showDir, recent });
     log(`[show] opened ${showDir}${doc.warnings.length ? ` (${doc.warnings.length} warnings)` : ''}${doc.recovered ? ' with unsaved changes from last time' : ''}`);
-    if (doc.rescued) notice(`The show file could not be read. This is ${doc.rescued}${doc.recovered ? ', with the unsaved changes made since' : ''}. The unreadable file is kept in the show folder.`, 15000);
-    else if (doc.recovered) notice('Unsaved changes from last time are back. Save keeps them; Revert discards them.', 9000);
+    if (doc.rescued) notice(doc.recovered ? t('The show file could not be read. This is {version}, with the unsaved changes made since. The unreadable file is kept in the show folder.', { version: doc.rescued }) : t('The show file could not be read. This is {version}. The unreadable file is kept in the show folder.', { version: doc.rescued }), 15000);
+    else if (doc.recovered) notice(t('Unsaved changes from last time are back. Save keeps them; Revert discards them.'), 9000);
     // what was in the file and could not be kept as written (a cue of a kind this version does not have, an id used twice)
     if (doc.warnings.length) {
       for (const w of doc.warnings.slice(0, 20)) showLog.add('warning', `opening the show: ${w}`);
-      notice(`${doc.warnings.length} thing${doc.warnings.length === 1 ? '' : 's'} in this show could not be read as written: ${doc.warnings[0]}${doc.warnings.length > 1 ? ` (and ${doc.warnings.length - 1} more, in the show log)` : ''}.`, 15000);
+      notice(doc.warnings.length > 1 ? t('{n} things in this show could not be read as written: {first} (and {more} more, in the show log).', { n: doc.warnings.length, first: doc.warnings[0], more: doc.warnings.length - 1 })
+        : t('1 thing in this show could not be read as written: {first}.', { first: doc.warnings[0] }), 15000);
     }
     return doc;
   }
@@ -2311,7 +2328,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     d.journal();
     saveConfig({ lastShow: null });
     log(`[show] the unsaved show from last time is back: ${doc.title}`);
-    notice(`“${doc.title}” was not saved to a folder when the app last stopped. It is back as it was: Save keeps it.`, 15000);
+    notice(t('“{title}” was not saved to a folder when the app last stopped. It is back as it was: Save keeps it.', { title: doc.title }), 15000);
     return true;
   }
   /** At the start of the app, when another show is being opened instead: last time's unsaved show is put with the
@@ -2410,7 +2427,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     let applied = false;
     if (assistant && assistant.config.autoApply && state.mode !== 'show') { try { document.accept(id); applied = true; } catch { /* stale */ } }
     if (assistant) assistant.noteExternal(client, summary, applied);
-    if (!applied) notice(`${client} has a change for you to review (Assistant).`, 6000);
+    if (!applied) notice(t('{client} has a change for you to review (Assistant).', { client }), 6000);      // i18n: {client} is a program's name, e.g. Claude Code, or "an agent"
     schedulePush();
     return applied;
   }
@@ -2578,9 +2595,9 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   /** Why a file could not be written, in words a person can act on (the system's own sentence when it is none of these). */
   function whyNotWritten(err: unknown) {
     const code = (err as NodeJS.ErrnoException).code;
-    return code === 'ENOSPC' || code === 'EDQUOT' ? 'the disk is full'
-      : code === 'EACCES' || code === 'EPERM' || code === 'EROFS' ? 'its folder cannot be written to'
-      : code === 'ENOENT' || code === 'ENXIO' || code === 'EIO' ? 'its folder cannot be reached (a drive that has been unplugged?)'
+    return code === 'ENOSPC' || code === 'EDQUOT' ? t('the disk is full')
+      : code === 'EACCES' || code === 'EPERM' || code === 'EROFS' ? t('its folder cannot be written to')
+      : code === 'ENOENT' || code === 'ENXIO' || code === 'EIO' ? t('its folder cannot be reached (a drive that has been unplugged?)')
       : (err as Error).message;
   }
 
@@ -2630,7 +2647,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
   }
   function startRecording() {
     if (recording) return { file: recording.file };
-    if (!document.showDir) { notice('Save the show to a folder first.', 6000); return { error: 'Save the show to a folder first' }; }
+    if (!document.showDir) { notice(t('Save the show to a folder first.'), 6000); return { error: t('Save the show to a folder first') }; }
     const dir = path.join(document.showDir, 'recordings');
     fs.mkdirSync(dir, { recursive: true });
     const d = new Date(), p2 = (n: number) => String(n).padStart(2, '0');
@@ -2661,7 +2678,7 @@ function createHost({ BrowserWindow, ipcMain, getConfig, saveConfig, log, smoke 
     // (which are due, and that a time long past does not fire: core/show/triggers.ts)
     for (const c of clockDue(document.doc, now, clockFired)) {
       if (!engine.byId.has(c.id)) continue;
-      log(`[clock] ${c.clockTrigger} fires ${c.number || c.id}`); notice(`${c.clockTrigger}: ${c.number ? `${c.number} · ` : ''}${labels[c.id] || c.name || 'a cue'} started by its clock`, 6000); startBy(c.id, `the clock, ${c.clockTrigger}`);
+      log(`[clock] ${c.clockTrigger} fires ${c.number || c.id}`); notice(t('{time}: {cue} started by its clock', { time: String(c.clockTrigger), cue: `${c.number ? `${c.number} · ` : ''}${labels[c.id] || c.name || t('a cue')}` }), 6000); startBy(c.id, `the clock, ${c.clockTrigger}`);
     }
   }
   let clockTimer: ReturnType<typeof setInterval> | undefined;

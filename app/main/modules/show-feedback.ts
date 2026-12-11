@@ -13,6 +13,7 @@
  * Sent to one network patch. Numbers are sent as text, because a cue number need not be a number.
  */
 import type { ModuleContext, ModuleField } from '../host';
+import { t } from '../../../core/i18n/i18n';
 
 const q = (s: unknown) => `"${String(s ?? '').replace(/"/g, "'")}"`;
 
@@ -50,6 +51,6 @@ export function create({ host, net }: ModuleContext) {
         last.live = live;
         if (e.playhead !== last.head) { const r = e.playhead ? row(e.playhead) : { number: '', name: '' }; send(`${cfg!.prefix}/playhead ${q(r.number)} ${q(r.name)}`); last.head = e.playhead; }
       },
-      status() { return { ok: !!cfg!.patch, text: cfg!.patch ? `${sent} sent` : 'choose a patch to send to' }; },
+      status() { return { ok: !!cfg!.patch, text: cfg!.patch ? t('{n} sent', { n: sent }) : t('choose a patch to send to') }; },
     };
   }

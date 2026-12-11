@@ -28,6 +28,7 @@ import * as smf from '../net/smf';
 import type { PlayoutMessage } from '../net/playout';
 import type { Cue, ShowDoc } from '../show/types';
 import type { TC, RateIn } from './timecode';
+import { t, tn } from '../i18n/i18n';
 
 /** What of the cue engine the transport reads and moves. */
 export interface TransportEngine {
@@ -91,29 +92,31 @@ function createTransport({ engine, now, every, soon = (fn) => Promise.resolve().
   /** The engine fires a Timecode or MIDI File cue. Throws (and the engine logs it) when it cannot play. */
   function run(cue: TransportCue, offset = 0) {
     const label = labelOf(cue);
-    const fail: (why: string, text: string) => never = (why, text) => { record({ dir: 'out', who: 'MIDI', patch: null, text, ok: false, why, label }); notice(`${cue.number ? `${cue.number} · ` : ''}${cue.name || 'A cue'} did not start: ${why}`, 8000); throw new Error(why); };
+    const fail: (why: string, text: string) => never = (why, text) => { record({ dir: 'out', who: 'MIDI', patch: null, text, ok: false, why, label }); notice(t('{cue} did not start: {why}', { cue: `${cue.number ? `${cue.number} · ` : ''}${cue.name || t('A cue')}`, why }), 8000); throw new Error(why); };
     drop(cue.id);
     if (cue.type === 'midifile') {
       let file;
-      try { file = smf.parse(read(cue.file!)); } catch (err) { fail(/ENOENT|no such file/.test((err as Error).message) ? 'its file is missing' : (err as Error).message, `MIDI file ${cue.file}`); }
+      try { file = smf.parse(read(cue.file!)); } catch (err) { fail(/ENOENT|no such file/.test((err as Error).message) ? t('its file is missing') : (err as Error).message, t('MIDI file {file}', { file: String(cue.file) })); }
       const why = midiWhyNot();
-      if (why) fail(why, `MIDI file ${cue.file}`);
+      if (why) fail(why, t('MIDI file {file}', { file: String(cue.file) }));
       const stream = new smf.MidiFileStream(file, { rate: cue.rate });
       sendMidi(playout.start(cue.id, stream, now()));
       runs.set(cue.id, { kind: 'file', label });
-      record({ dir: 'out', who: 'MIDI', patch: null, ok: true, label, text: `MIDI file ${String(cue.file).split(/[\\/]/).pop()}: ${file.events.length} messages over ${Math.round(stream.total * 10) / 10} s${stream.rate !== 1 ? ` (rate ${stream.rate})` : ''}` });
+      record({ dir: 'out', who: 'MIDI', patch: null, ok: true, label, text: `${tn(file.events.length, 'MIDI file {file}: 1 message over {secs} s', 'MIDI file {file}: {n} messages over {secs} s', { file: String(String(cue.file).split(/[\\/]/).pop()), secs: Math.round(stream.total * 10) / 10 })}${stream.rate !== 1 ? ` (${t('rate {rate}', { rate: stream.rate })})` : ''}` });
+
       wake();
       return stream.total;
     }
     const rate = tc.RATES[cue.fps!] ? cue.fps : '30';
     const at = tc.parse(cue.timecode === undefined ? '01:00:00:00' : cue.timecode);
     const bad = tc.whyNot(at, rate);
-    if (bad) fail(bad, `timecode ${cue.timecode}`);
+    if (bad) fail(bad, t('timecode {time}', { time: String(cue.timecode) }));
     const start = tc.toFrames(at!, rate);
-    const text = `${cue.output === 'ltc' ? 'LTC' : 'MTC'} from ${tc.format(at, rate)} at ${tc.rateOf(rate).label} fps`;
+    const text = t('{kind} from {time} at {rate} fps', { kind: cue.output === 'ltc' ? 'LTC' : 'MTC', time: tc.format(at, rate), rate: tc.rateOf(rate).label });
     if (cue.output === 'ltc') {
       runs.set(cue.id, { kind: 'ltc', rate, start, on: false, startedAt: null, label, channel: Math.max(1, Math.round(Number(cue.channel) || 1)), db: Number.isFinite(Number(cue.gainDb)) ? Number(cue.gainDb) : -12 });
-      record({ dir: 'out', who: `audio output ${Math.max(1, Math.round(Number(cue.channel) || 1))}`, patch: null, ok: true, label, text });
+      record({ dir: 'out', who: t('audio output {n}', { n: Math.max(1, Math.round(Number(cue.channel) || 1)) }), patch: null, ok: true, label, text });
+
     } else {
       const why = midiWhyNot();
       if (why) fail(why, text);

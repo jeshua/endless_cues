@@ -27,6 +27,7 @@ import { triggersOf } from './triggers';
 import type { TriggerRow } from './triggers';
 import type { Problem } from './show';
 import type { ShowDoc, Cue } from './types';
+import { t, tn } from '../i18n/i18n';
 
 /** A firing: the cue it fires, and the seconds known to pass first (Infinity: it waits for something to end). */
 export interface Firing { to: string; wait: number }
@@ -39,7 +40,8 @@ export interface CheckFacts { problems?: Problem[]; rig?: RigItem[]; triggers?: 
 /** One line of the check: the cue it is about (or null), how bad, what, and whether the Rig page says more. */
 export interface CheckLine { id: string | null; level: 'problem' | 'look'; text: string; rig: boolean }
 
-const TRIGGER: Record<string, string> = { osc: 'OSC trigger', midi: 'MIDI trigger', clock: 'clock trigger', timecode: 'timecode trigger', hotkey: 'hotkey' };
+/** A trigger's kind as a line names it (a function: the language is chosen after this module loads). */
+const triggerName = (kind: string) => ({ osc: t('OSC trigger'), midi: t('MIDI trigger'), clock: t('clock trigger'), timecode: t('timecode trigger'), hotkey: t('hotkey') } as Record<string, string>)[kind] || kind;
 const RIG_GROUPS = new Set(['sound', 'picture', 'lights', 'equipment', 'connections']);
 
 /** What firing each cue fires: id -> [{ to, wait }] (`wait`: seconds known to pass first; Infinity: it waits for something to end). */
@@ -128,20 +130,20 @@ function checkShow(doc: ShowDoc, facts: CheckFacts = {}): CheckLine[] {
   // a cue that can never play: disarmed, and nothing arms it
   const armed = new Set<string>();
   show.walk(doc, (c) => { if (c.type === 'arm' && c.target) armed.add(c.target); });
-  const offUnder = (c: Cue) => { if (c.armed === false && !armed.has(c.id)) { line(c.id, 'look', 'disarmed, and no Arm cue arms it: it never plays'); return; } for (const k of c.children || []) offUnder(k); };
+  const offUnder = (c: Cue) => { if (c.armed === false && !armed.has(c.id)) { line(c.id, 'look', t('disarmed, and no Arm cue arms it: it never plays')); return; } for (const k of c.children || []) offUnder(k); };
   for (const l of doc.lists) for (const c of l.cues) offUnder(c);
 
   // cues that start each other round and round
   for (const lp of loops(doc)) {
     const round = [...lp.ids, lp.ids[0]].map(name).join(' → ');
-    if (lp.wait === 0) line(lp.ids[0], 'problem', `starts itself again with no wait (${round}): the app stops it after 24 rounds`);
-    else if (Number.isFinite(lp.wait)) line(lp.ids[0], 'look', `goes round for ever, every ${Math.round(lp.wait * 100) / 100} s (${round}): only a Stop or Esc ends it`);
+    if (lp.wait === 0) line(lp.ids[0], 'problem', t('starts itself again with no wait ({round}): the app stops it after 24 rounds', { round }));
+    else if (Number.isFinite(lp.wait)) line(lp.ids[0], 'look', t('goes round for ever, every {secs} s ({round}): only a Stop or Esc ends it', { secs: Math.round(lp.wait * 100) / 100, round }));
   }
 
   // two triggers that answer to the same thing (a hotkey used twice is in the cues' own problems already)
-  for (const t of facts.triggers || triggersOf(doc)) {
-    if (!t.clash.length || t.kind === 'hotkey') continue;
-    line(t.id, 'look', `its ${TRIGGER[t.kind] || t.kind} ${t.text} also starts ${t.clash.join(' and ')}`);
+  for (const tr of facts.triggers || triggersOf(doc)) {
+    if (!tr.clash.length || tr.kind === 'hotkey') continue;
+    line(tr.id, 'look', t('its {trigger} {text} also starts {cues}', { trigger: triggerName(tr.kind), text: tr.text, cues: tr.clash.reduce((a, b) => t('{a} and {b}', { a, b })) }));      // i18n: {trigger} is a kind of trigger (“OSC trigger”), {text} its message, {cues} cue numbers
   }
 
   // the equipment and the outputs, as the Rig page has them now
@@ -152,7 +154,7 @@ function checkShow(doc: ShowDoc, facts: CheckFacts = {}): CheckLine[] {
     let id: string | null = null;
     const dev = r.device || r.patch;
     if (dev) show.walk(doc, (c) => { if (!id && (c.device === dev || c.patch === dev)) id = c.id; });
-    line(id, r.state === 'problem' ? 'problem' : 'look', `${r.label}: ${r.text || 'not ready'}`, { rig: true });
+    line(id, r.state === 'problem' ? 'problem' : 'look', `${r.label}: ${r.text || t('not ready')}`, { rig: true });
   }
 
   // problems first, then what to look at; each in the order of the list
@@ -165,8 +167,8 @@ function checkShow(doc: ShowDoc, facts: CheckFacts = {}): CheckLine[] {
 /** The one line that says it: "Nothing wrong", "2 problems · 3 to look at". */
 function summary(lines: CheckLine[]) {
   const p = lines.filter((x) => x.level === 'problem').length, l = lines.length - p;
-  if (!lines.length) return 'Nothing wrong';
-  return [p ? `${p} problem${p === 1 ? '' : 's'}` : '', l ? `${l} to look at` : ''].filter(Boolean).join(' · ');
+  if (!lines.length) return t('Nothing wrong');
+  return [p ? tn(p, '1 problem', '{n} problems') : '', l ? t('{n} to look at', { n: l }) : ''].filter(Boolean).join(' · ');
 }
 
 export { checkShow, summary, loops, firings };

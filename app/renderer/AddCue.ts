@@ -1,6 +1,6 @@
 // The add-cue bar's "+": every cue type the bar does not show, in a short list that narrows as you type (Enter adds
 // the first, ↑ ↓ choose, Esc closes). Typed text finds any type, the ones on the bar too. Each type keeps its ⌘ key.
-import { html, useState, useEffect, useRef, cx, keys } from './lib.js';
+import { html, useState, useEffect, useRef, cx, keys, t } from './lib.js';
 import * as Tidy from './tidy.js';
 import type { Info } from './lib.js';
 
@@ -10,7 +10,7 @@ export function AddMore({ info, shown, add }: { info: Info; shown: string[]; add
   const [text, setText] = useState('');
   const [at, setAt] = useState(0);
   const box = useRef<HTMLSpanElement>(null);
-  const rest = info.typeOrder.filter((t) => !shown.includes(t));
+  const rest = info.typeOrder.filter((ty) => !shown.includes(ty));
   const ids = text.trim() ? Tidy.matchTypes(info.types, info.typeOrder, text) : rest;
   const close = () => { setOpen(false); setText(''); setAt(0); };
   // a click anywhere else closes it
@@ -20,7 +20,7 @@ export function AddMore({ info, shown, add }: { info: Info; shown: string[]; add
     document.addEventListener('mousedown', away, true);
     return () => document.removeEventListener('mousedown', away, true);
   }, [open]);
-  const pick = (t: string | undefined) => { if (!t) return; close(); add(t); };
+  const pick = (ty: string | undefined) => { if (!ty) return; close(); add(ty); };
   const key = (e: KeyboardEvent) => {
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); close(); }
@@ -29,14 +29,14 @@ export function AddMore({ info, shown, add }: { info: Info; shown: string[]; add
     else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((i) => Math.max(0, i - 1)); }
   };
   return html`<span class="add-more" ref=${box}>
-    <button class=${cx('tool more', open && 'on')} data-tools-more onClick=${() => (open ? close() : setOpen(true))} title="Every other cue type (type to find one)">+</button>
+    <button class=${cx('tool more', open && 'on')} data-tools-more onClick=${() => (open ? close() : setOpen(true))} title=${t('Every other cue type (type to find one)')}>+</button>
     ${open ? html`<div class="add-list" data-add-list>
-      <input type="text" placeholder="Find a cue type" value=${text} ref=${(el: HTMLInputElement | null) => { if (el && document.activeElement !== el) el.focus(); }}
+      <input type="text" placeholder=${t('Find a cue type')} value=${text} ref=${(el: HTMLInputElement | null) => { if (el && document.activeElement !== el) el.focus(); }}
         onInput=${(e: InputEvent) => { setText((e.target as HTMLInputElement).value); setAt(0); }} onKeyDown=${key} />
-      <div class="opts">${ids.length ? ids.map((t, i) => { const n = info.typeOrder.indexOf(t); return html`<button key=${t} data-add-pick=${t} class=${cx(i === at && 'on')}
-          onMouseEnter=${() => setAt(i)} onClick=${() => pick(t)} title=${info.types[t].summary}>
-          <span class="g">${info.types[t].glyph}</span><span class="nm">${info.types[t].label}</span>${n < 10 ? html`<span class="k">${keys(`⌘${(n + 1) % 10}`)}</span>` : null}</button>`; })
-        : html`<div class="none">No cue type is called that.</div>`}</div>
+      <div class="opts">${ids.length ? ids.map((ty, i) => { const n = info.typeOrder.indexOf(ty); return html`<button key=${ty} data-add-pick=${ty} class=${cx(i === at && 'on')}
+          onMouseEnter=${() => setAt(i)} onClick=${() => pick(ty)} title=${t(info.types[ty].summary)}>
+          <span class="g">${info.types[ty].glyph}</span><span class="nm">${t(info.types[ty].label)}</span>${n < 10 ? html`<span class="k">${keys(`⌘${(n + 1) % 10}`)}</span>` : null}</button>`; })
+        : html`<div class="none">${t('No cue type is called that.')}</div>`}</div>
     </div>` : null}
   </span>`;
 }

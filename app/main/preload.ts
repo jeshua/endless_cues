@@ -4,13 +4,14 @@ import type { HostCommand, HostResult, HostState } from './host';
 import type { AppCommand, AppInfo } from './main';
 import type { UpdateView } from '../../core/update/updates';
 import type { forPage } from '../../core/ui/keys';
+import type { Catalogue } from '../../core/i18n/i18n';
 
 /** The keys as the page has them (core/ui/keys.ts `forPage`). */
-export interface UiTables { keys: ReturnType<typeof forPage> }
+export interface UiTables { keys: ReturnType<typeof forPage>; language?: { code: string; strings: Catalogue } }
 /** A word between this show's windows: the selection, for an inspector in a window of its own, and whether that window is out. */
 export type Relay = Record<string, unknown>;
 
-// The keys (core/ui/keys.ts): asked for once, at once, because the page's modules read them as
+// The keys (core/ui/keys.ts) and the language's strings (core/i18n): asked for once, at once, because the page's modules read them as
 // they load. (null if the main process has no answer: the page then has no keys of its own.)
 let tables: UiTables | null = null;
 try { tables = ipcRenderer.sendSync('ec-ui-tables'); } catch { tables = null; }

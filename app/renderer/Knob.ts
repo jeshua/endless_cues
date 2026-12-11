@@ -1,7 +1,7 @@
 // A round knob, as the mixer's bus levels and the sound-design devices have it. `DialFace` is the drawing alone (the
 // mixer's level knob wraps it in its own dB handling); `ParamKnob` is a whole knob for one setting of a table
 // (core/audio/chain.ts): its name above, the dial, its value and unit below. The arithmetic is dial.ts.
-import { html, useState, useRef, useEffect, cx } from './lib.js';
+import { html, useState, useRef, useEffect, cx, t } from './lib.js';
 import { toPos, fromPos, format, parseTyped, scaleOf } from './dial.js';
 import type { DialParam } from './dial.js';
 import type { ComponentChildren } from 'preact';
@@ -40,7 +40,8 @@ export function DialFace({ pos, origin = 0, peak = null, title, cls = 'kdial', c
  * "350 ms", "30%"). A drag is shown as it is made and kept (one undoable edit) when the button is let go; the wheel
  * keeps its turn once it rests. `p`: { key, label, unit, min, max, def }. `id` goes on as data-knob.
  */
-/** A setting of a tool's table (core/audio/chain.ts TOOLS): `def` is what a double-click puts back. */
+/** A setting of a tool's table (core/audio/chain.ts TOOLS): `def` is what a double-click puts back. Its `label` is the
+ *  table's English (drawn through t()); `label` on the knob itself is a short name, already in the language in use. */
 export interface KnobParam extends DialParam { key: string; label: string; def?: number }
 export interface ParamKnobProps {
   p: KnobParam;
@@ -102,11 +103,12 @@ export function ParamKnob({ p, value, pending = false, disabled = false, id, onC
   };
   const f = format(p, shown);
   const typed = (text: string) => { setTyping(false); const v = parseTyped(p, text); if (v !== null) done(v); };
+  const name = t(p.label);
   return html`<div class=${cx('pknob', pending && 'pending', disabled && 'disabled', automated && 'auto')} data-knob=${id} data-automated=${automated ? '1' : null}>
-    <div class="pk-name" title=${automated ? `${p.label}: follows its line on Time & Loops; turning it moves the whole line` : p.label}>${label || p.label}</div>
+    <div class="pk-name" title=${automated ? t('{name}: follows its line on Time & Loops; turning it moves the whole line', { name }) : name}>${label || name}</div>
     <${DialFace} cls="kdial pk-dial" pos=${pos} origin=${origin} tabIndex=${disabled ? -1 : 0} role="slider"
-      aria-label=${p.label} aria-valuemin=${p.min} aria-valuemax=${p.max} aria-valuenow=${shown} aria-valuetext=${`${f.text} ${f.unit}`.trim()}
-      title=${`${p.label}: drag or scroll (Shift: finer). Double-click: ${format(p, p.def).text} ${format(p, p.def).unit}`.trim()}
+      aria-label=${name} aria-valuemin=${p.min} aria-valuemax=${p.max} aria-valuenow=${shown} aria-valuetext=${`${f.text} ${f.unit}`.trim()}
+      title=${t('{name}: drag or scroll (Shift: finer). Double-click: {value}', { name, value: `${format(p, p.def).text} ${format(p, p.def).unit}`.trim() }).trim()}
       onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up} onWheel=${wheel} onKeyDown=${key}
       onDblClick=${() => { if (!disabled && p.def !== undefined) done(p.def); }} />
     ${/* (the box is given its text once, as it opens: given it at every drawing, what was being typed was put back
@@ -115,6 +117,6 @@ export function ParamKnob({ p, value, pending = false, disabled = false, id, onC
       ? html`<input class="pk-input mono" data-knob-input=${id} ref=${(el: HTMLInputElement | null) => { if (el && !el.dataset.held) { el.dataset.held = '1'; el.value = f.text; el.focus(); el.select(); } }}
           onBlur=${(e: FocusEvent) => typed((e.target as HTMLInputElement).value)}
           onKeyDown=${(e: KeyboardEvent & { target: HTMLInputElement }) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } if (e.key === 'Escape') { e.target.value = f.text; setTyping(false); } }} />`
-      : html`<div class="pk-val mono" data-knob-value=${id} title="Double-click to type a value" onDblClick=${() => { if (!disabled) setTyping(true); }}>${f.text}<span class="pk-unit">${f.unit}</span></div>`}
+      : html`<div class="pk-val mono" data-knob-value=${id} title=${t('Double-click to type a value')} onDblClick=${() => { if (!disabled) setTyping(true); }}>${f.text}<span class="pk-unit">${f.unit}</span></div>`}
   </div>`;
 }
