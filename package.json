@@ -1,6 +1,6 @@
 {
   "name": "endless-cues",
-  "version": "0.3.0-alpha.18",
+  "version": "0.3.0-beta.1",
   "description": "Endless Cues: free, open-source show control. A cue list with one GO for sound, video, lights and the network.",
   "main": "app/main/main.js",
   "scripts": {
@@ -44,7 +44,7 @@
   "homepage": "https://endlesscues.com",
   "build": {
     "appId": "com.endlesscues.app",
-    "productName": "Endless Cues Public Alpha",
+    "productName": "Endless Cues Public Beta",
     "copyright": "Endless Cues contributors",
     "directories": {
       "output": "dist.noindex",
@@ -187,7 +187,7 @@
     "ec-mcp": "bin/ec-mcp.js",
     "ec-user": "bin/ec-user.js"
   },
-  "productName": "Endless Cues Public Alpha",
+  "productName": "Endless Cues Public Beta",
   "license": "GPL-3.0-or-later",
   "private": true,
   "overrides": {

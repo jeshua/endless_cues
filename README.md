@@ -84,9 +84,7 @@ All of it is free. There are no tiers and nothing to unlock.
 
 ## Where it stands
 
-It's an alpha (the version is in [`CHANGELOG.md`](CHANGELOG.md); the app calls itself "Endless Cues Public Alpha"). Its cue engine ran *Endless Forms*, the show it was made for, on a Mac. The app around the engine is newer. Some of it has been used with real equipment, and some has only been run against stand-ins so far.
-
-Things may not work. If something breaks, tell me and I'll try to get a fix out very quickly: email jeshua@endlessformspuppetry.com, use Help ▸ Report a Problem in the app, or open an issue here. Try it on your own rig well before a show depends on it.
+It's a public beta (the version is in [`CHANGELOG.md`](CHANGELOG.md)). Its cue engine ran *Endless Forms*, the show it was made for, on a Mac. Since then it has been tested fairly thoroughly, on a Mac and a Windows PC with a real audio interface and a USB DMX box; some of what talks to equipment has still only been run against stand-ins. It's free and comes with no guarantees. If something breaks, tell me and I'll try to get a fix out very quickly: email jeshua@endlessformspuppetry.com, use Help ▸ Report a Problem in the app, or open an issue here. Try it on your own rig well before a show depends on it.
 
 Tried for real:
 

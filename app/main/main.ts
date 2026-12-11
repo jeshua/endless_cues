@@ -161,8 +161,8 @@ const MAC = process.platform === 'darwin';
 const THEMES = ['lab', 'ocean', 'graphite'];
 
 // Its own settings folder, whatever the bundle is called.
-// "Public Alpha" while the show this grew from still runs an app called Endless Cues on the same computers.
-const APP_NAME = 'Endless Cues Public Alpha';
+// "Public Beta" while the show this grew from still runs an app called Endless Cues on the same computers.
+const APP_NAME = 'Endless Cues Public Beta';
 app.setName(APP_NAME);
 // (EC_SETTINGS_DIR: this computer's settings kept somewhere else for this run, so the app can be run from source on
 // real equipment, a real output and real dialogs, without touching the settings of the copy that is installed)

@@ -10,10 +10,14 @@ only when a person runs `publish`, and never deploys, commits, tags or pushes: t
   `0.2.0-alpha.1`, `0.2.0-alpha.2`, `0.2.0-beta.1`, `0.2.0`.
   - Until 1.0: MINOR goes up for a version with new things in it, PATCH for one that only repairs. Anything may change.
   - `alpha`: parts of it have not met the equipment they are for (see the README's "Where it stands" and CLAUDE.md's
-    "Not verified yet"). `beta`: everything in it has been run by a person on a real show's equipment. `rc`: a beta
+    "Not verified yet"). `beta`: its cue engine has run a real show and the rest has met real equipment where the README's "Where it
+    stands" says, with what has not listed there and in CLAUDE.md's "Not verified yet". `rc`: a beta
     nobody has found a fault in for a fortnight of use.
-  - The product is called "Endless Cues Public Alpha" until the first beta; then the name in `package.json`
-    (`productName`) changes, and with it the app's file name.
+  - The product was called "Endless Cues Public Alpha" until the first beta (0.3.0-beta.1), and is now "Endless Cues
+    Public Beta" (`productName` in `package.json`, and `APP_NAME` in `app/main/main.ts`), still not plain "Endless Cues"
+    while the show it grew from runs an app of that name. The settings folder (`EndlessCues`) and the bundle id did
+    not change with it, so an installed alpha is expected to update in place (not yet seen happen). A key sealed by the
+    keychain under the old name may not open under the new one: the assistant then asks for its key or sign-in again.
 - **The show file's version** (`version` in `show.json`, `core/show/show.ts`) is a different number. It goes up only
   when an older app could not safely open a newer file. A newer app always opens an older file; an older app refuses
   a newer file with a reason, and never guesses.
@@ -235,7 +239,7 @@ it, and an app without it plays on Web Audio.
 - **Signing.** On a Mac, electron-builder signs every Mach-O file inside the app, `Contents/Resources/ec-audio`
   among them, with the app's identity, the hardened runtime and `entitlementsInherit` (`build/entitlements.mac.plist`,
   which has `com.apple.security.device.audio-input` for when it opens an input). Check a signed build with
-  `codesign -dv --entitlements - "…/Endless Cues Public Alpha.app/Contents/Resources/ec-audio"`: the same Team ID as the
+  `codesign -dv --entitlements - "…/Endless Cues Public Beta.app/Contents/Resources/ec-audio"`: the same Team ID as the
   app, and the runtime flag. On Windows, `build/sign-win.ts` is called for each `.exe` electron-builder signs; check
   that `ec-audio.exe` is among them the first time a signed installer is made.
 

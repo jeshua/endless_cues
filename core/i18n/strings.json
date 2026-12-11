@@ -11991,17 +11991,17 @@
    "core/rig/devices.ts"
   ]
  },
- "public alpha": {
+ "public beta": {
   "where": [
    "app/renderer/app.ts"
   ]
  },
- "public alpha · v{version}": {
+ "public beta · v{version}": {
   "where": [
    "app/renderer/app.ts"
   ]
  },
- "Public alpha: no fixture has ever been lit by this. Try it on your rig before a show depends on it.": {
+ "Public beta: no fixture has been lit by this yet. Try it on your rig before a show depends on it.": {
   "where": [
    "app/renderer/Lights.ts"
   ]

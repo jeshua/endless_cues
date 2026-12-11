@@ -55,7 +55,7 @@ function Welcome({ onDismiss }: { onDismiss: () => void }) {
   useEffect(() => { ec.app({ op: 'recent' }).then((r) => setRecent(r.recent || [])); }, []);
   return html`<div class="welcome"><div class="box">
     <img class="mark" src="images/mark.svg" alt="" />
-    <h1>Endless Cues <small>${t('public alpha')}</small></h1>
+    <h1>Endless Cues <small>${t('public beta')}</small></h1>
     <p>${t('Start a show, open one, or try the demo.')}</p>
     <div class="acts">
       <button class="btn primary" onClick=${onDismiss}>${t('New show')}</button>
@@ -987,7 +987,7 @@ function App() {
       ${s.mixer.muted && html`<span class="warns">${t('output muted (test run)')}</span>`}
       <button data-output-device onClick=${() => setSettings('audio')} title=${s.mixer.engine.failed ? t('The native engine failed: {why}', { why: s.mixer.engine.failed }) : t('The output, and the engine making the sound')}>${(s.mixer.devices.find((d) => d.id === s.mixer.device) || {}).label || t('System default output')}<span class="dim" data-audio-engine-used> · ${s.mixer.engine.using === 'native' ? t('Native') : 'Web Audio'}</span></button>
       <button data-report-open onMouseDown=${(ev: MouseEvent) => ev.preventDefault()} onClick=${() => report.open()} title=${t('Report a problem, or send an idea')}>${t('Report')}</button>
-      <span>${t('public alpha · v{version}', { version: info.version })}</span>
+      <span>${t('public beta · v{version}', { version: info.version })}</span>
     </div>
     ${checks && html`<${Checks} s=${s} byId=${byId} reveal=${reveal} close=${() => setChecks(false)} openRig=${() => { setChecks(false); setView('rig'); }} />`}
     ${pasteProps && html`<${PasteProps} clip=${pasteProps} label=${pasteProps.cue.name || pasteProps.cue.number || t(info.types[pasteProps.cue.type].label)} typeLabel=${t(info.types[pasteProps.cue.type].label)} count=${sel.length} last=${lastProps.current} close=${() => setPasteProps(null)}

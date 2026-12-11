@@ -138,7 +138,7 @@ export function LightPane({ s }: { s: State }) {
   };
 
   return html`<h2>${t('Light')}</h2><p class="lede">${t('DMX over Art-Net, sACN or a USB interface, played by Light cues. Works beside a lighting desk.')}</p>
-    <div class="problem warning" style="margin-bottom:12px">${t('Public alpha: no fixture has ever been lit by this. Try it on your rig before a show depends on it.')}</div>
+    <div class="problem warning" style="margin-bottom:12px">${t('Public beta: no fixture has been lit by this yet. Try it on your rig before a show depends on it.')}</div>
 
     <div class="card">
       <div class="ch"><b>${t('Output')}</b><span class="st"><span class=${cx('dot', l.sending && !l.dryRun && !l.held ? 'go' : '')}></span>${l.dryRun && l.on ? t('test run: nothing is sent') : l.held && l.on ? t('held back: nothing is sent') : l.sending ? t('sending, {n} times a second', { n: l.rate }) : cfg.on ? t('on, with nothing to send yet') : t('off')}</span></div>

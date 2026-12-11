@@ -62,7 +62,7 @@ jobs:
       - name: End-to-end run, the packaged app
         if: ${{ !cancelled() }}
         shell: bash
-        run: '"./dist.noindex/win-unpacked/Endless Cues Public Alpha.exe" --smoke --enable-logging=stderr'
+        run: '"./dist.noindex/win-unpacked/Endless Cues Public Beta.exe" --smoke --enable-logging=stderr'
         # a packaged build carries no tests: its run reads the test sounds from the checkout
         env: { SMOKE_SHOTS: smoke-out/packaged, EC_FIXTURES: '${{ github.workspace }}/test/fixtures' }
       - if: ${{ !cancelled() }}

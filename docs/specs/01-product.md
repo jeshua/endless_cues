@@ -29,7 +29,7 @@ The whole list is in the [README](../../README.md#what-it-does). The things that
 - **Editing by description**: the assistant proposes; you review a diff and accept ([08](08-assistant.md)).
 - **Free**: all of it, open source, with no account.
 
-It is an alpha. Video, lighting, MIDI and timecode are first slices, and much of what talks to equipment has so far been tried against stand-ins more than the real thing.
+It is a public beta. Video, lighting, MIDI and timecode are first slices, and some of what talks to equipment has so far been tried against stand-ins more than the real thing.
 
 ## Principles
 

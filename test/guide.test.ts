@@ -45,10 +45,10 @@ test('from an installed app the guide’s command lines run the app’s own prog
   const { runner, commandLines } = require('../core/assistant/guide');
   assert.deepEqual(runner({ dir: '/src/endless_cues/core/assistant', versions: { node: '22' } }), { command: 'node', env: {}, packaged: false });
   assert.equal(runner({ dir: '/src/endless_cues/core/assistant', versions: { electron: '43' } }).command, 'node', 'run from source in Electron: still node');
-  const exe = '/Applications/Endless Cues Public Alpha.app/Contents/MacOS/Endless Cues Public Alpha';
-  const run = runner({ dir: '/Applications/Endless Cues Public Alpha.app/Contents/Resources/app.asar/core/assistant', versions: { electron: '43' }, execPath: exe });
+  const exe = '/Applications/Endless Cues Public Beta.app/Contents/MacOS/Endless Cues Public Beta';
+  const run = runner({ dir: '/Applications/Endless Cues Public Beta.app/Contents/Resources/app.asar/core/assistant', versions: { electron: '43' }, execPath: exe });
   assert.deepEqual(run, { command: exe, env: { ELECTRON_RUN_AS_NODE: '1' }, packaged: true });
-  const bin = '/Applications/Endless Cues Public Alpha.app/Contents/Resources/app.asar/bin';
+  const bin = '/Applications/Endless Cues Public Beta.app/Contents/Resources/app.asar/bin';
   const lines = commandLines(`${bin}/ec-mcp.js`, run, 'darwin');
   assert.equal(lines.claude, `claude mcp add endless-cues --env ELECTRON_RUN_AS_NODE=1 -- "${exe}" "${bin}/ec-mcp.js"`);
   assert.equal(lines.shell, `ELECTRON_RUN_AS_NODE=1 "${exe}" "${bin}/ec-mcp.js"`);
@@ -60,8 +60,8 @@ test('from an installed app the guide’s command lines run the app’s own prog
 
 test('on Windows the command lines are PowerShell’s: backslashes as they are, `$env:` for the variable, `&` before a quoted program', () => {
   const { runner, commandLines } = require('../core/assistant/guide');
-  const exe = 'C:\\Users\\Ana\\AppData\\Local\\Programs\\Endless Cues Public Alpha\\Endless Cues Public Alpha.exe';
-  const bin = 'C:\\Users\\Ana\\AppData\\Local\\Programs\\Endless Cues Public Alpha\\resources\\app.asar\\bin';
+  const exe = 'C:\\Users\\Ana\\AppData\\Local\\Programs\\Endless Cues Public Beta\\Endless Cues Public Beta.exe';
+  const bin = 'C:\\Users\\Ana\\AppData\\Local\\Programs\\Endless Cues Public Beta\\resources\\app.asar\\bin';
   const run = runner({ dir: `${bin}\\..\\core\\assistant`, versions: { electron: '43' }, execPath: exe });
   assert.equal(run.packaged, true);
   const lines = commandLines(`${bin}\\ec-mcp.js`, run, 'win32');

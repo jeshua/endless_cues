@@ -9,7 +9,7 @@ Endless Cues is **a free cue list for running a show**: a puppet show, a play, a
 - **Simple until asked.** Out of the box it is a plain cue list; everything that analyses, decides or acts by itself is off until switched on ([00](00-defaults.md)).
 - **Music tools are for designing a sound and for rescuing a show that goes off script, not for performing it**: a cue's sound-design chain ([05](05-audio.md)); and, in the cue list's own Playing strip, going round from here, bar lines, markers, moves on the bar, and a tempo found and corrected where it is asked for.
 
-## Now: the public alpha
+## Now: the public beta
 
 What the app does today. "Checked" means a unit test or a check in the end-to-end run; much of it has so far been run on a Mac and against stand-ins, and [CLAUDE.md](../../CLAUDE.md#not-verified-yet) lists exactly what has not yet met real equipment.
 
